@@ -2705,6 +2705,8 @@ said they could mix", has code, "Why no space? It's not the same thing", then, a
 a type as a group, `[hp, amount, times : Whole]`, with a space on both sides of the group's `:`?", the owner chose:
 "yea"
 
+(Replaced by D229: parameters aren't grouped; each gives its own type.)
+
 ## D89. Splitting by empty text is refused while loading wherever it can be seen
 
 2026-11-24.
@@ -6930,7 +6932,7 @@ party : _ = {goblin, Enemy{name: "Orc", hp: 50}}
 show_msg("#{goblin.name} has #{goblin.hp} hp")
 ```
 
-Still to settle with it: D88's grouped parameters, whose spaced `:` meant a group's type; grouping maths with `( )`;
+Still to settle with it: D88's grouped parameters, whose spaced `:` meant a group's type (settled by D229); grouping maths with `( )`;
 how a `one_of`'s case declares its values; and the forms that used `[ ]` for a list, as `handles [ … ]`,
 `meets [ … ]` and `range[ … ]`.
 
@@ -6942,3 +6944,31 @@ how a `one_of`'s case declares its values; and the forms that used `[ ]` for a l
 **Tankun's words.** His version of the design session's example, has code, "The space was just to make it not look
 like label", then, asked "So, two parts: the whole bracket table from before, plus a spaced `:` wherever a type is
 given. Is that what you mean?", the owner chose: "Y"
+
+## D229. No grouped parameters: each parameter gives its own type
+
+2026-12-15.
+
+**Chosen.** Every parameter gives its own type, with D228's spaced `:`, replacing D88's groups:
+
+```
+proc heal(hp : Int, amount : Int, times : Int)
+proc hit(hp : Int, amount : Int, by : Text)
+proc greet(name : Text)
+```
+
+**Weighed.**
+- Keeping D88's groups, as `(hp, amount, times : Int)`. D228 spaces every type's `:`, so a group's no longer looks
+  unlike one name's, and `amount, times : Int` can read as `times`'s type alone.
+- A group's type after a plain space, as Go's `a, b int`, so `(hp, amount Int, by : Text)`: two ways to give a type.
+
+**Why this won.** One way to give a parameter its type, read the same in every header.
+
+**Tankun's words.** "Wait, Enemy[] or {}?", "Make group just a blank space?", "Not what I meant.
+
+```
+proc heal(hp, amount, times Int)
+proc hit(hp amount : Int, by : Text)
+proc greet(name : Text)
+```", "Let me see no group", then, asked "Every parameter gives its own type with ` : `, so there's one form to learn and
+nothing to misread.", the owner chose: "Honestly? My taste just doesn't like yes group that much"
