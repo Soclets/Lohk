@@ -6945,6 +6945,8 @@ how a `one_of`'s case declares its values; and the forms that used `[ ]` for a l
 like label", then, asked "So, two parts: the whole bracket table from before, plus a spaced `:` wherever a type is
 given. Is that what you mean?", the owner chose: "Y"
 
+(Changed by D230: text fills plain `{…}` again, as D75 has it, and `( )` groups maths unmarked; both are named as the bracket rule's exceptions.)
+
 ## D229. No grouped parameters: each parameter gives its own type
 
 2026-12-15.
@@ -6972,3 +6974,32 @@ proc hit(hp amount : Int, by : Text)
 proc greet(name : Text)
 ```", "Let me see no group", then, asked "Every parameter gives its own type with ` : `, so there's one form to learn and
 nothing to misread.", the owner chose: "Honestly? My taste just doesn't like yes group that much"
+
+## D230. Grouping maths and filling text are the bracket rule's two exceptions, named in the design, unmarked in code
+
+2026-12-15.
+
+**Chosen.** Two jobs break D228's one-job-per-bracket rule, and Wax writes both with no mark, unlike Flint (Flint D3,
+D5):
+- **`( )` groups maths,** as `(a + b) to ms` (D8, Unio D72, D149). A `(` straight after a name is a call; anywhere
+  else it groups.
+- **Text fills plain `{…}`,** as D75 has it, with `\{` for a brace as itself, in place of D228's `#{…}`.
+
+The standard and the docs name them as the bracket rule's two exceptions where the rule is stated, so a reader learns
+the rule and both exceptions together.
+
+```
+total_ms : _ = (a + b) to ms
+show_msg("{goblin.name} has {goblin.hp} hp")
+```
+
+**Weighed.**
+- Marking both with `#`, as Flint does: `#(a + b)` and `"#{goblin.hp}"`. A mark on most lines of a script, where
+  Wax's readers are modders, often new to programming, for whom `(a + b)` and `"{name}"` are what every tutorial
+  shows.
+
+**Why this won.** Wax is a scripting language: its two commonest exceptions stay as people already write them, and
+the design still says plainly that they're exceptions.
+
+**Tankun's words.** "Let me see marked exceptions vs none", "You have to incl print too, lol", "It's a scripting lang,
+hm", then, asked "Go with that?", the owner chose: "Y, but we are gonna mark them as exceptions in design"
