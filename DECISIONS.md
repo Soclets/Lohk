@@ -6932,8 +6932,8 @@ party : _ = {goblin, Enemy{name: "Orc", hp: 50}}
 show_msg("#{goblin.name} has #{goblin.hp} hp")
 ```
 
-Still to settle with it: D88's grouped parameters, whose spaced `:` meant a group's type (settled by D229); grouping maths with `( )`;
-how a `one_of`'s case declares its values; and the forms that used `[ ]` for a list, as `handles [ … ]`,
+Still to settle with it: D88's grouped parameters, whose spaced `:` meant a group's type (settled by D229); grouping maths with `( )` (settled by D230);
+how a `one_of`'s case declares its values (settled by D231); and the forms that used `[ ]` for a list, as `handles [ … ]`,
 `meets [ … ]` and `range[ … ]`.
 
 **Weighed.**
@@ -7003,3 +7003,44 @@ the design still says plainly that they're exceptions.
 
 **Tankun's words.** "Let me see marked exceptions vs none", "You have to incl print too, lol", "It's a scripting lang,
 hm", then, asked "Go with that?", the owner chose: "Y, but we are gonna mark them as exceptions in design"
+
+## D231. A `one_of`'s cases list their parts in `{}`: declared, made, and taken out
+
+2026-12-15.
+
+**Chosen.** Under D228, a case's values are in `{}` wherever they appear:
+
+```
+one_of Event
+    idle
+    hurt{amount : Int}
+    healed{amount : Int, by : Text}
+end
+
+hit : _ = Event.hurt{amount: 5}
+
+match hit
+    case hurt{amount}
+        hp = hp - amount
+    case healed{amount, by}
+        hp = hp + amount
+    case idle
+end
+```
+
+- **Declaring:** `hurt{amount : Int}`, each field's type behind a spaced `:` (D228).
+- **Making one:** `Event.hurt{amount: 5}`, each value behind a tight `:`.
+- **Taking them out:** `case hurt{amount}`, the names alone, as D61 has a case take out only what it reads.
+
+`{}` holds the parts of something, listed: a list's items, a record's or a case's values or fields, pairs, or names
+taken back out. `[]` describes which one, by labelled values: a type's settings, or a value's part. Text's `{name}` and
+grouping's `( )` are the exceptions (D230).
+
+**Weighed.**
+- `[]` for cases, as before D228: `hurt[amount: Int]` and `case hurt[amount]`, unlike the case's values,
+  `Event.hurt{amount: 5}`.
+
+**Why this won.** One bracket for a case's parts, in every place they appear.
+
+**Tankun's words.** "What's the umbr rule for `{}`?", "What about `[]`?", "Back to Q", then, asked "Declaring, making
+and taking out all list the case's parts in `{}`, which is the umbrella you just checked.", the owner chose: "Y"
