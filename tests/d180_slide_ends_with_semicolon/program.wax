@@ -1,24 +1,24 @@
-proc doubled[n: Int] -> Int
+proc doubled(n : Int) -> Int
     return n * 2
 end
 
-proc after_armor[damage: Int, armor: Int] -> Int
-    labels [armor as minus]
+proc after_armor(damage : Int, armor : Int) -> Int
+    labels {armor as minus}
     return max(damage - armor, 0)
 end
 
-proc as_label[damage: Int] -> Text
+proc as_label(damage : Int) -> Text
     return "-{damage} hp"
 end
 
-base: _ = 30
-shield: _ = 15
-hit: _ = base |> doubled |> after_armor(minus: shield) |> as_label;
-heal: _ = base
+base : _ = 30
+shield : _ = 15
+hit : _ = base |> doubled |> after_armor(minus: shield) |> as_label;
+heal : _ = base
     |> doubled
     |> clamp(low: 0, high: 50)
     |> as_label;
-total: _ = (base |> doubled |> doubled |> doubled) + 1;
+total : _ = (base |> doubled |> doubled |> doubled) + 1;
 show_msg(hit)
 show_msg(heal)
 show_msg("{total}")

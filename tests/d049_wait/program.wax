@@ -1,5 +1,5 @@
-proc countdown[start: Int]
-    mut n: _ = start
+proc countdown(start : Int)
+    mut n : _ = start
     while n > 0
         show_msg("{n}")
         wait(seconds: 1)

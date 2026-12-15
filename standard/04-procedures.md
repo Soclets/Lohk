@@ -3,7 +3,7 @@
 ## Definitions
 
 ```
-proc name[parameters] -> Type ! [failures]
+proc name(parameters) -> Type ! {failures}
     body
 end
 ```
@@ -13,22 +13,19 @@ where `name` is the procedure's name, `parameters` its parameters separated by c
 as they are (D20, D21, D45).
 
 ```
-proc on_hit[points: Int]
+proc on_hit(points : Int)
     score = score + points
 end
 
-proc average[a: Float, b: Float] -> Float
+proc average(a : Float, b : Float) -> Float
     return (a + b) / 2.0
 end
 ```
 
-- **Each parameter is its name, `:` and its type,** as `points: Int`; a parameter with no type is refused (D21, D81).
-- **Parameters that share a type can be grouped,** their names listed and the type written once after them, with a
-  space on each side of that `:` since it covers the whole group: `[hp, amount, times : Int, source: Text]`. A
-  group's `:` without the spaces, and a single name's with them, are refused, with the respaced header as the fix
-  (D88).
+- **Each parameter is its name, a spaced `:` and its type,** as `points : Int`, in `( )` (D228); a parameter with no
+  type is refused (D21, D81), and parameters aren't grouped: each gives its own type (D229).
 - **`-> Type` is written whenever the procedure gives back a value,** and left off when it gives back none (D81).
-- **`! [failures]` is written whenever the procedure can fail,** listing exactly what its body can fail with (D44, D45,
+- **`! {failures}` is written whenever the procedure can fail,** listing exactly what its body can fail with (D44, D45,
   D84).
 - **The line has no `:`** (D9).
 
@@ -43,15 +40,15 @@ A procedure can work on any type, written as a type parameter in `< >` right aft
 name, as `?Item`, marking a type that's filled in by each call (D161, from Cyborg D234 and D239):
 
 ```
-proc first<?Item: any.type>[items: List<?Item>] -> Maybe<?Item>
+proc first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>
     for_each item in items
-        return Maybe.some[value: item]
+        return Maybe.some{value: item}
     end
     return Maybe.none
 end
 
-top: _ = first([3, 12, 7])           // ?Item is Int
-name: _ = first(["Ann", "Bo"])       // ?Item is Text
+top : _ = first({3, 12, 7})           // ?Item is Int
+name : _ = first({"Ann", "Bo"})       // ?Item is Text
 ```
 
 - **`?` marks the type parameter wherever it's used,** so it's never mistaken for a real type, as `~` marks an inexact
@@ -66,7 +63,7 @@ name: _ = first(["Ann", "Bo"])       // ?Item is Text
   maths and ordering on `?Item` (D166). Each call is checked: a type that doesn't meet it is refused at the call.
 
 ```
-proc largest<?Item: Number>[a: ?Item, b: ?Item] -> ?Item
+proc largest<?Item: Number>(a : ?Item, b : ?Item) -> ?Item
     if a > b
         return a
     else
@@ -85,18 +82,18 @@ end
 
 ```
 requirement Scored
-    proc score[item: ?Self] -> Int
+    proc score(item : ?Self) -> Int
 end
 ```
 
   A type's method matches a listed one when its name, the types it takes (with `?Self` as the type), their labels,
   its result and its failures are the same; its parameters' names and its body are its own.
-- **A record or `one_of` meets a script's requirement only by saying so,** with `meets [ … ]` as its first line, as
-  `meets [Scored]`; Wax checks there that it has every method the requirement lists (D167). Nothing meets one by
+- **A record or `one_of` meets a script's requirement only by saying so,** with `meets { … }` as its first line, as
+  `meets {Scored}`; Wax checks there that it has every method the requirement lists (D167). Nothing meets one by
   accident.
 
 - **A procedure can be generic over a unit,** with a unit to be filled in, `?U`, in a type's `unit:` slot, rates
-  included: `proc speed<?U: any.unit>[moved: Float[unit: ?U], took: Float[unit: secs]] -> Float[unit: ?U per secs]`
+  included: `proc speed<?U: any.unit>(moved : Float[unit: ?U], took : Float[unit: secs]) -> Float[unit: ?U per secs]`
   (D218, D219). `any.unit` takes any unit, and a group's name, as `<?U: time>`, takes only that group's units (D219).
 
 - **A unit to be filled in is a span;** its point is `?U.point`, as `Float[unit: ?Dist.point]` (D220, D121).
@@ -115,10 +112,10 @@ A script gives its procedures narrowings in a family, a word and its kinds decla
 
 ```
 fam.proc spawn
-    spawn[kind: Text]
+    spawn(kind : Text)
         ...
     end
-    spawn.boss[kind: Text]
+    spawn.boss(kind : Text)
         ...
     end
 end
@@ -172,25 +169,25 @@ show_msg(be.Text(n))
   own may stand between steps; a blank line may not (D181):
 
 ```
-heal: _ = potion
+heal : _ = potion
     |> doubled
     // potions can't heal past full
     |> clamp(low: 0, high: max_hp)
     |> as_label;
-total: _ = (points |> doubled |> doubled |> doubled) + 1;
+total : _ = (points |> doubled |> doubled |> doubled) + 1;
 ```
 
 Unio's standard, chapter 4, has the rules for slides in full.
 
 A procedure is its **description**, which says how it's called and never runs, and its **body**, which runs (D210).
-The description is the first line, with a `labels` line under it declaring its labels, its list in `[ ]` (D41, D42,
+The description is the first line, with a `labels` line under it declaring its labels, its list in `{ }` (D41, D42, D228,
 Unio D25). A `defaults` line may follow it, giving a value for a labelled argument a call leaves out, written as the call
 would write it (D42):
 
 ```
-proc heal[hp: Int, amount: Int, times: Int] -> Int
-    labels [amount as by, times as times]
-    defaults [times: 1]
+proc heal(hp : Int, amount : Int, times : Int) -> Int
+    labels {amount as by, times as times}
+    defaults {times: 1}
     return hp + amount * times
 end
 
@@ -199,10 +196,10 @@ hp = heal(hp, by: 10)
 ```
 
 - **Only labelled parameters can have a default** (D42).
-- **A default is a value written out plainly,** of any type, as `5`, `"red"`, `Color.red`, `[]` or a record written out,
+- **A default is a value written out plainly,** of any type, as `5`, `"red"`, `Color.red`, `{}` or a record written out,
   or a top-level name with no `mut` made from one; a calculation or a call is refused (D104).
 - **A call writes its arguments in the declared order,** skipping any with a default; another order is refused, with
-  the reordered call as the fix. A procedure whose maker writes `labels.any_order [ … ]` lets its labelled arguments go
+  the reordered call as the fix. A procedure whose maker writes `labels.any_order { … }` lets its labelled arguments go
   in any order (D87, from Cyborg's standard, 5.4).
 - **A default is a plain value,** never a calculation or a call (D42).
 - **The host's calls can leave defaulted arguments out too** (D42).

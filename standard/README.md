@@ -22,13 +22,13 @@ Where a chapter here points to Unio's standard, Unio's examples change only as W
 | Unio | Wax | Decided in |
 |---|---|---|
 | `proc.main:` … `end proc.main` around the program | the script's top level, run once when it's loaded | D4 |
-| `let $x: Whole = 0;` | `x: _ = 0`, the type assumed from the value | D2, D7, D8, D209 |
-| `var $x: Whole = 0;` | `mut x: _ = 0` | D2, D209 |
+| `let $x: Whole = 0;` | `x : _ = 0`, the type assumed from the value | D2, D7, D8, D209 |
+| `var $x: Whole = 0;` | `mut x : _ = 0` | D2, D209 |
 | `$x` | `x` | D7 |
 | `;` at the end of a statement | nothing: the line ends it | D8 |
 | `:` at the end of an opening line | nothing | D9 |
 | `else if` | `elif` | D10 |
-| `proc name[$a: Whole] returns Whole:` | `proc name[a: Int] -> Int`, types always written | D21, D45, D81 |
+| `proc name[$a: Whole] returns Whole:` | `proc name(a : Int) -> Int`, types always written | D21, D45, D81 |
 | `show_msg("{x}")` | `"{x}"`: every text fills its braces in both | D75 |
 | `for each $x in $xs:` | `for_each x in xs` | D146 |
 | `show_msg`, `ask`, `random` | doors, if the host opens them, under the names it chooses | D11 |

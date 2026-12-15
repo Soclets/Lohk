@@ -1,24 +1,24 @@
 one_of Event
     idle
-    hurt[amount: Int]
-    healed[amount: Int, by: Text]
+    hurt{amount : Int}
+    healed{amount : Int, by : Text}
 end
 
-mut hp: _ = 30
+mut hp : _ = 30
 
-proc handle[event: Event]
+proc handle(event : Event)
     match event
         case idle
             show_msg("nothing happens")
-        case hurt[amount]
+        case hurt{amount}
             hp = hp - amount
             show_msg("hurt for {amount}, {hp} left")
-        case healed[amount, by]
+        case healed{amount, by}
             hp = hp + amount
             show_msg("{by} healed {amount}, {hp} left")
     end
 end
 
-handle(Event.hurt[amount: 5])
+handle(Event.hurt{amount: 5})
 handle(Event.idle)
-handle(Event.healed[amount: 3, by: "Mia"])
+handle(Event.healed{amount: 3, by: "Mia"})

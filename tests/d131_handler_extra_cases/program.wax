@@ -1,4 +1,4 @@
-proc load_level[name: Text] -> Int ! [not_found, broken]
+proc load_level(name : Text) -> Int ! {not_found, broken}
     if name eq "cave"
         return 5
     elif name eq "ruin"
@@ -8,7 +8,7 @@ proc load_level[name: Text] -> Int ! [not_found, broken]
     end
 end
 
-proc load_save[slot: Text] -> Int ! [not_found]
+proc load_save(slot : Text) -> Int ! {not_found}
     if slot eq "slot1"
         return 7
     else
@@ -17,7 +17,7 @@ proc load_save[slot: Text] -> Int ! [not_found]
 end
 
 group.handler level_failed
-    handles [load_level, load_save]
+    handles {load_level, load_save}
     _::start_over
         case not_found
             instead 1
@@ -26,10 +26,10 @@ group.handler level_failed
     end
 end
 
-a: _ = load_level("ruin") ?? _::start_over
-b: _ = load_save("slot9") ?? _::start_over
-c: _ = load_save("slot1") ?? level_failed::start_over
-d: _ = load_save("slot2") otherwise
+a : _ = load_level("ruin") ?? _::start_over
+b : _ = load_save("slot9") ?? _::start_over
+c : _ = load_save("slot1") ?? level_failed::start_over
+d : _ = load_save("slot2") otherwise
     include _::start_over
 end
 show_msg("{a} {b} {c} {d}")

@@ -1,17 +1,17 @@
 record Enemy
-    hp: Int
+    hp : Int
 end
 
-mut score: _ = 5
+mut score : _ = 5
 score = _ + 10
-mut x: _ = 3
+mut x : _ = 3
 x = _ * _
-mut enemies: _ = [Enemy[hp: 4], Enemy[hp: 9]]
+mut enemies : _ = {Enemy{hp: 4}, Enemy{hp: 9}}
 for i from 1 to enemies.len
     enemies[pos: i].hp = _ - 1
 end
-mut hp: _ = 95
+mut hp : _ = 95
 hp = min(_ + 20, 100)
-first: _ = enemies[pos: 1].hp
-second: _ = enemies[pos: 2].hp
+first : _ = enemies[pos: 1].hp
+second : _ = enemies[pos: 2].hp
 show_msg("{score} {x} {first} {second} {hp}")

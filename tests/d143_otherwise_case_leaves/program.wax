@@ -1,4 +1,4 @@
-proc load_level[name: Text] -> Int ! [not_found, broken]
+proc load_level(name : Text) -> Int ! {not_found, broken}
     if name eq "cave"
         return 5
     elif name eq "ruin"
@@ -8,8 +8,8 @@ proc load_level[name: Text] -> Int ! [not_found, broken]
     end
 end
 
-proc pick[name: Text] -> Int
-    level: _ = load_level(name) otherwise
+proc pick(name : Text) -> Int
+    level : _ = load_level(name) otherwise
         case not_found
             return 1
         case broken
@@ -19,7 +19,7 @@ proc pick[name: Text] -> Int
     return level + 10
 end
 
-a: _ = pick("cave")
-b: _ = pick("ruin")
-c: _ = pick("swamp")
+a : _ = pick("cave")
+b : _ = pick("ruin")
+c : _ = pick("swamp")
 show_msg("{a} {b} {c}")

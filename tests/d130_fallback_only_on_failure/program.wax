@@ -1,4 +1,4 @@
-proc load_level[name: Text] -> Int ! [not_found]
+proc load_level(name : Text) -> Int ! {not_found}
     if name eq "cave"
         return 5
     else
@@ -6,21 +6,21 @@ proc load_level[name: Text] -> Int ! [not_found]
     end
 end
 
-proc noisy[n: Int] -> Int
+proc noisy(n : Int) -> Int
     show_msg("worked out {n}")
     return n
 end
 
 group.handler level_failed
-    handles [load_level]
-    _::start_at[level: Int]
+    handles {load_level}
+    _::start_at(level : Int)
         case not_found
             instead level
     end
 end
 
-a: _ = load_level("cave") ?? noisy(1)
-b: _ = load_level("swamp") ?? noisy(2)
-c: _ = load_level("cave") ?? _::start_at(noisy(3))
-d: _ = load_level("swamp") ?? _::start_at(noisy(4))
+a : _ = load_level("cave") ?? noisy(1)
+b : _ = load_level("swamp") ?? noisy(2)
+c : _ = load_level("cave") ?? _::start_at(noisy(3))
+d : _ = load_level("swamp") ?? _::start_at(noisy(4))
 show_msg("{a} {b} {c} {d}")

@@ -1,4 +1,4 @@
-proc biggest<?U: any.unit>[a: Float[unit: ?U], b: Float[unit: ?U]] -> Float[unit: ?U]
+proc biggest<?U: any.unit>(a : Float[unit: ?U], b : Float[unit: ?U]) -> Float[unit: ?U]
     if a > b
         return a
     else
@@ -6,12 +6,12 @@ proc biggest<?U: any.unit>[a: Float[unit: ?U], b: Float[unit: ?U]] -> Float[unit
     end
 end
 
-proc speed<?U: any.unit>[moved: Float[unit: ?U], took: Float[unit: secs]] -> Float[unit: ?U per secs]
+proc speed<?U: any.unit>(moved : Float[unit: ?U], took : Float[unit: secs]) -> Float[unit: ?U per secs]
     return moved / took
 end
 
-longest: _ = biggest(2.0 secs, 3.0 secs)
-farthest: _ = biggest(4.0 px, 1.5 px)
-run: _ = speed(30.0 px, 2.0 secs)
-crawl: _ = speed(3.0 tiles, 2.0 secs)
+longest : _ = biggest(2.0 secs, 3.0 secs)
+farthest : _ = biggest(4.0 px, 1.5 px)
+run : _ = speed(30.0 px, 2.0 secs)
+crawl : _ = speed(3.0 tiles, 2.0 secs)
 show_msg("{longest} {farthest} {run} {crawl}")

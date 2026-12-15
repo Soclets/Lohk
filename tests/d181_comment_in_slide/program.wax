@@ -1,14 +1,14 @@
-proc doubled[n: Int] -> Int
+proc doubled(n : Int) -> Int
     return n * 2
 end
 
-proc as_label[amount: Int] -> Text
+proc as_label(amount : Int) -> Text
     return "+{amount} hp"
 end
 
-potion: _ = 40
-max_hp: _ = 50
-heal: _ = potion
+potion : _ = 40
+max_hp : _ = 50
+heal : _ = potion
     |> doubled
     // potions can't heal past full
     |> clamp(low: 0, high: max_hp)

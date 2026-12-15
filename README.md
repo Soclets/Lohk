@@ -8,10 +8,10 @@ It's sealed: a Wax script can reach nothing outside itself except through the do
 ## A script
 
 ```
-mut hp: _ = 30
+mut hp : _ = 30
 show_msg("loaded")
 
-proc on_hit[amount: Int]
+proc on_hit(amount : Int)
     hp = max(_ - amount, 0)
     show_msg("hit for {amount}, {hp} left")
 end

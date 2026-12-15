@@ -1,15 +1,15 @@
-proc cooldown<?U: time>[left: Float[unit: ?U], dt: Float[unit: ?U]] -> Float[unit: ?U]
+proc cooldown<?U: time>(left : Float[unit: ?U], dt : Float[unit: ?U]) -> Float[unit: ?U]
     return left - dt
 end
 
-proc first<?Item: any.type>[items: List<?Item>] -> Maybe<?Item>
+proc first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>
     for_each item in items
-        return Maybe.some[value: item]
+        return Maybe.some{value: item}
     end
     return Maybe.none
 end
 
-wait_left: _ = cooldown(2.0 secs, 0.5 secs)
-frames_left: _ = cooldown(10.0 frames, 1.0 frames)
-top: _ = first(["Ann", "Bo"]) ?? "nobody"
+wait_left : _ = cooldown(2.0 secs, 0.5 secs)
+frames_left : _ = cooldown(10.0 frames, 1.0 frames)
+top : _ = first({"Ann", "Bo"}) ?? "nobody"
 show_msg("{wait_left} {frames_left} {top}")

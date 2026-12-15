@@ -6932,9 +6932,9 @@ party : _ = {goblin, Enemy{name: "Orc", hp: 50}}
 show_msg("#{goblin.name} has #{goblin.hp} hp")
 ```
 
-Still to settle with it: D88's grouped parameters, whose spaced `:` meant a group's type (settled by D229); grouping maths with `( )` (settled by D230);
-how a `one_of`'s case declares its values (settled by D231); and the forms that used `[ ]` for a list, as `handles [ … ]` (settled by D232),
-`meets [ … ]` and `range[ … ]`.
+Still to settle with it: D88's grouped parameters, whose spaced `:` meant a group's type (settled by D229); grouping
+maths with `( )` (settled by D230); how a `one_of`'s case declares its values (settled by D231); and the forms that
+used `[ ]` for a list, as `handles [ … ]` (settled by D232), `meets [ … ]` and `range[ … ]`.
 
 **Weighed.**
 - Wax's brackets as they were, where `[ ]` held parameters, lists, records and labels alike, and `{ }` filled text.
@@ -7051,7 +7051,8 @@ and taking out all list the case's parts in `{}`, which is the umbrella you just
 
 **Chosen.** The forms that used `[ ]` for something other than describing follow D228's umbrellas:
 - **A list after a word is a list of parts, in `{}`:** `handles {load_level}` (D110), `meets {Scored}` (D167),
-  `labels.any_order {…}`, and a `.d.wax` file's `scripts {"enemies/*.wax"}` (D192).
+  `labels.any_order {…}`, a `.d.wax` file's `scripts {"enemies/*.wax"}` (D192), and a procedure's failures after `!`,
+  as `! {not_found}` (D45).
 - **`range` is a built-in that gives back a run of numbers, so it's called with `()`:**
   `range(from: 1, to: 3)` (D22, D99).
 

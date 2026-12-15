@@ -1,8 +1,8 @@
 fam.proc spawn
-    spawn[kind: Text]
+    spawn(kind : Text)
         show_msg("A {kind} appears")
     end
-    spawn.boss[kind: Text]
+    spawn.boss(kind : Text)
         show_msg("The boss {kind} appears!")
     end
 end

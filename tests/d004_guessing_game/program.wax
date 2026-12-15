@@ -1,8 +1,8 @@
-secret: _ = rand(from: 1, to: 100)
-mut tries: _ = 0
-mut won: _ = false
+secret : _ = rand(from: 1, to: 100)
+mut tries : _ = 0
+mut won : _ = false
 while tries < 7 and not won
-    guess: _ = be.Int(ask("Your guess: ")) ?? 0
+    guess : _ = be.Int(ask("Your guess: ")) ?? 0
     tries = tries + 1
     if guess < secret
         show_msg("Too low")

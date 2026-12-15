@@ -1,12 +1,12 @@
-proc first<?Item: any.type>[items: List<?Item>] -> Maybe<?Item>
+proc first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>
     for_each item in items
-        return Maybe.some[value: item]
+        return Maybe.some{value: item}
     end
     return Maybe.none
 end
 
-top: _ = first([3, 12, 7]) ?? 0
-name: _ = first(["Ann", "Bo"]) ?? "nobody"
-empty: List<Int> = []
-nothing: _ = first(empty) ?? -1
+top : _ = first({3, 12, 7}) ?? 0
+name : _ = first({"Ann", "Bo"}) ?? "nobody"
+empty : List<Int> = {}
+nothing : _ = first(empty) ?? -1
 show_msg("{top} {name} {nothing}")

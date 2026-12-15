@@ -1,8 +1,8 @@
-total: _ = 2 secs + 500 ms
-a: _ = total to secs
-b: _ = total to ms
-mut sum: _ = 0
-for_each n in [1, 2, 3]
+total : _ = 2 secs + 500 ms
+a : _ = total to secs
+b : _ = total to ms
+mut sum : _ = 0
+for_each n in {1, 2, 3}
     sum = _ + n
 end
 show_msg("{a} {b} {sum}")

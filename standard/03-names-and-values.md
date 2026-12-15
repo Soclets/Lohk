@@ -6,21 +6,21 @@ A variable is a named value. It's **mutable** when it's made with `mut`, so it c
 otherwise, so it never does (D162).
 
 ```
-name: Type = value
-mut name: Type = value
-unused name: Type = value
+name : Type = value
+mut name : Type = value
+unused name : Type = value
 name = value
 ```
 
 where `name` is the variable's name, `Type` its type, and `value` its value. `mut`, `unused`, `:` and `=` are written
 as they are. The first three make a variable; the last changes one.
 
-- **Making a variable writes its type, or `_` for the type Wax assumes from the value,** as `tries: _ = 0` (D209,
-  D179). The type must be written when the value can't say it, as `mut bag: List<Text> = []` (D30).
-- **`_` can stand for part of a type,** with the rest written, as `best: List<_> = [3, 12, 7]` (D209); a written type
-  may leave out the parts the value shows, as `board: Array[len: 64] = [all: 0]` (D82).
+- **Making a variable writes its type, or `_` for the type Wax assumes from the value,** as `tries : _ = 0` (D209,
+  D179). The type must be written when the value can't say it, as `mut bag : List<Text> = {}` (D30).
+- **`_` can stand for part of a type,** with the rest written, as `best : List<_> = {3, 12, 7}` (D209); a written type
+  may leave out the parts the value shows, as `board : Array[len: 64] = {all: 0}` (D82).
 - **`name = value` only changes a variable,** which is allowed only if it's mutable, made with `mut` (D2). Where no
-  variable `name` exists, it's refused, with `name: _ = value` as the fix (D209).
+  variable `name` exists, it's refused, with `name : _ = value` as the fix (D209).
 - **A mutable variable must be changed somewhere,** by `=`, a method that changes it, or a change deep inside it, or
   it's refused, with removing `mut` as the fix (D135).
 - **A variable that's made and never read is refused,** saying plainly that it's never used, with no guess at what was
@@ -28,15 +28,15 @@ as they are. The first three make a variable; the last changes one.
   change (D209).
 - **`unused` marks a variable that's never read on purpose,** so it isn't refused, and reading it later is refused.
   Throwing a value away is the same: give it a name and mark it `unused` (D3).
-- **The same holds for parameters and `for_each` variables,** as `proc on_hit[unused amount: Int]` and `for_each
+- **The same holds for parameters and `for_each` variables,** as `proc on_hit(unused amount : Int)` and `for_each
   unused round in …`, and to a `for_each`'s `at` variable, as `at key unused item` (D86); a `case` instead takes out
   only the values it reads (D61).
 
 ```
-mut tries: _ = 0
+mut tries : _ = 0
 tries = tries + 1          // changes tries
 tires = tries + 1          // refused: there's no `tires` to change
-unused saved: _ = save(game) ?? 0
+unused saved : _ = save(game) ?? 0
 ```
 
 - **A name made inside a block ends where the block ends,** and a loop's body is a fresh block each pass. Names from
@@ -52,7 +52,7 @@ direction to look in; anywhere else it's refused (D179):
 | On the right of an `=` that changes a name | the left side's current value | `hp = _ - 1` |
 | Before `::`, right after a call | the group that handles that call (chapter 7) | `?? _::start_over` |
 | Declaring a member inside a group | the group it's inside (chapters 6 and 7) | `_::start_over` |
-| In the type of a variable being made | the value's type, or that part of it (D209) | `tries: _ = 0` |
+| In the type of a variable being made | the value's type, or that part of it (D209) | `tries : _ = 0` |
 
 A value has no `::` members, so `_::` always means a group, and `_` on its own always a value.
 
@@ -62,7 +62,7 @@ On the right of an `=` that changes a name, `_` is that name's current value, or
 it is being changed (D147):
 
 ```
-mut score: _ = 0
+mut score : _ = 0
 score = _ + 10
 hp = clamp(_ + heal, low: 0, high: max_hp)
 enemies[pos: i].hp = _ - 1
@@ -83,8 +83,8 @@ capitalised, as `Int` and `List`, so a capital always means a type (D24). A type
 beyond plain English, as in `café`, are refused in any name for now (D93).
 
 - **There's no `$`** (D7).
-- **A name can't be a keyword:** `mut if: _ = 3` is refused (D7).
-- **A name can't be `all`,** since `[all: 5]` would read both as a list of 5s and as a `Dict` keyed by the name (D83,
+- **A name can't be a keyword:** `mut if : _ = 3` is refused (D7).
+- **A name can't be `all`,** since `{all: 5}` would read both as a list of 5s and as a `Dict` keyed by the name (D83,
   Unio D207).
 - **Colours and font are recommended, never forced:** Wax's docs show code in Unio's colours and font (Unio D194,
   D197, D198), and Wax's editor extension offers Unio's colours as a theme, suggested once when it's installed. The
@@ -118,7 +118,7 @@ beyond plain English, as in `café`, are refused in any name for now (D93).
 
 ## Values
 
-Every name owns its own value: after `b: _ = a`, changing `b` never touches `a`, lists included. No reference can be
+Every name owns its own value: after `b : _ = a`, changing `b` never touches `a`, lists included. No reference can be
 kept, so nothing dangles, nothing leaks, and no cycles form (D15, Unio D130).
 
 - **There's no garbage collector.** Wax counts the holders of each big value, copies one only when it's written while

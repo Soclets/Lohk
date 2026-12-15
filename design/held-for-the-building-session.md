@@ -3,6 +3,13 @@
 What the design session owes Seal Opus Claude, held by Tankun's choice ("No, later", 2026-11-25) to be sent in one
 message once the open questions are settled. Removed once sent.
 
+## The bracket change (2026-12-15)
+
+- D228 to D232: `()` for a procedure's parameters, `{}` for listed parts (lists, records, cases, pairs, failures),
+  `[]` only to describe which one, `<>` for generics, a spaced `:` for types, no grouped parameters, cases in `{}`,
+  `range(...)`, and `( )` grouping and text's `{…}` as the two unmarked exceptions. Every test and the standard were
+  rewritten on 2026-12-15; undoing the rewrite mechanically gives back each test as it was, so nothing else changed.
+
 ## Since the editor-support prompt (2026-12-01)
 
 - D218: generics over units, `?U` in a type's `unit:` slot, with the new test `d218_unit_generics` failing until

@@ -1,19 +1,19 @@
 record Enemy
-    name: Text
-    hp: Int
+    name : Text
+    hp : Int
 
-    proc take_damage[mut enemy: Enemy, amount: Int]
+    proc take_damage(mut enemy : Enemy, amount : Int)
         enemy.hp = max(_ - amount, 0)
     end
 
-    proc health[enemy: Enemy] -> Int
+    proc health(enemy : Enemy) -> Int
         return enemy.hp
     end
 end
 
-mut goblin: _ = Enemy[name: "Goblin", hp: 30]
+mut goblin : _ = Enemy{name: "Goblin", hp: 30}
 goblin.take_damage(12)
-first: _ = goblin.health()
+first : _ = goblin.health()
 goblin.take_damage(50)
-second: _ = goblin.health()
+second : _ = goblin.health()
 show_msg("{first} {second}")

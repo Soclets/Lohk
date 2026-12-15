@@ -1,4 +1,4 @@
-proc doubled_level[level: Int] -> Int ! [too_high]
+proc doubled_level(level : Int) -> Int ! {too_high}
     if level > 10
         fail too_high
     else
@@ -6,10 +6,10 @@ proc doubled_level[level: Int] -> Int ! [too_high]
     end
 end
 
-a: _ = doubled_level(3) ?? 0
-b: _ = doubled_level(12) ?? -1
+a : _ = doubled_level(3) ?? 0
+b : _ = doubled_level(12) ?? -1
 show_msg("{a} {b}")
-c: _ = doubled_level(20) otherwise
+c : _ = doubled_level(20) otherwise
     case too_high
         show_msg("too high")
         instead 99

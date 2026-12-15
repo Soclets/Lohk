@@ -24,7 +24,7 @@ the building session's to propose.
 - **Doors are the only way a script reaches outside itself.** Each is a procedure the host makes and names; Wax defines
   none (D11).
 - **A host gives a script doors only,** not ready-made values: a script gets what it needs through a door, once, at its
-  top level, as in `ws: _ = get_service("Workspace")` (D23).
+  top level, as in `ws : _ = get_service("Workspace")` (D23).
 - **A door's name, and its narrowings' names, follow Wax's spelling,** checked when the host opens it (D24).
 - **A host can give its doors narrowings,** declared with the door, working exactly like Wax's own; an unknown one is
   refused at load time, with the door's real narrowings listed (D13, Unio D102).
@@ -48,7 +48,7 @@ the building session's to propose.
   file (D213).
 - **Its file ends in `.d.wax`,** as `game.d.wax`, with the host choosing the rest of the name, and isn't loaded as a
   script (D191).
-- **It starts by listing the scripts it's for,** as `scripts ["enemies/*.wax"]`, paths counted from its own folder
+- **It starts by listing the scripts it's for,** as `scripts {"enemies/*.wax"}`, paths counted from its own folder
   with `*` for any name, written by the host from how it chooses each script's doors (D192).
 - **A script no description covers is checked against the doors `wax run` gives it,** as VS Code's ▶ runs it, and the
   editor's status line says so (D214).

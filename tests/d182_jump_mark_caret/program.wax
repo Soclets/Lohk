@@ -1,4 +1,4 @@
-proc load_level[name: Text] -> Int ! [not_found]
+proc load_level(name : Text) -> Int ! {not_found}
     if name eq "cave"
         return 5
     else
@@ -7,18 +7,18 @@ proc load_level[name: Text] -> Int ! [not_found]
 end
 
 group.handler level_failed
-    handles [load_level]
+    handles {load_level}
     _::give_up
         case not_found
             return 0
     end
 end
 
-proc best_level[name: Text] -> Int
-    level: _ = load_level(name) ?? _::^give_up
+proc best_level(name : Text) -> Int
+    level : _ = load_level(name) ?? _::^give_up
     return level * 10
 end
 
-high: _ = best_level("cave")
-low: _ = best_level("swamp")
+high : _ = best_level("cave")
+low : _ = best_level("swamp")
 show_msg("{high} {low}")

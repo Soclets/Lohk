@@ -1,37 +1,37 @@
 requirement Scored
-    proc score[item: ?Self] -> Int
+    proc score(item : ?Self) -> Int
 end
 
 record Player
-    meets [Scored]
-    name: Text
-    kills: Int
+    meets {Scored}
+    name : Text
+    kills : Int
 
-    proc score[p: Player] -> Int
+    proc score(p : Player) -> Int
         return p.kills * 10
     end
 end
 
 record Item
-    meets [Scored]
-    name: Text
-    price: Int
+    meets {Scored}
+    name : Text
+    price : Int
 
-    proc score[i: Item] -> Int
+    proc score(i : Item) -> Int
         return i.price
     end
 end
 
-proc best_score<?Thing: Scored>[things: List<?Thing>] -> Int
-    mut top: _ = 0
+proc best_score<?Thing: Scored>(things : List<?Thing>) -> Int
+    mut top : _ = 0
     for_each thing in things
         top = max(_, thing.score())
     end
     return top
 end
 
-players: _ = [Player[name: "Ann", kills: 3], Player[name: "Bo", kills: 5]]
-items: _ = [Item[name: "Gem", price: 40], Item[name: "Key", price: 70]]
-a: _ = best_score(players)
-b: _ = best_score(items)
+players : _ = {Player{name: "Ann", kills: 3}, Player{name: "Bo", kills: 5}}
+items : _ = {Item{name: "Gem", price: 40}, Item{name: "Key", price: 70}}
+a : _ = best_score(players)
+b : _ = best_score(items)
 show_msg("{a} {b}")

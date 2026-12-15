@@ -1,6 +1,6 @@
-score: _ = 42
-alive: _ = true
-name: _ = "Mia"
+score : _ = 42
+alive : _ = true
+name : _ = "Mia"
 show_msg("Score: {score}")
 show_msg("Alive: {alive}")
 show_msg("Name: {name}")

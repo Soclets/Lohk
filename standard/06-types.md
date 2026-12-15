@@ -17,7 +17,7 @@ examples in Wax's syntax (README).
 
 - **A number never starts with a leading zero,** as `007`; `0` itself and `0.5` are fine (D93).
 - **A number with a point is a `Float`, and one without is an `Int`** (Unio D180), so a worked-out type is never in
-  doubt for a literal: `speed: _ = 2.0` makes a `Float`.
+  doubt for a literal: `speed : _ = 2.0` makes a `Float`.
 - **`Int` and `Float` don't mix quietly:** `be.Float(lives) * speed` (Unio D162), with a unit or without, so
   `wait(2 secs)` is refused where `wait` takes `Float[unit: secs]`, with `wait(2.0 secs)` as the fix (D227).
 - **An `Int` becomes a `HugeInt` by itself,** since it always fits exactly, as in `cookies + clicks`; a `HugeInt`
@@ -56,26 +56,26 @@ examples in Wax's syntax (README).
   `-2 ** 2` is `-(2 ** 2)`, and `(-2) ** 2` is 4 (D132). `Int ** Int` gives an `Int`, stopping with the overflow
   check when it's too big, and a negative power of an `Int` is refused; `Float ** Float` gives a `Float`, correctly
   rounded (D50). The two don't mix.
-- **Lists:** `[ ]` literals, `pos:` and `offset:`, `.add`, `.remove`, `.len`, `len.max` with its failure `full`, and
-  `[all: value]` (D22, Unio D75 to D80, D167 to D169).
+- **Lists:** `{ }` literals (D228), `pos:` and `offset:`, `.add`, `.remove`, `.len`, `len.max` with its failure `full`, and
+  `{all: value}` (D22, Unio D75 to D80, D167 to D169).
 - **A list's `len.max` is part of its type:** moving a list into a limit at least as big, or none, is allowed, and into
-  a smaller one it can fail with `full`, as `big_bag ?? []`; a literal longer than its `len.max` is refused (D73).
+  a smaller one it can fail with `full`, as `big_bag ?? {}`; a literal longer than its `len.max` is refused (D73).
 
 ```
-mut bag: List<Text>[len.max: 10] = []
-board: Array<Int>[len: 64] = [all: 0]
+mut bag : List<Text>[len.max: 10] = {}
+board : Array<Int>[len: 64] = {all: 0}
 ```
 
-A name's type can be written after it, as `name: Type = value`. It's optional, and required only when the value can't
-say the type, as with an empty list: `mut bag: _ = []` is refused (D30).
+A name's type can be written after it, as `name : Type = value`. It's optional, and required only when the value can't
+say the type, as with an empty list: `mut bag : _ = {}` is refused (D30).
 
 A written type can leave out what the value shows and write only the rest, such as a length the value can't give:
-`board: Array[len: 64] = [all: 0]` takes `Int` from the `0`. What the value doesn't show must still be written, as
-the item type of an empty list: `bag: List[len.max: 10] = []` is refused (D82).
+`board : Array[len: 64] = {all: 0}` takes `Int` from the `0`. What the value doesn't show must still be written, as
+the item type of an empty list: `bag : List[len.max: 10] = {}` is refused (D82).
 
 A type's setting, as `len.max:` or `len:`, is an integer written there, or a name made at the top level from an
-integer written there and never changed, with no `mut`, as `max_items: _ = 10` and then
-`bag: List<Text>[len.max: max_items] = []`. Any other name, a calculation or a call is refused, since its value isn't
+integer written there and never changed, with no `mut`, as `max_items : _ = 10` and then
+`bag : List<Text>[len.max: max_items] = {}`. Any other name, a calculation or a call is refused, since its value isn't
 known while loading (D103).
 
 ## Units
@@ -85,7 +85,7 @@ Units are optional: an `Int` or a `Float` can carry one, as Cyborg's do, and not
 ```
 wait(2 secs)
 wait(500 ms)
-total: _ = 2 secs + 500 ms                  // 2500 ms
+total : _ = 2 secs + 500 ms                  // 2500 ms
 ```
 
 - **A number takes its unit bare, right after it,** as `2 secs`. Units belong to groups, and the group is written,
@@ -131,7 +131,7 @@ group.unit money
     _::dollars = 100 cents
 end
 
-price: _ = 3 dollars + 50 cents             // 350 cents
+price : _ = 3 dollars + 50 cents             // 350 cents
 ```
 
 An inexact ratio is written with `~`, as a `Float` is.
@@ -141,13 +141,13 @@ An inexact ratio is written with `~`, as a `Float` is.
 An `Int` or a `Float` can be given a lowest and a highest value as type settings (D107):
 
 ```
-mut gold: Int[min: 0] = 0
-mut hp: Int[min.clamp: 0, max.clamp: 100] = 100
-mut speed: Float[min: 0.0, max: 12.5] = 0.0
+mut gold : Int[min: 0] = 0
+mut hp : Int[min.clamp: 0, max.clamp: 100] = 100
+mut speed : Float[min: 0.0, max: 12.5] = 0.0
 ```
 
 - **`min:` and `max:` are hard limits:** storing a value outside them stops the script with a failed check, and one
-  Wax can see while loading, as `gold: Int[min: 0] = -5`, is refused (D18, D54, D107).
+  Wax can see while loading, as `gold : Int[min: 0] = -5`, is refused (D18, D54, D107).
 - **`min.clamp:` and `max.clamp:` pull a value back to that edge** each time one is stored, so `hp = hp - 150` leaves
   `hp` at 0. Each edge chooses for itself (D107).
 - **A ranged number is its type plus a check:** a plain `Int` goes into an `Int[min: 0]` freely, checked or pulled
@@ -167,19 +167,19 @@ blank, as `List<Text>`, doesn't (D31).
 
 ```
 record Enemy
-    name: Text
-    hp: Int
-    x: Float
-    y: Float
+    name : Text
+    hp : Int
+    x : Float
+    y : Float
 end
 
-mut goblin: _ = Enemy[name: "Goblin", hp: 30, x: 0.0, y: 0.0]
+mut goblin : _ = Enemy{name: "Goblin", hp: 30, x: 0.0, y: 0.0}
 goblin.hp = goblin.hp - 5
 ```
 
 - **`record Name` declares a record,** its fields one per line, each with its type, closed by `end` (D20, D27).
-- **It's built with `[ ]`, naming every field;** a field left out is refused (D27).
-- **A field is read with `.field`,** and changed only through a `mut` name. A record is a value: `b: _ = a` gives `b`
+- **It's built with `{ }`, naming every field (D228);** a field left out is refused (D27).
+- **A field is read with `.field`,** and changed only through a `mut` name. A record is a value: `b : _ = a` gives `b`
   its own copy (D15, D27).
 - **A change can reach through any depth of fields and positions** of a `mut` name, as `bodies[pos: 1].vx = 2.0`, with
   a method allowed at the end, as `goblin.items.add("Gem")`; a `Dict` key partway along is refused, since a
@@ -187,7 +187,7 @@ goblin.hp = goblin.hp - 5
 - **At the doors a record is a Rust struct** (D27).
 
 - **A record can hold a record,** and a type can hold itself where a value can end, through a `one_of` case, a
-  `List`, a `Dict` or a `Maybe`; with no way to end, as a field `next: Node` in `record Node`, it's refused (D72).
+  `List`, a `Dict` or a `Maybe`; with no way to end, as a field `next : Node` in `record Node`, it's refused (D72).
 
 ### Methods
 
@@ -196,23 +196,23 @@ value of the type as its first parameter, and called only with a dot on such a v
 
 ```
 record Enemy
-    name: Text
-    hp: Int
+    name : Text
+    hp : Int
 
-    proc is_alive[enemy: Enemy] -> Bool
+    proc is_alive(enemy : Enemy) -> Bool
         return enemy.hp > 0
     end
 end
 
-goblin: _ = Enemy[name: "Goblin", hp: 30]
-alive: _ = goblin.is_alive()
+goblin : _ = Enemy{name: "Goblin", hp: 30}
+alive : _ = goblin.is_alive()
 ```
 
 - **The value before the dot is the first parameter,** and the rest are given in `( )` as any call's are.
 - **Two types can each have a method of the same name,** as `size` on `Enemy` and on `Tree`, since a method is only
   ever reached through a value of its type.
-- **A method that changes its value marks its first parameter `mut`,** as `proc take_damage[mut enemy: Enemy, amount:
-  Int]`. Inside, it's a mutable variable; when the method ends, its value goes back into the variable it was called
+- **A method that changes its value marks its first parameter `mut`,** as `proc take_damage(mut enemy : Enemy, amount :
+  Int)`. Inside, it's a mutable variable; when the method ends, its value goes back into the variable it was called
   on, which must be mutable, as for `bag.add` (D165, Unio D77). A top-level variable can't be lent this way to a
   method that also reaches it directly (D165, as D69).
 - **It also works on a field or a list item of a mutable variable,** as `enemies[pos: 1].take_damage(12)`, wherever a
@@ -223,22 +223,22 @@ alive: _ = goblin.is_alive()
 
 - **A record or `one_of` can be generic,** with its parameters in `< >` after its name, each saying what it takes,
   as `record Pair<?A: any.type, ?B: any.type>` and `one_of Result<?Value: any.type>`. Making a value works its types
-  out from its fields, and where nothing does, the name's written type says them, as `lost: Result<Int> =
-  Result.failed[reason: "lost"]` (D222, D161, D219).
+  out from its fields, and where nothing does, the name's written type says them, as `lost : Result<Int> =
+  Result.failed{reason: "lost"}` (D222, D161, D219).
 
 **Not decided:** defaults for fields; methods on types a script didn't declare.
 
 ## Dictionaries
 
 ```
-mut stock: Dict<key: Text, value: Int> = ["sword": 1, "potion": 3]
+mut stock : Dict<key: Text, value: Int> = {"sword": 1, "potion": 3}
 stock[key: "potion"] = 4
-potions: _ = stock[key: "potion"] ?? 0
+potions : _ = stock[key: "potion"] ?? 0
 ```
 
 - **`Dict<key: Key, value: Value>` holds values looked up by key,** each key once. `Dict` is short for dictionary
   (D32).
-- **Its literal writes the keys as values,** and `[:]` is an empty one; the same key twice in one literal is refused
+- **Its literal writes the keys as values,** and `{:}` is an empty one; the same key twice in one literal is refused
   (D32, D73).
 - **It's reached with `key:`;** setting a key through a `mut` name replaces its value or adds it (D32).
 - **A missing key is the failure `missing`,** handled with `??` or `otherwise` (D32, Unio D23).
@@ -263,26 +263,27 @@ end
 ```
 one_of Event
     idle
-    hurt[amount: Int]
-    healed[amount: Int, by: Text]
+    hurt{amount : Int}
+    healed{amount : Int, by : Text}
 end
 
-mut last: _ = Event.hurt[amount: 5]
+mut last : _ = Event.hurt{amount: 5}
 ```
 
 - **`one_of` declares a type whose value is exactly one of its cases,** listed one per line, closed with `end`; one with no
   cases is refused, since no value of it could exist (D35, D36, D93).
-- **A case may carry values, named in `[ ]`,** built as a record is (D27, D35).
-- **A case is written as a narrowing of its type,** as `Event.hurt[amount: 5]` and `State.idle`; one the type doesn't
+- **A case may carry values, named in `{ }`,** declared as `hurt{amount : Int}` and built as a record is (D27, D35,
+  D231).
+- **A case is written as a narrowing of its type,** as `Event.hurt{amount: 5}` and `State.idle`; one the type doesn't
   have is refused at load time (D35, Unio D41).
 
 `match` reads which case a value is (D37):
 
 ```
 match last
-    case hurt[amount]
+    case hurt{amount}
         hp = hp - amount
-    case healed[by]
+    case healed{by}
         show_msg("{by} healed you")
     case idle
 end
@@ -296,21 +297,21 @@ end
 ## `Maybe`
 
 Wax has no `nil`, `null` or `None`: a name of a type always holds a real value of that type (D38). "Might not be
-there" is `Maybe<T>`, a built-in `one_of` with the cases `none` and `some[value: T]`, read with `match` or given a
+there" is `Maybe<T>`, a built-in `one_of` with the cases `none` and `some{value : T}`, read with `match` or given a
 fallback with `??`, and Rust's `Option<T>` at the doors (D38):
 
 ```
-target: _ = nearest_enemy()
+target : _ = nearest_enemy()
 match target
-    case some[value]
+    case some{value}
         attack(value)
     case none
 end
-id: _ = nearest_enemy() ?? 0
+id : _ = nearest_enemy() ?? 0
 ```
 
-A `Maybe` is made as any `one_of`'s case is (D35), as `Maybe.some[value: p]` or `Maybe.none`. Like `[]`, a
-`Maybe.none` can't say its `T`, so its type is written where nothing else says it, as `found: Maybe<Int> =
+A `Maybe` is made as any `one_of`'s case is (D35), as `Maybe.some{value: p}` or `Maybe.none`. Like `{}`, a
+`Maybe.none` can't say its `T`, so its type is written where nothing else says it, as `found : Maybe<Int> =
 Maybe.none` (D30); a `return` into a procedure's written result type already says it (D81).
 
 `?? crash` on a `Maybe` stops the script with a failed check when it's `none`, as for a failure (D54, D79). `?? ignore`
@@ -321,14 +322,14 @@ on a `Maybe` is refused, since the name would be left with nothing in it, with `
 Every text fills in what's in its braces, wherever it's written (D75, Unio D200):
 
 ```
-mut msg: _ = "Hello, {player}"
+mut msg : _ = "Hello, {player}"
 show_msg("Correct! You got it in {tries} tries")
 ```
 
 - **Braces hold a name, which may be followed by its fields and facts,** as `{goblin.name}` and `{names.len}`, never
   a calculation or a call; a name, field or fact that doesn't exist is refused at load time (D12, D28, Unio D29).
 - **Every value shows as it's written in Wax,** a list, record, `Dict` or `one_of` included, with text inside in its
-  quotes and a `Float` with its `~` when it isn't exact: `"{bag}"` with `["Gem", "Key"]` shows `["Gem", "Key"]`, and
+  quotes and a `Float` with its `~` when it isn't exact: `"{bag}"` with `{"Gem", "Key"}` shows `{"Gem", "Key"}`, and
   `be.Text` gives the same (D100, Unio D155).
 - **`{newln}` and `{tab}` give a line break and a tab,** built-in names filled in like any other, as
   `"Game over{newln}Score: {score}"`; no name can be `newln` or `tab` (D71, D118). They exist only in braces, so the

@@ -1,4 +1,4 @@
-proc load_level[name: Text] -> Int ! [not_found]
+proc load_level(name : Text) -> Int ! {not_found}
     if name eq "cave"
         return 5
     else
@@ -7,7 +7,7 @@ proc load_level[name: Text] -> Int ! [not_found]
 end
 
 group.handler level_failed
-    handles [load_level]
+    handles {load_level}
     _::start_over
         case not_found
             instead 1
@@ -23,19 +23,19 @@ group.unit coins
     _::silver = 10 copper
 end
 
-proc best_level[name: Text] -> Int
+proc best_level(name : Text) -> Int
     level = load_level(name) ?? _::^give_up
     return level * 10
 end
 
-mut level: _ = 3
+mut level : _ = 3
 level = load_level("swamp") ?? _::start_over
 show_msg("{level}")
-bonus: _ = load_level("cave") ?? level_failed::start_over
+bonus : _ = load_level("cave") ?? level_failed::start_over
 level = _ + bonus
 show_msg("{level}")
-high: _ = best_level("cave")
-low: _ = best_level("swamp")
+high : _ = best_level("cave")
+low : _ = best_level("swamp")
 show_msg("{high} {low}")
-purse: _ = 2 silver + 5 copper
+purse : _ = 2 silver + 5 copper
 show_msg("{purse}")

@@ -1,7 +1,7 @@
 # 2. Lines and blocks
 
 ```
-mut tries: _ = 0
+mut tries : _ = 0
 while tries < 3
     show_msg("Try {tries}")
     tries = tries + 1
@@ -12,17 +12,17 @@ end
 
 - **The end of a line ends its statement.** There's no `;` (D8), except at the end of a statement holding a slide
   (chapter 4, D180).
-- **Inside an open `(` or `[`, a line break carries on** until the bracket closes, with no blank line inside (D8,
+- **Inside an open `(`, `[` or `{`, a line break carries on** until the bracket closes, with no blank line inside (D8,
   D93):
 
 ```
 spawn_enemy(kind: "goblin", x: 10, y: 20,
     health: 30, speed: 2)
-total: _ = (first_round + second_round +
+total : _ = (first_round + second_round +
     third_round)
 ```
 
-- **A line that ends where a value is still wanted is refused,** as `total: _ = a + b +` with the rest on the next line;
+- **A line that ends where a value is still wanted is refused,** as `total : _ = a + b +` with the rest on the next line;
   the fix wraps it in `( )` (D8).
 - **There's no `\` to carry a line on,** and two statements can't share a line (D8, Unio D146).
 
@@ -53,7 +53,7 @@ where `opening line` is the block's first line and `body` its statements.
 - **A missing `end` is reported naming the block it should close,** as in "the `while` on line 3 has no `end`" (D20).
 
 ```
-proc on_hit[amount: Int]
+proc on_hit(amount : Int)
     for_each enemy in enemies
         if amount > enemy.hp
             show_msg("{enemy.name} falls")
@@ -76,9 +76,9 @@ other indentation is refused, with the corrected line as the fix (D106).
 
 - **Spacing is fixed,** as Unio's table has it (Unio's standard, chapter 2), with one space on each side of operators,
   `->` and `!` included, and none inside brackets; a mistake is refused with the corrected line as the fix
-  (D63, Unio D98, D100). The one exception is a parameter group's type, which has a space on each side of its `:`, as
-  `[hp, amount : Int]` (D88).
-- **`//` comments to the end of the line,** with one space before it after code, as `x: _ = 1 // hi`; `x: _ = 1// hi` is
+  (D63, Unio D98, D100). A `:` giving a type has a space on each side, as `name : Text`, and one giving a value has
+  none before it, as `by: 10` and `name: "Gob"` (D228).
+- **`//` comments to the end of the line,** with one space before it after code, as `x : _ = 1 // hi`; `x : _ = 1// hi` is
   refused, with the spaced line as the fix (D63, D91, Unio D74).
 - **A comment on a line of its own is indented like the line after it,** inside an open bracket too (D63, D91, Unio
   D145).
@@ -91,6 +91,21 @@ other indentation is refused, with the corrected line as the fix (D106).
   `\"`, `\\` and `\{`. A `\` before any other character, as in `"\n"`, is refused, and so is a tab character inside
   text, since it can't be told from spaces (D92).
 A line break or a tab inside text is written with the built-in names `{newln}` and `{tab}` (D118).
+
+## Brackets
+
+Each bracket has one job (D228, D232):
+
+| Bracket | Its job | As |
+|---|---|---|
+| `( )` | a procedure's parameters, and its arguments at a call | `proc heal(hp : Int)`, `heal(10)` |
+| `{ }` | the parts of something, listed: a list's items, a record's or a case's values or fields, pairs, and names taken back out | `{1, 2, 3}`, `Enemy{name: "Gob"}`, `hurt{amount : Int}`, `case hurt{amount}`, `labels {amount as by}` |
+| `[ ]` | right after something, which one exactly, by labelled values: a type's settings, or a value's part | `Float[unit: secs]`, `xs[pos: 1]` |
+| `< >` | a generic's types | `List<Int>` |
+
+Two jobs are exceptions to this, written with no mark (D230):
+- **`( )` also groups maths,** as `(a + b) to ms`. A `(` straight after a name is a call; anywhere else it groups.
+- **Text fills in its braces,** as `"{goblin.hp} hp"`, with `\{` for a brace as it is (D75).
 
 ## Files
 

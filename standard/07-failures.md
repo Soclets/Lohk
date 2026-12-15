@@ -4,10 +4,10 @@ A failure is something a procedure can give back instead of its result, and ever
 with it, as in Unio (D22, Unio D23). Unio's standard, chapter 8, has the rules in full.
 
 ```
-guess: _ = be.Int(typed) ?? 0
+guess : _ = be.Int(typed) ?? 0
 save(game) ?? ignore
 load_level(name) ?? crash
-best: _ = load_best() otherwise
+best : _ = load_best() otherwise
     case not_found
         instead 0
 end
@@ -42,7 +42,7 @@ that doesn't match the body is refused, with the right list as the fix (D44, D45
 failures its host declares (D44).
 
 ```
-proc load_level[name: Text] -> Level ! [not_found, broken]
+proc load_level(name : Text) -> Level ! {not_found, broken}
     if not level_exists(name)
         fail not_found
     else
@@ -58,14 +58,14 @@ Cyborg reaches every named set (D110, Cyborg D488, Unio D41 to D44):
 
 ```
 group.handler level_failed
-    handles [load_level, load_save]
+    handles {load_level, load_save}
     _::start_over
         case not_found
             instead 1
         case broken
             instead 1
     end
-    _::start_at[level: Int]
+    _::start_at(level : Int)
         case not_found
             instead level
         case broken
@@ -73,9 +73,9 @@ group.handler level_failed
     end
 end
 
-a: _ = load_level("forest") ?? _::start_over
-b: _ = load_save("slot1") ?? level_failed::start_at(3)
-c: _ = load_level("cave") otherwise
+a : _ = load_level("forest") ?? _::start_over
+b : _ = load_save("slot1") ?? level_failed::start_at(3)
+c : _ = load_level("cave") otherwise
     include _::start_over
 end
 ```
@@ -83,7 +83,7 @@ end
 - **`group.handler name`** declares a group: "a handler kind of group". It isn't a family, since its members aren't
   kinds of its name (D110).
 - **Each member is declared as `_::name`,** `_` being the group it's inside (D110, D179).
-- **`handles [ … ]`,** an optional first line, lists the procedures the group is for: any that can fail, the
+- **`handles { … }`,** an optional first line, lists the procedures the group is for: any that can fail, the
   script's own, narrowed ones as `spawn.boss`, the host's doors, and built-ins as `be.Int` (D129). Right after a
   call to one of them, `_::start_over` reaches into the groups that handle it, `_` being the group assumed from the
   call (D179); if two such groups both have that member, the short form is refused there (D110).

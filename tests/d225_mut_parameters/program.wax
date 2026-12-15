@@ -1,21 +1,21 @@
 record Enemy
-    name: Text
-    hp: Int
+    name : Text
+    hp : Int
 end
 
-proc heal[mut target: Enemy, potion: Int]
-    labels [potion as with]
+proc heal(mut target : Enemy, potion : Int)
+    labels {potion as with}
     target.hp = _ + potion
 end
 
-proc swap_hp[mut a: Enemy, mut b: Enemy]
-    old: _ = a.hp
+proc swap_hp(mut a : Enemy, mut b : Enemy)
+    old : _ = a.hp
     a.hp = b.hp
     b.hp = old
 end
 
-mut goblin: _ = Enemy[name: "Gob", hp: 30]
-mut orc: _ = Enemy[name: "Orc", hp: 50]
+mut goblin : _ = Enemy{name: "Gob", hp: 30}
+mut orc : _ = Enemy{name: "Orc", hp: 50}
 heal(goblin, with: 5)
 swap_hp(goblin, orc)
 show_msg("{goblin.hp} {orc.hp}")
