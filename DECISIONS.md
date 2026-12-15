@@ -6890,3 +6890,55 @@ units of one group, as `ms` into `secs`, not about number types.
 **Tankun's words.** On an `Int` with a unit where a `Float` with one is wanted, Tankun: "Is that consistent?", then,
 asked "A unit never changes which number types mix, and D120's "when exact" stays about converting between units, like
 `ms` to `secs`.", the owner chose: "Y"
+
+## D228. Wax takes Flint's brackets: `()` for procedures, `{}` for contents, `#{}` to fill text, and a spaced `:` for types
+
+2026-12-15.
+
+**Chosen.** Wax's brackets follow Flint's rule (Flint D3, D5, D38), each with one job:
+
+| | Before | Now |
+|---|---|---|
+| A procedure's parameters | `proc find[enemies: …]` | `proc find(enemies : …)` |
+| A list's contents | `[goblin, orc]` | `{goblin, orc}` |
+| A record's or a case's values | `Enemy[name: "Gob", hp: 30]` | `Enemy{name: "Gob", hp: 30}` |
+| `labels` and `defaults` | `labels [amount as by]` | `labels {amount as by}` |
+| Filling text | `"{goblin.hp}"` | `"#{goblin.hp}"` |
+| Reaching in, and a type's settings | `xs[pos: 1]`, `Float[unit: secs]` | the same |
+| A generic's types | `List<Enemy>` | the same |
+
+- **`()` is a procedure's:** its parameters, and its arguments at a call, which already wrote `()` (D60).
+- **`{}` holds list-like contents:** a list's items, a record's or a case's values, a `Dict`'s pairs, and the pairs
+  of `labels` and `defaults`.
+- **Text fills only `#{…}`,** so a plain `{` in text is just a brace (replacing D75's `\{`).
+- **A type is given with a spaced `:`,** as `name : Text`, and a value with a tight one, as `by: 10` and
+  `name: "Gob"`: fields, parameters and made names are all spaced.
+
+```
+record Enemy
+    name : Text
+    hp : Int
+
+    proc take_damage(mut enemy : Enemy, amount : Int)
+        enemy.hp = max(_ - amount, 0)
+    end
+end
+
+mut goblin : _ = Enemy{name: "Gob", hp: 30}
+goblin.take_damage(12)
+party : _ = {goblin, Enemy{name: "Orc", hp: 50}}
+show_msg("#{goblin.name} has #{goblin.hp} hp")
+```
+
+Still to settle with it: D88's grouped parameters, whose spaced `:` meant a group's type; grouping maths with `( )`;
+how a `one_of`'s case declares its values; and the forms that used `[ ]` for a list, as `handles [ … ]`,
+`meets [ … ]` and `range[ … ]`.
+
+**Weighed.**
+- Wax's brackets as they were, where `[ ]` held parameters, lists, records and labels alike, and `{ }` filled text.
+
+**Why this won.** Wax and Flint read alike, and each bracket has one job.
+
+**Tankun's words.** His version of the design session's example, has code, "The space was just to make it not look
+like label", then, asked "So, two parts: the whole bracket table from before, plus a spaced `:` wherever a type is
+given. Is that what you mean?", the owner chose: "Y"
