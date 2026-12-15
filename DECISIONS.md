@@ -6933,7 +6933,7 @@ show_msg("#{goblin.name} has #{goblin.hp} hp")
 ```
 
 Still to settle with it: D88's grouped parameters, whose spaced `:` meant a group's type (settled by D229); grouping maths with `( )` (settled by D230);
-how a `one_of`'s case declares its values (settled by D231); and the forms that used `[ ]` for a list, as `handles [ … ]`,
+how a `one_of`'s case declares its values (settled by D231); and the forms that used `[ ]` for a list, as `handles [ … ]` (settled by D232),
 `meets [ … ]` and `range[ … ]`.
 
 **Weighed.**
@@ -7044,3 +7044,23 @@ grouping's `( )` are the exceptions (D230).
 
 **Tankun's words.** "What's the umbr rule for `{}`?", "What about `[]`?", "Back to Q", then, asked "Declaring, making
 and taking out all list the case's parts in `{}`, which is the umbrella you just checked.", the owner chose: "Y"
+
+## D232. A list after a word goes in `{}`, and `range` is called with `()`
+
+2026-12-15.
+
+**Chosen.** The forms that used `[ ]` for something other than describing follow D228's umbrellas:
+- **A list after a word is a list of parts, in `{}`:** `handles {load_level}` (D110), `meets {Scored}` (D167),
+  `labels.any_order {…}`, and a `.d.wax` file's `scripts {"enemies/*.wax"}` (D192).
+- **`range` is a built-in that gives back a run of numbers, so it's called with `()`:**
+  `range(from: 1, to: 3)` (D22, D99).
+
+```
+for_each i in range(from: 1, to: 3)
+    show_msg("{i}")
+end
+```
+
+**Why this won.** `{}` lists parts, `()` calls, and `[]` only describes, with nothing left over.
+
+**Tankun's words.** On the forms left over from D228, asked "Go with that?", the owner chose: "Y"
