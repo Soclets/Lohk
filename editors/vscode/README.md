@@ -13,8 +13,8 @@ Wax is a sandboxed scripting language for game mods. This extension brings it to
 - **Names not used yet** are marked once you leave the block they're made in, or their line at the top level, so
   you're never nagged while still writing.
 - **Suggestions that know where you are,** from Wax's own reading and checking of the script: after a value's `.`,
-  its fields, facts and methods; inside a call, what fits the value it wants first, and its labels; after `case`, the
-  cases not handled yet; inside a record's `[ ]`, the fields not given yet; where a type goes, types; at a line's
+  its fields and facts, and after `|>` its methods first; inside a call, what fits the value it wants first, and its labels; after `case`, the
+  cases not handled yet; inside a record's `{ }`, the fields not given yet; where a type goes, types; at a line's
   start, the keywords its block allows; inside text, only within braces; inside a comment, nothing. No grey text appears for Tab to accept, from Wax or another extension such as Copilot,
   in `.wax` files (D198).
 - **The Outline panel,** folding by block, every use of a name picked out, **Format Document**, a call's parameters

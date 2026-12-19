@@ -2,7 +2,7 @@
   "name": "wax",
   "displayName": "Wax",
   "description": "Wax, the sandboxed scripting language for game mods: its language server, colouring, a Run button and a debugger.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "Soclets",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {

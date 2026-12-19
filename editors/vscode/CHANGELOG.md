@@ -1,5 +1,14 @@
 # Changes
 
+## 0.4.0
+
+- Wax's new brackets (D228 to D232): `proc heal(hp : Int)`, lists and records in `{ }`, as `{1, 2}` and
+  `Enemy{name: "Gob"}`, `[ ]` only to reach in, as `xs[pos: 1]`, and a spaced ` : ` where a type is given. Each old
+  form is refused with the new one as its fix, and Format Document puts every `:` right.
+- Methods with `|>` (D233): the dropdown after `|>` offers the value's methods first; after `.`, its fields and facts.
+- An argument a call can change, given to a `mut` parameter, is underlined, dotted (D225).
+- Generic records and `one_of`s, and units to be filled in, `?U`, are read, checked and suggested (D218 to D222).
+
 ## 0.3.0
 
 - Suggestions know where the cursor is: Wax's own reading and checking of the script says what fits there, a value of
