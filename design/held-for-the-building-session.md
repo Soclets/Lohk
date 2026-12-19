@@ -3,46 +3,6 @@
 What the design session owes Seal Opus Claude, held by Tankun's choice ("No, later", 2026-11-25) to be sent in one
 message once the open questions are settled. Removed once sent.
 
-All of the sections below down to "Since the commit checker" are in `design/wax-update-prompt.md` (2026-12-19), for
-Tankun to paste.
-
-## The bracket change (2026-12-15)
-
-- D228 to D232: `()` for a procedure's parameters, `{}` for listed parts (lists, records, cases, pairs, failures),
-  `[]` only to describe which one, `<>` for generics, a spaced `:` for types, no grouped parameters, cases in `{}`,
-  `range(...)`, and `( )` grouping and text's `{…}` as the two unmarked exceptions. Every test and the standard were
-  rewritten on 2026-12-15; undoing the rewrite mechanically gives back each test as it was, so nothing else changed.
-
-## Methods with `|>` (2026-12-19)
-
-- D233: a method is called only with `|>`, the value on its left being the first argument, as `goblin |> take_damage(12)`,
-  and one with nothing else to give is written bare, `goblin |> is_alive`; `.` never calls a method. A statement with
-  two or more `|>` ends with `;` (widening D180); one `|>` needs none. Eight tests were rewritten: `d032_dict`,
-  `d135_mut_is_changed`, `d164_methods`, `d165_mut_methods`, `d168_requirements`, `d222_generic_records`,
-  `d223_mut_methods_on_places` and `d224_failed_method_changes_nothing`. The suggested refusal for calling a method as
-  a plain procedure (below, under D164) now gives `goblin |> is_alive` as its fix, and a dot call on a method needs
-  its own refusal, with the `|>` form as the fix.
-
-## Since the editor-support prompt (2026-12-01)
-
-- D218: generics over units, `?U` in a type's `unit:` slot, with the new test `d218_unit_generics` failing until
-  it's built.
-- D219: a bare `<?Item>` is refused; `any.type`, `any.unit`, a requirement, or a unit group as `<?U: time>`.
-  `d161_generic_procedures` and `d166_number_requirement` now write `any.type`, so they fail until it's built (with
-  `: any.type` taken out they give their expected output), and there's a new test, `d219_type_and_unit_parameters`.
-- D220: a unit to be filled in is a span, and `?U.point` its point.
-- D221: measuring `to ?U`, or to a named unit where `?U` is limited to its group, with the new test
-  `d221_measuring_a_filled_in_unit`.
-- D222: generic records and `one_of`s, with the new test `d222_generic_records`.
-- D223: a `mut` method on a field or a list item, with the new test `d223_mut_methods_on_places`.
-- D224: a `mut` method that fails changes nothing, with the new test `d224_failed_method_changes_nothing`
-  (today's build says NotDesignedYet).
-- D225: `mut` parameters on any procedure, nothing at the call, the editor marking what can change, with the new
-  test `d225_mut_parameters`.
-- D226: a host calling a method by its type and name, and a generic procedure, with `mut` values given back. No
-  test in `tests/`, which only run scripts; it's for the host's own tests.
-- D227: an `Int` with a unit goes into a `Float` with one only written out.
-
 ## Since the commit checker (2026-11-30)
 
 All of these are in `design/wax-editor-prompt.md` (2026-11-30), for Tankun to paste:
@@ -90,10 +50,6 @@ All of these were in `design/wax-rename-prompt.md`, pasted by Tankun and built o
   yet.
 - D160 (no macros or comptime), D161 (generic procedures, `<?Item>`), D162 ("variable", mutable and immutable, in
   messages where they mean one) are in DECISIONS.md; it finds them by Building rule 10.
-
-- Its D164 build and four draft wordings, reviewed: all fine. One more: calling a method as a plain procedure,
-  `is_alive(goblin)`, deserves its own refusal, "`is_alive` is a method of `Enemy`, so it's called on one, as
-  `goblin.is_alive()`", not the general "no procedure named". Its two catches in `d164_methods` are fixed (my slips).
 
 - D175 replaces D174: `fips204` is allowed, so D169 is built now. Tankun's weekly reset goes to NginSeal.
 - D172 to D174 are in DECISIONS.md: `for` counting loops, D171's bar kept with flat blocks, and no `fips204`: ML-DSA
