@@ -49,14 +49,14 @@ pub struct Description {
 impl Doors {
     /// The description of every door, type and unit group these doors open, as a `.d.wax` file holds it, for the
     /// scripts `scripts` names (D189 to D192): paths counted from the file's folder, `*` standing for any name, as
-    /// `["enemies/*.wax"]`. It's what [`Description::read`] reads back.
+    /// `{"enemies/*.wax"}`. It's what [`Description::read`] reads back.
     #[must_use]
     pub fn description(&self, scripts: &[&str]) -> String {
         let mut out = String::from(
             "// Written by the host from its doors each time it builds (D189), so changes made here by hand are lost.\n",
         );
         let quoted: Vec<String> = scripts.iter().map(|script| format!("\"{}\"", escape_text(script))).collect();
-        let _ = writeln!(out, "scripts [{}]", quoted.join(", "));
+        let _ = writeln!(out, "scripts {{{}}}", quoted.join(", "));
         let notes: HashMap<&str, &str> =
             self.type_notes().iter().map(|(name, note)| (name.as_str(), note.as_str())).collect();
         let mut types = self.types();
@@ -167,7 +167,7 @@ pub fn type_text(host_type: &HostType) -> String {
 }
 
 fn fields_text(fields: &[(String, HostType)]) -> String {
-    fields.iter().map(|(name, field)| format!("{name}: {}", type_text(field))).collect::<Vec<_>>().join(", ")
+    fields.iter().map(|(name, field)| format!("{name} : {}", type_text(field))).collect::<Vec<_>>().join(", ")
 }
 
 fn write_type(out: &mut String, host_type: &HostType, note: Option<&str>) {
@@ -176,7 +176,7 @@ fn write_type(out: &mut String, host_type: &HostType, note: Option<&str>) {
         HostType::Record { name, fields } => {
             let _ = writeln!(out, "record {name}");
             for (field, field_type) in fields {
-                let _ = writeln!(out, "{LEVEL}{field}: {}", type_text(field_type));
+                let _ = writeln!(out, "{LEVEL}{field} : {}", type_text(field_type));
             }
             out.push_str("end\n");
         }
@@ -186,7 +186,7 @@ fn write_type(out: &mut String, host_type: &HostType, note: Option<&str>) {
                 if fields.is_empty() {
                     let _ = writeln!(out, "{LEVEL}{case}");
                 } else {
-                    let _ = writeln!(out, "{LEVEL}{case}[{}]", fields_text(fields));
+                    let _ = writeln!(out, "{LEVEL}{case}{{{}}}", fields_text(fields));
                 }
             }
             out.push_str("end\n");
@@ -220,7 +220,7 @@ fn value_names(signature: &DoorSignature, names: &[String]) -> Vec<String> {
     chosen
 }
 
-/// A door's first line, as `proc move[who: Character, by: Float[unit: px]] ! [blocked]`, with its `labels` line
+/// A door's first line, as `proc move(who : Character, by : Float[unit: px]) ! {blocked}`, with its `labels` line
 /// and `pauses` under it (D190, D41, D52).
 fn write_door(
     out: &mut String,
@@ -237,15 +237,15 @@ fn write_door(
         let parameters: Vec<String> = names
             .iter()
             .zip(&door.parameters)
-            .map(|(name, parameter)| format!("{name}: {}", type_text(&parameter.host_type)))
+            .map(|(name, parameter)| format!("{name} : {}", type_text(&parameter.host_type)))
             .collect();
-        let _ = write!(out, "[{}]", parameters.join(", "));
+        let _ = write!(out, "({})", parameters.join(", "));
     }
     if door.result != HostType::Nothing {
         let _ = write!(out, " -> {}", type_text(&door.result));
     }
     if !door.failures.is_empty() {
-        let _ = write!(out, " ! [{}]", door.failures.join(", "));
+        let _ = write!(out, " ! {{{}}}", door.failures.join(", "));
     }
     out.push('\n');
     let labels: Vec<String> = names
@@ -254,7 +254,7 @@ fn write_door(
         .filter_map(|(name, parameter)| parameter.label.as_ref().map(|label| format!("{name} as {label}")))
         .collect();
     if !labels.is_empty() {
-        let _ = writeln!(out, "{indent}{LEVEL}labels [{}]", labels.join(", "));
+        let _ = writeln!(out, "{indent}{LEVEL}labels {{{}}}", labels.join(", "));
     }
     if door.can_pause {
         let _ = writeln!(out, "{indent}{LEVEL}pauses");

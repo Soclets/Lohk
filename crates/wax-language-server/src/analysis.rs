@@ -168,7 +168,7 @@ const BUILT_INS: [(&str, &str); 21] = [
     ("be.HugeInt", "converts to a `HugeInt` (D188)"),
     ("be.Decimal", "converts to a `Decimal` (D116)"),
     ("be.HugeDecimal", "converts to a `HugeDecimal` (D116)"),
-    ("range", "a run of integers, a `List<Int>`: `range[from:, to: or before:, step_by:]` (D22, D99)"),
+    ("range", "a run of integers, a `List<Int>`: `range(from:, to: or before:, step_by:)` (D22, D99, D232)"),
     ("sqrt", "a `Float`'s square root, stopping on a negative number (D22)"),
     ("abs", "an `Int`'s or `Float`'s distance from zero (D107)"),
     ("min", "the smaller of two values of the same type (D107)"),
@@ -273,7 +273,14 @@ impl Analysis {
         let mut checked = script_text.to_owned();
         let mut spacing_messages = Vec::new();
         for _ in 0..512 {
-            let Err(message) = wax::syntax::lexer::lex(&checked) else { break };
+            // A `:`'s spacing is the parser's to check, since only it knows whether the `:` gives a type (D228).
+            let message = match wax::syntax::lexer::lex(&checked) {
+                Err(message) => message,
+                Ok(_) => match wax::syntax::parser::parse(&checked) {
+                    Err(message) => message,
+                    Ok(_) => break,
+                },
+            };
             if message.concern != Concern::Spacing || message.place.line == 0 {
                 break;
             }
@@ -527,7 +534,7 @@ impl Analysis {
                         lines.get(index).is_some_and(|text| text::indentation(text) > 0 || text::is_blank(text))
                     })
                     .find(|&index| {
-                        lines.get(index).is_some_and(|text| text.trim_start().starts_with(&format!("{field}:")))
+                        lines.get(index).is_some_and(|text| text.trim_start().starts_with(&format!("{field} :")))
                     })
                     .and_then(|index| {
                         Some(Spot {
@@ -568,7 +575,7 @@ impl Analysis {
                     .find(|&index| {
                         lines.get(index).is_some_and(|text| {
                             let trimmed = text.trim_start();
-                            trimmed == case.name || trimmed.starts_with(&format!("{}[", case.name))
+                            trimmed == case.name || trimmed.starts_with(&format!("{}{{", case.name))
                         })
                     })
                     .and_then(|index| {
@@ -865,7 +872,7 @@ impl Analysis {
     }
 
     /// The note a line that makes a name can carry, `Int` for `\\ Int`, when it carries none yet (D208). With
-    /// `only_where_not_obvious`, none where the value already shows its type, as `hp: _ = 10` does.
+    /// `only_where_not_obvious`, none where the value already shows its type, as `hp : _ = 10` does.
     #[must_use]
     pub fn type_note(&self, line: u32, only_where_not_obvious: bool) -> Option<String> {
         let (_, definition) = self.makings.iter().find(|(making, _)| *making == line)?;
@@ -881,7 +888,7 @@ impl Analysis {
         if only_where_not_obvious {
             let value = written.split_once(" = ")?.1.trim();
             let shows = value
-                .starts_with(|first: char| first.is_ascii_digit() || first == '"' || first == '[' || first == '-')
+                .starts_with(|first: char| first.is_ascii_digit() || first == '"' || first == '{' || first == '-')
                 || value == "true"
                 || value == "false"
                 || value.starts_with(|first: char| first.is_ascii_uppercase());
@@ -911,7 +918,7 @@ mod tests {
     // trace: D194. A half-typed line still leaves the rest of the script's names known.
     #[test]
     fn d194_a_half_typed_line_leaves_the_other_names_known() {
-        let text = "hp: _ = 10\nname: _ = \"Mia\"\nmut total: _ = 0\ntotal = \nshow_msg.\nx: _ = rand(\n";
+        let text = "hp : _ = 10\nname : _ = \"Mia\"\nmut total : _ = 0\ntotal = \nshow_msg.\nx : _ = rand(\n";
         let analysis = Analysis::new(text, &Doorset::command());
         let names: Vec<&str> = analysis
             .definitions

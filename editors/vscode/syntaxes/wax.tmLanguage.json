@@ -96,7 +96,7 @@
     },
     "label": {
       "name": "variable.parameter.label.wax",
-      "match": "(?<=[(,]\\s?)\\b[a-z_][a-z0-9_]*(?=:\\s)"
+      "match": "(?<=[({,]\\s?)\\b[a-z_][a-z0-9_]*(?=:\\s)"
     },
     "call": {
       "name": "entity.name.function.wax",
@@ -104,7 +104,8 @@
     },
     "method": {
       "name": "entity.name.function.member.wax",
-      "match": "(?<=[a-z0-9_)\\]]\\.)[a-z_][a-z0-9_]*"
+      "match": "(?<=\\|>\\s)[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*\\b",
+      "comment": "D233: a method, or a procedure, after `|>`; `.` never calls a method."
     },
     "name": {
       "name": "variable.other.wax",

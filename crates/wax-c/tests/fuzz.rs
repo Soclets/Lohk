@@ -61,11 +61,11 @@ unsafe extern "C" fn wild_door(
 }
 
 const SCRIPTS: [&str; 5] = [
-    "proc run[n: Int] -> Int\n    mut total: _ = 0\n    for i from 1 to n\n        total = total + poke(i, 2)\n    end\n    return total\nend\n",
-    "proc greet[name: Text] -> Text\n    return shout(\"hi {name}\")\nend\n",
+    "proc run(n : Int) -> Int\n    mut total : _ = 0\n    for i from 1 to n\n        total = total + poke(i, 2)\n    end\n    return total\nend\n",
+    "proc greet(name : Text) -> Text\n    return shout(\"hi {name}\")\nend\n",
     "proc nap\n    rest(1)\nend\n",
-    "proc list -> List<Text>\n    return [\"a\", shout(\"b\")]\nend\n",
-    "proc spin -> Int\n    mut n: _ = 0\n    while true\n        n = n + 1\n    end\n    return n\nend\n",
+    "proc list -> List<Text>\n    return {\"a\", shout(\"b\")}\nend\n",
+    "proc spin -> Int\n    mut n : _ = 0\n    while true\n        n = n + 1\n    end\n    return n\nend\n",
 ];
 
 // trace: D136, Building rule 6

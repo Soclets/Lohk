@@ -22,10 +22,11 @@ fn taken(shown: &Mutex<Vec<String>>) -> Vec<String> {
     std::mem::take(&mut *shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
-const GOBLIN: &str = "record Enemy\n    name: Text\n    hp: Int\n\n    proc take_damage[mut enemy: Enemy, amount: Int]\n        enemy.hp = max(_ - amount, 0)\n    end\nend\n\nmut goblin: _ = Enemy[name: \"Goblin\", hp: 30]\ngoblin.take_damage(12)\nshow_msg(\"{goblin.name} {goblin.hp}\")\n";
+const GOBLIN: &str = "record Enemy\n    name : Text\n    hp : Int\n\n    proc take_damage(mut enemy : Enemy, amount : Int)\n        enemy.hp = max(_ - amount, 0)\n    end\nend\n\nmut goblin : _ = Enemy{name: \"Goblin\", hp: 30}\ngoblin |> take_damage(12)\nshow_msg(\"{goblin.name} {goblin.hp}\")\n";
 /// A unit group of the script's own, after Wax's, which a file writes and reads back (D123, D171).
-const COINS: &str = "group.unit coins\n    _::bits base\n    _::stacks = 12 bits\nend\n\nheap: _ = 3 stacks\nbits: _ = heap to bits\nshow_msg(\"{bits}\")\n";
-const COUNTER: &str = "mut total: HugeInt = 1\nfor n from 1 to 30\n    total = total * n\nend\nshow_msg(\"{total}\")\n";
+const COINS: &str = "group.unit coins\n    _::bits base\n    _::stacks = 12 bits\nend\n\nheap : _ = 3 stacks\nbits : _ = heap to bits\nshow_msg(\"{bits}\")\n";
+const COUNTER: &str =
+    "mut total : HugeInt = 1\nfor n from 1 to 30\n    total = total * n\nend\nshow_msg(\"{total}\")\n";
 
 // trace: D141, D153
 #[test]

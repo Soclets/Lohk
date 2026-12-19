@@ -491,12 +491,12 @@ fn rare_instruction(
     Ok(None)
 }
 
-/// A `range[…]` kept as a list (D99), checked as a `for_each` checks one (Unio D172), with its memory counted before
+/// A `range(…)` kept as a list (D99), checked as a `for_each` checks one (Unio D172), with its memory counted before
 /// it's built, so a range of billions stops at the cap instead of being built. Kept out of [`run`]'s loop.
 #[inline(never)]
 fn make_range([from, end, step]: [i64; 3], inclusive: bool, heap: &mut Heap) -> Result<u64, Stop> {
     let label = if inclusive { "to" } else { "before" };
-    let when = || Some(format!("`range[from: {from}, {label}: {end}, step_by: {step}]`"));
+    let when = || Some(format!("`range(from: {from}, {label}: {end}, step_by: {step})`"));
     if step == 0 {
         return Err(Stop::CheckFailed {
             what: "this range's step is 0".to_owned(),

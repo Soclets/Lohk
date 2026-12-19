@@ -579,7 +579,7 @@ mod tests {
     #[test]
     fn d19_a_script_becomes_the_same_unio_program() {
         let source =
-            "mut tries: _ = 0\nwhile tries not_eq 3\n    tries = tries + 1\nend\nshow_msg(\"Tries: {tries}\")\n";
+            "mut tries : _ = 0\nwhile tries not_eq 3\n    tries = tries + 1\nend\nshow_msg(\"Tries: {tries}\")\n";
         let unio = translate(source, &test_host_doors());
         assert_eq!(
             unio,
@@ -591,14 +591,14 @@ mod tests {
     // trace: D19, Unio D128
     #[test]
     fn d19_three_calls_in_a_chain_become_a_slide() {
-        let source = "points: _ = 2.5\npoints |> sqrt |> be.Text |> show_msg;\n";
+        let source = "points : _ = 2.5\npoints |> sqrt |> be.Text |> show_msg;\n";
         let unio = translate(source, &test_host_doors()).unwrap_or_default();
         assert!(unio.contains("points |> sqrt |> be.Text |> show_msg;"), "{unio}");
     }
 
     #[test]
     fn d19_what_unio_lacks_is_not_shared() {
-        let source = "mut stock: Dict<key: Text, value: Int> = [\"sword\": 1]\nstock[key: \"axe\"] = 2\nshow_msg(\"{stock.len}\")\n";
+        let source = "mut stock : Dict<key: Text, value: Int> = {\"sword\": 1}\nstock[key: \"axe\"] = 2\nshow_msg(\"{stock.len}\")\n";
         assert!(matches!(translate(source, &test_host_doors()), Err(Untranslatable::NotShared(_))));
     }
 }

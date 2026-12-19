@@ -275,16 +275,14 @@ fn d17_a_failed_check_stops_the_script_at_its_exact_line() -> Result<(), Box<dyn
 #[test]
 fn d17_a_refused_script_does_not_load_and_the_host_gets_the_messages() -> Result<(), Box<dyn std::error::Error>> {
     let (doors, _world) = open_doors()?;
-    let source = "mut tries: _ = 0\nmut won: _ = false\nwhile tries < 7 and not won\n    tires: _ = tries + 1\n    won = true\nend\n";
+    let source = "mut tries : _ = 0\nmut won : _ = false\nwhile tries < 7 and not won\n    tires : _ = tries + 1\n    won = true\nend\n";
     let Err(Error::Refused(messages)) = Script::load("goblin.wax", source, &doors, LIMITS) else {
         panic!("the typo should be refused")
     };
     // trace: D135. The misspelt change also leaves `tries` unchanged, so its `mut` is refused too.
     assert_eq!(
         messages.text(),
-        "refused: goblin.wax:1:5, line 1 column 5\n 1 | mut tries: _ = 0\n   |     ^^^^^\n fix:     `tries: _ = 0`\n \
-         why:     `mut` marks a mutable variable, one that changes; one that never does is made without it.\n\
-         refused: goblin.wax:4:5, line 4 column 5\n 4 |     tires: _ = tries + 1\n   |     ^^^^^\n what:    `tires` is never used\n"
+        "refused: goblin.wax:1:5, line 1 column 5\n 1 | mut tries : _ = 0\n   |     ^^^^^\n fix:     `tries : _ = 0`\n why:     `mut` marks a mutable variable, one that changes; one that never does is made without it.\nrefused: goblin.wax:4:5, line 4 column 5\n 4 |     tires : _ = tries + 1\n   |     ^^^^^\n what:    `tires` is never used\n"
     );
     Ok(())
 }
@@ -297,7 +295,7 @@ fn d24_a_doors_name_follows_wax_spelling() {
     assert!(doors.add("get_service", |name: String| name).is_ok());
     assert!(doors.add("get_service.cached", |name: String| name).is_ok());
     assert!(doors.add("get_service", |name: String| name).is_err());
-    let unknown = Script::load("a.wax", "x: _ = get_service.fresh(\"a\")\nshow_msg(x)\n", &doors, LIMITS);
+    let unknown = Script::load("a.wax", "x : _ = get_service.fresh(\"a\")\nshow_msg(x)\n", &doors, LIMITS);
     let Err(Error::Refused(messages)) = unknown else { panic!("an unknown narrowing is refused") };
     // trace: D13: the door's real narrowings are listed.
     assert!(messages.text().contains("`get_service`'s narrowings are `get_service.cached`."), "{messages}");
@@ -323,34 +321,7 @@ fn d49_scripts_are_separate_and_move_between_threads() -> Result<(), Box<dyn std
 // The compiler's shortcuts for a list's items and for float maths give what the plain way gives.
 #[test]
 fn shortcuts_for_list_items_give_the_plain_answers() -> Result<(), Box<dyn std::error::Error>> {
-    let source = "record Ball
-    x: Float
-    v: Float
-    hits: Int
-end
-
-proc settle[count: Int] -> Float
-    mut balls: _ = [Ball[x: 0.0, v: 1.5, hits: 0], Ball[x: 4.0, v: -0.5, hits: 0], Ball[x: 9.0, v: 0.25, hits: 0]]
-    kept: _ = balls
-    for unused round from 1 to count
-        for i from 1 to balls.len
-            for j from i + 1 before balls.len + 1
-                gap: _ = balls[pos: j].x - balls[pos: i].x
-                balls[pos: i].v = balls[pos: i].v + gap * 0.125 - balls[pos: j].v * 0.5
-                balls[pos: j].v = balls[pos: j].v - gap * 0.125 * balls[pos: i].v
-                balls[pos: j].hits = balls[pos: j].hits + balls[pos: i].hits + 1
-                balls[pos: 1].hits = balls[offset: 0].hits + 1
-            end
-            balls[pos: i].x = balls[pos: i].x + balls[pos: i].v * 0.5
-        end
-    end
-    mut total: _ = kept[pos: 1].v
-    for_each ball in balls
-        total = total + ball.x * 0.5 + ball.v + be.Float(ball.hits)
-    end
-    return total
-end
-";
+    let source = "record Ball\n    x : Float\n    v : Float\n    hits : Int\nend\n\nproc settle(count : Int) -> Float\n    mut balls : _ = {Ball{x: 0.0, v: 1.5, hits: 0}, Ball{x: 4.0, v: -0.5, hits: 0}, Ball{x: 9.0, v: 0.25, hits: 0}}\n    kept : _ = balls\n    for unused round from 1 to count\n        for i from 1 to balls.len\n            for j from i + 1 before balls.len + 1\n                gap : _ = balls[pos: j].x - balls[pos: i].x\n                balls[pos: i].v = balls[pos: i].v + gap * 0.125 - balls[pos: j].v * 0.5\n                balls[pos: j].v = balls[pos: j].v - gap * 0.125 * balls[pos: i].v\n                balls[pos: j].hits = balls[pos: j].hits + balls[pos: i].hits + 1\n                balls[pos: 1].hits = balls[offset: 0].hits + 1\n            end\n            balls[pos: i].x = balls[pos: i].x + balls[pos: i].v * 0.5\n        end\n    end\n    mut total : _ = kept[pos: 1].v\n    for_each ball in balls\n        total = total + ball.x * 0.5 + ball.v + be.Float(ball.hits)\n    end\n    return total\nend\n";
     let doors = Doors::new();
     let limits = Limits { steps: 10_000_000, memory: 1 << 20 };
     let mut usual = Script::load("balls.wax", source, &doors, limits)?;
@@ -384,43 +355,7 @@ fn grown(depth: i64) -> Tree {
     if depth == 0 { Tree::Leaf } else { Tree::Node { left: Box::new(grown(depth - 1)), right: Box::new(Tree::Leaf) } }
 }
 
-const SELF_HOLDING: &str = "proc count[tree: Tree] -> Int
-    match tree
-        case leaf
-            return 1
-        case node[left, right]
-            return 1 + count(left) + count(right)
-    end
-end
-
-proc mirror[tree: Tree] -> Tree
-    match tree
-        case leaf
-            return Tree.leaf
-        case node[left, right]
-            return Tree.node[left: mirror(right), right: mirror(left)]
-    end
-end
-
-proc lines[talk: Dialogue] -> Int
-    mut total: _ = 1
-    for_each choice in talk.choices
-        total = _ + lines(choice)
-    end
-    return total
-end
-
-proc chain[length: Int] -> Dialogue
-    mut talk: _ = Dialogue[line: \"end\", choices: []]
-    for unused step from 1 to length
-        talk = Dialogue[line: \"more\", choices: [talk]]
-    end
-    return talk
-end
-
-counted: _ = count(grow(3))
-show_msg(\"{counted}\")
-";
+const SELF_HOLDING: &str = "proc count(tree : Tree) -> Int\n    match tree\n        case leaf\n            return 1\n        case node{left, right}\n            return 1 + count(left) + count(right)\n    end\nend\n\nproc mirror(tree : Tree) -> Tree\n    match tree\n        case leaf\n            return Tree.leaf\n        case node{left, right}\n            return Tree.node{left: mirror(right), right: mirror(left)}\n    end\nend\n\nproc lines(talk : Dialogue) -> Int\n    mut total : _ = 1\n    for_each choice in talk.choices\n        total = _ + lines(choice)\n    end\n    return total\nend\n\nproc chain(length : Int) -> Dialogue\n    mut talk : _ = Dialogue{line: \"end\", choices: {}}\n    for unused step from 1 to length\n        talk = Dialogue{line: \"more\", choices: {talk}}\n    end\n    return talk\nend\n\ncounted : _ = count(grow(3))\nshow_msg(\"{counted}\")\n";
 
 // trace: D72
 #[test]

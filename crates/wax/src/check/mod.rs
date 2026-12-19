@@ -673,7 +673,7 @@ impl<'a> Checker<'a> {
                 break;
             }
         }
-        let why = "a type can hold itself only where a value can end: in a `one_of` beside a case that ends, or in a `List`, a `Dict` or a `Maybe`, as `next: Maybe<Node>`.";
+        let why = "a type can hold itself only where a value can end: in a `one_of` beside a case that ends, or in a `List`, a `Dict` or a `Maybe`, as `next : Maybe<Node>`.";
         for item in &script.items {
             match item {
                 syntax::Item::Record(record) => {
@@ -974,7 +974,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 written.name.place,
                 format!("`{name}` isn't one of this procedure's type parameters"),
-                "a type parameter is declared in `< >` right after its procedure's name, as `proc first<?Item>[items: List<?Item>]`, and used inside that procedure.",
+                "a type parameter is declared in `< >` right after its procedure's name, as `proc first<?Item: any.type>(items : List<?Item>)`, and used inside that procedure.",
             );
             return ERROR;
         };
@@ -1003,7 +1003,7 @@ impl<'a> Checker<'a> {
                 self.refuse_why(
                     written.place,
                     "`_` stands for a type only where a name is made",
-                    "making a name can write `_` for the type assumed from its value, or for part of it, as `best: List<_> = [3, 12, 7]`; everywhere else a type is written out.",
+                    "making a name can write `_` for the type assumed from its value, or for part of it, as `best : List<_> = {3, 12, 7}`; everywhere else a type is written out.",
                 );
                 return ERROR;
             }
@@ -1453,7 +1453,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 name_place,
                 format!("a method's name is one word, but this is `{word}`"),
-                "a method is called with a dot after its value, as `goblin.is_alive()`, so a narrowing would read as a field.",
+                "a method is called with `|>` after its value, as `goblin |> is_alive`, where a narrowed name would read as a family's member.",
             );
             return;
         }
@@ -1468,7 +1468,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 place,
                 format!("`{word}`'s first parameter isn't a value of `{type_name}`, the type it's a method of"),
-                "a method's first parameter is the value before the dot, as `goblin` in `goblin.is_alive()`.",
+                "a method's first parameter is the value before `|>`, as `goblin` in `goblin |> is_alive`.",
             );
         }
         self.methods.push(((owner, word.into_owned()), id));
@@ -1529,17 +1529,25 @@ impl<'a> Checker<'a> {
                 );
                 continue;
             }
-            // trace: D166, D168. `Number`, Wax's own, or one of the script's requirements.
+            // trace: D166, D168, D219. `any.type`, `Number`, Wax's own, or one of the script's requirements.
             let required = match &written.requirement {
                 None => None,
+                Some(requirement) if requirement.text == "any.type" => None,
                 Some(requirement) if requirement.text == "Number" => Some(types::NUMBER),
+                Some(requirement)
+                    if requirement.text == "any.unit" || !requirement.text.starts_with(char::is_uppercase) =>
+                {
+                    self.messages
+                        .push(Message::not_built_yet(requirement.place, "a unit to be filled in (D218, D219) isn't"));
+                    None
+                }
                 Some(requirement) => {
                     let found = self.program.types.requirement_names.iter().position(|known| known == requirement.text);
                     if found.is_none() {
                         self.refuse_why(
                             requirement.place,
                             format!("there's no requirement named `{}`", requirement.text),
-                            "a type parameter requires `Number`, or a requirement the script declares with `requirement`.",
+                            "a type parameter takes `any.type`, `any.unit`, `Number`, a requirement the script declares with `requirement`, or a unit group.",
                         );
                     }
                     found.and_then(|found| u32::try_from(found).ok())
@@ -1857,7 +1865,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 name.place,
                 "a name can't be `all`",
-                "`[all: value]` always means a list or array whose every item starts as `value`, so `all` can't name anything else.",
+                "`{all: value}` always means a list or array whose every item starts as `value`, so `all` can't name anything else.",
             );
             return false;
         }
@@ -2501,7 +2509,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 value.place,
                 "`Maybe.none` can't say what the `Maybe` holds, so the variable's type has to be written",
-                "a type is written where the value can't say it, as in `name: Maybe<Int> = Maybe.none`.",
+                "a type is written where the value can't say it, as in `name : Maybe<Int> = Maybe.none`.",
             );
             self.program.types.settle_as_error(checked.type_id);
             return None;
@@ -2577,7 +2585,7 @@ impl<'a> Checker<'a> {
         let plain = marker == syntax::Marker::None;
         let message = if plain {
             Message::refused(name.place, format!("there's no `{}` to change", name.text))
-                .with_why("`name = value` changes a mutable variable; making one writes its type, or `_` for the type assumed from the value, as `name: _ = value`.")
+                .with_why("`name = value` changes a mutable variable; making one writes its type, or `_` for the type assumed from the value, as `name : _ = value`.")
         } else {
             Message::refused(name.place, format!("making `{}` writes its type, or `_`", name.text))
                 .with_why("a line that makes a name writes its type, or `_` for the type assumed from the value.")
@@ -2604,7 +2612,7 @@ impl<'a> Checker<'a> {
         let line = self.source_line(name.place.line);
         let end = (name.place.column + name.place.width).saturating_sub(1) as usize;
         let at = line.char_indices().nth(end).map_or(line.len(), |(at, _)| at);
-        format!("{}: _{}", line.get(..at).unwrap_or(""), line.get(at..).unwrap_or(""))
+        format!("{} : _{}", line.get(..at).unwrap_or(""), line.get(at..).unwrap_or(""))
     }
 
     /// trace: D208. Each type note names its name's type, so it can't go stale.
@@ -3113,7 +3121,7 @@ impl<'a> Checker<'a> {
                             self.refuse_why(
                                 place,
                                 "a change can't go through a `Dict`'s key on its way, since the key might be missing",
-                                "a lookup is dealt with on its own line: the value is taken out, as `mut north = shops[key: \"north\"] ?? crash`, changed, and put back, as `shops[key: \"north\"] = north`.",
+                                "a lookup is dealt with on its own line: the value is taken out, as `mut north : _ = shops[key: \"north\"] ?? crash`, changed, and put back, as `shops[key: \"north\"] = north`.",
                             );
                             return None;
                         }
@@ -3218,9 +3226,9 @@ impl<'a> Checker<'a> {
         source: &syntax::Expression<'a>,
         body: &[syntax::Statement<'a>],
     ) -> Option<StatementKind> {
-        // trace: D172. A `range[…]` written straight into a `for_each` is counting, which is `for`'s: refused, with the
-        // `for` line as the fix.
-        if let syntax::ExpressionKind::Bracketed { receiver, entries } = &source.kind
+        // trace: D172, D232. A `range(…)` written straight into a `for_each` is counting, which is `for`'s: refused,
+        // with the `for` line as the fix.
+        if let Some((receiver, entries)) = source.kind.as_call()
             && matches!(&receiver.kind, syntax::ExpressionKind::Name(name) if *name == "range")
             && self.lookup("range", receiver.place).is_none()
         {
@@ -3292,7 +3300,7 @@ impl<'a> Checker<'a> {
                 checked.type_id,
                 Requirement::Iterable { item: item_type },
                 source.place,
-                "`for_each` goes through a list, an array, a dictionary or a `range[…]`",
+                "`for_each` goes through a list, an array, a dictionary or a `range(…)`",
             ),
         }
         let root = Self::root_variable(&checked);
@@ -3319,7 +3327,7 @@ impl<'a> Checker<'a> {
         Some(StatementKind::ForEach { item: item_id, position: position_id, source: checked, body })
     }
 
-    /// A `range[…]`'s numbers: where it starts, where it ends and whether the end is in it, and its step (D22, Unio
+    /// A `range(…)`'s numbers: where it starts, where it ends and whether the end is in it, and its step (D22, Unio
     /// D170, D172). A range of plain numbers that could never end is refused.
     pub(super) fn range_parts(
         &mut self,
@@ -3360,7 +3368,7 @@ impl<'a> Checker<'a> {
         Some((from, end, inclusive, step))
     }
 
-    /// trace: D172. The `for` line for a `for_each` over a `range[…]` written on one line, when its parts are
+    /// trace: D172. The `for` line for a `for_each` over a `range(…)` written on one line, when its parts are
     /// `from:`, `to:` or `before:` and `step_by:`.
     fn counting_line(
         &self,
@@ -3678,7 +3686,7 @@ impl<'a> Checker<'a> {
 }
 
 /// Whether an expression is a value written out plainly, which is the same every time (D104): a number, text with
-/// nothing filled in, a `Bool`, a list, an array's `[all: …]`, a `Dict`, a record or a case built from plain values,
+/// nothing filled in, a `Bool`, a list, an array's `{all: …}`, a `Dict`, a record or a case built from plain values,
 /// or an immutable top-level variable made from one.
 fn is_plain(expression: &syntax::Expression, names: &Names<'_, &syntax::Expression>) -> bool {
     use syntax::ExpressionKind as Kind;
@@ -3873,6 +3881,12 @@ pub(crate) mod tests {
         check(&script, &test_doors(), &[], &[])
     }
 
+    /// What each refusal says, and the first one's fix.
+    fn whats_and_fix(source: &str) -> (Vec<String>, Option<String>) {
+        let fix = check_source(source).err().and_then(|messages| messages.first().and_then(|first| first.fix.clone()));
+        (whats(source), fix)
+    }
+
     fn whats(source: &str) -> Vec<String> {
         match check_source(source) {
             Ok(_) => Vec::new(),
@@ -3887,18 +3901,17 @@ pub(crate) mod tests {
     #[test]
     fn d61_unread_parameters_and_loop_names_take_unused() {
         assert_eq!(
-            whats("proc tick[amount: Int]\n    show_msg(\"x\")\nend\n"),
+            whats("proc tick(amount : Int)\n    show_msg(\"x\")\nend\n"),
             vec!["refused: `amount` is never used"]
         );
-        assert!(whats("proc tick[unused amount: Int]\n    show_msg(\"x\")\nend\n").is_empty());
+        assert!(whats("proc tick(unused amount : Int)\n    show_msg(\"x\")\nend\n").is_empty());
         assert!(whats("proc tick\n    show_msg(\"x\")\nend\ntick()\n").is_empty());
         assert_eq!(whats("for round from 1 to 3\n    show_msg(\"x\")\nend\n"), vec!["refused: `round` is never used"]);
         assert!(whats("for unused round from 1 to 3\n    show_msg(\"x\")\nend\n").is_empty());
-        let event =
-            "one_of Event\n    healed[amount: Int, by: Text]\nend\nevent: _ = Event.healed[amount: 1, by: \"Mia\"]\n";
-        assert!(whats(&format!("{event}match event\n    case healed[by]\n        show_msg(by)\nend\n")).is_empty());
+        let event = "one_of Event\n    healed{amount : Int, by : Text}\nend\nevent : _ = Event.healed{amount: 1, by: \"Mia\"}\n";
+        assert!(whats(&format!("{event}match event\n    case healed{{by}}\n        show_msg(by)\nend\n")).is_empty());
         assert_eq!(
-            whats(&format!("{event}match event\n    case healed[amount, by]\n        show_msg(by)\nend\n")),
+            whats(&format!("{event}match event\n    case healed{{amount, by}}\n        show_msg(by)\nend\n")),
             vec!["refused: `amount` is never used"]
         );
     }
@@ -3906,10 +3919,10 @@ pub(crate) mod tests {
     // trace: D64, D96
     #[test]
     fn d64_two_texts_compare_with_equals_and_nothing_else() {
-        assert!(whats("answer: _ = \"yes\"\nif answer eq \"yes\"\n    show_msg(answer)\nend\n").is_empty());
-        assert!(whats("answer: _ = \"yes\"\nif answer not_eq \"\"\n    show_msg(answer)\nend\n").is_empty());
+        assert!(whats("answer : _ = \"yes\"\nif answer eq \"yes\"\n    show_msg(answer)\nend\n").is_empty());
+        assert!(whats("answer : _ = \"yes\"\nif answer not_eq \"\"\n    show_msg(answer)\nend\n").is_empty());
         assert_eq!(
-            whats("answer: _ = \"yes\"\nif answer < \"zebra\"\n    show_msg(answer)\nend\n"),
+            whats("answer : _ = \"yes\"\nif answer < \"zebra\"\n    show_msg(answer)\nend\n"),
             vec!["refused: two texts aren't put in order with `<`, `>`, `at_least` or `at_most`"]
         );
     }
@@ -3917,33 +3930,33 @@ pub(crate) mod tests {
     // trace: D68, Unio D9, D57, D149
     #[test]
     fn d68_returns_and_ifs_that_leave() {
-        let guard = "proc pick[n: Int] -> Int\n    if n > 0\n        return 1\n    end\n    return 2\nend\n";
+        let guard = "proc pick(n : Int) -> Int\n    if n > 0\n        return 1\n    end\n    return 2\nend\n";
         assert_eq!(whats(guard), vec!["refused: this line follows an `if` that can leave"]);
-        let after = "proc pick[n: Int] -> Int\n    return n\n    show_msg(\"x\")\nend\n";
+        let after = "proc pick(n : Int) -> Int\n    return n\n    show_msg(\"x\")\nend\n";
         assert_eq!(whats(after), vec!["refused: this line can never run"]);
-        let bare = "proc tick[n: Int]\n    show_msg(be.Text(n))\n    return\nend\n";
+        let bare = "proc tick(n : Int)\n    show_msg(be.Text(n))\n    return\nend\n";
         assert_eq!(
             whats(bare),
             vec!["refused: this `return` is the procedure's last line, where the procedure ends anyway"]
         );
-        let forever = "proc first_big[start: Int] -> Int\n    mut n: _ = start\n    while true\n        if n > 100\n            return n\n        else\n            n = n + 1\n        end\n    end\nend\n";
+        let forever = "proc first_big(start : Int) -> Int\n    mut n : _ = start\n    while true\n        if n > 100\n            return n\n        else\n            n = n + 1\n        end\n    end\nend\n";
         assert_eq!(
             whats(forever),
             vec!["refused: `first_big` gives a value, but it can reach its `end` without a `return`"]
         );
-        let fine = "proc first_big[start: Int] -> Int\n    mut n: _ = start\n    while true\n        if n > 100\n            return n\n        else\n            n = n + 1\n        end\n    end\n    return n\nend\n";
+        let fine = "proc first_big(start : Int) -> Int\n    mut n : _ = start\n    while true\n        if n > 100\n            return n\n        else\n            n = n + 1\n        end\n    end\n    return n\nend\n";
         assert!(whats(fine).is_empty(), "{:?}", whats(fine));
     }
 
     // trace: D69
     #[test]
     fn d69_a_for_each_over_a_top_level_name() {
-        let changes = "mut enemies: _ = [1, 2]\nproc hurt[n: Int]\n    enemies.add(n)\nend\nproc all\n    for_each e in enemies\n        hurt(e)\n    end\nend\n";
+        let changes = "mut enemies : _ = {1, 2}\nproc hurt(n : Int)\n    enemies |> add(n)\nend\nproc all\n    for_each e in enemies\n        hurt(e)\n    end\nend\n";
         assert_eq!(
             whats(changes),
             vec!["refused: `hurt` can change `enemies`, which this `for_each` is going through"]
         );
-        let copied = "mut enemies: _ = [1, 2]\nproc hurt[n: Int]\n    enemies.add(n)\nend\nproc all\n    now: _ = enemies\n    for_each e in now\n        hurt(e)\n    end\nend\n";
+        let copied = "mut enemies : _ = {1, 2}\nproc hurt(n : Int)\n    enemies |> add(n)\nend\nproc all\n    now : _ = enemies\n    for_each e in now\n        hurt(e)\n    end\nend\n";
         assert!(whats(copied).is_empty(), "{:?}", whats(copied));
     }
 
@@ -3952,20 +3965,23 @@ pub(crate) mod tests {
     fn d70_dropped_values_and_d71_no_shadowing() {
         let call = "proc two -> Int\n    return 2\nend\ntwo()\n";
         assert_eq!(whats(call), vec!["refused: this call gives `Int`, but nothing uses it"]);
-        assert!(whats("proc two -> Int\n    return 2\nend\nunused dropped: _ = two()\n").is_empty());
-        assert_eq!(whats("score: _ = 1\nscore + 1\n"), vec!["refused: this line works out `Int`, but nothing uses it"]);
-        let parameter = "results: _ = [3]\nproc best[results: List<Int>] -> Int\n    return results.len\nend\nshow_msg(be.Text(results.len))\n";
+        assert!(whats("proc two -> Int\n    return 2\nend\nunused dropped : _ = two()\n").is_empty());
+        assert_eq!(
+            whats("score : _ = 1\nscore + 1\n"),
+            vec!["refused: this line works out `Int`, but nothing uses it"]
+        );
+        let parameter = "results : _ = {3}\nproc best(results : List<Int>) -> Int\n    return results.len\nend\nshow_msg(be.Text(results.len))\n";
         assert_eq!(
             whats(parameter),
             vec!["refused: `results` is already a top-level variable, so a parameter can't be named `results`"]
         );
-        let procedure = "proc roll -> Int\n    return 4\nend\nroll: _ = roll()\nshow_msg(be.Text(roll))\n";
+        let procedure = "proc roll -> Int\n    return 4\nend\nroll : _ = roll()\nshow_msg(be.Text(roll))\n";
         assert_eq!(
             whats(procedure).first().map(String::as_str),
             Some("refused: `roll` is already a procedure, so nothing else can be named `roll`")
         );
         assert_eq!(
-            whats("show_msg: _ = \"hi\"\n").first().map(String::as_str),
+            whats("show_msg : _ = \"hi\"\n").first().map(String::as_str),
             Some("refused: `show_msg` is already one of the host's doors, so nothing else can be named `show_msg`")
         );
     }
@@ -3973,18 +3989,18 @@ pub(crate) mod tests {
     // trace: D72
     #[test]
     fn d72_records_in_records_and_types_that_hold_themselves() {
-        let tree = "one_of Tree\n    leaf\n    node[left: Tree, right: Tree]\nend\n";
+        let tree = "one_of Tree\n    leaf\n    node{left : Tree, right : Tree}\nend\n";
         assert!(whats(tree).is_empty(), "{:?}", whats(tree));
         let nested =
-            "record Stats\n    hp: Int\nend\n\nrecord Enemy\n    stats: Stats\n    friends: List<Enemy>\nend\n";
+            "record Stats\n    hp : Int\nend\n\nrecord Enemy\n    stats : Stats\n    friends : List<Enemy>\nend\n";
         assert!(whats(nested).is_empty(), "{:?}", whats(nested));
         assert_eq!(
-            whats("record Node\n    value: Int\n    next: Node\nend\n"),
+            whats("record Node\n    value : Int\n    next : Node\nend\n"),
             vec!["refused: `Node`'s field `next` holds `Node`, with no way for a value to end"]
         );
-        assert!(whats("record Node\n    value: Int\n    next: Maybe<Node>\nend\n").is_empty());
+        assert!(whats("record Node\n    value : Int\n    next : Maybe<Node>\nend\n").is_empty());
         assert_eq!(
-            whats("one_of Loop\n    again[more: Loop]\nend\n"),
+            whats("one_of Loop\n    again{more : Loop}\nend\n"),
             vec!["refused: every case of `Loop` holds more that can't end, so no value of it could end"]
         );
     }
@@ -3992,29 +4008,31 @@ pub(crate) mod tests {
     // trace: D73
     #[test]
     fn d73_a_list_moves_between_limits() {
-        let bags = "small_bag: List<Text>[len.max: 3] = [\"a\"]\nbig_bag: _ = [\"a\", \"b\"]\n";
+        let bags = "small_bag : List<Text>[len.max: 3] = {\"a\"}\nbig_bag : _ = {\"a\", \"b\"}\n";
         let shown = "show_msg(be.Text(moved.len))\n";
         assert!(
-            whats(&format!("{bags}moved: List<Text>[len.max: 10] = small_bag\nunused other: _ = big_bag\n{shown}"))
+            whats(&format!("{bags}moved : List<Text>[len.max: 10] = small_bag\nunused other : _ = big_bag\n{shown}"))
                 .is_empty()
         );
-        assert!(whats(&format!("{bags}moved: List<Text> = small_bag\nunused other: _ = big_bag\n{shown}")).is_empty());
+        assert!(
+            whats(&format!("{bags}moved : List<Text> = small_bag\nunused other : _ = big_bag\n{shown}")).is_empty()
+        );
         assert_eq!(
-            whats(&format!("{bags}moved: List<Text>[len.max: 2] = small_bag\nunused other: _ = big_bag\n{shown}")),
+            whats(&format!("{bags}moved : List<Text>[len.max: 2] = small_bag\nunused other : _ = big_bag\n{shown}")),
             vec!["refused: this can fail with `full`, and nothing deals with the failure"]
         );
         assert!(
             whats(&format!(
-                "{bags}moved: List<Text>[len.max: 2] = big_bag ?? []\nunused other: _ = small_bag\n{shown}"
+                "{bags}moved : List<Text>[len.max: 2] = big_bag ?? {{}}\nunused other : _ = small_bag\n{shown}"
             ))
             .is_empty()
         );
         assert_eq!(
-            whats("few: List<Int>[len.max: 2] = [1, 2, 3]\nshow_msg(be.Text(few.len))\n"),
+            whats("few : List<Int>[len.max: 2] = {1, 2, 3}\nshow_msg(be.Text(few.len))\n"),
             vec!["refused: this list has 3 items, but its `len.max` is 2"]
         );
         assert_eq!(
-            whats("ages: _ = [\"ann\": 1, \"ann\": 3]\nshow_msg(be.Text(ages.len))\n"),
+            whats("ages : _ = {\"ann\": 1, \"ann\": 3}\nshow_msg(be.Text(ages.len))\n"),
             vec!["refused: the key \"ann\" is written twice in this dictionary"]
         );
     }
@@ -4037,11 +4055,11 @@ pub(crate) mod tests {
     fn d02_an_unused_name_is_refused() {
         // trace: D135. The misspelt change leaves `tries` unchanged too.
         assert_eq!(
-            whats("mut tries: _ = 0\ntires: _ = tries + 1\n"),
+            whats("mut tries : _ = 0\ntires : _ = tries + 1\n"),
             vec!["refused: `tries` is never changed, so it's made without `mut`", "refused: `tires` is never used"]
         );
         assert_eq!(
-            whats("lives: _ = 3\nlives = 4\nshow_msg(\"{lives}\")\n"),
+            whats("lives : _ = 3\nlives = 4\nshow_msg(\"{lives}\")\n"),
             vec!["refused: `lives` can't be given a new value"]
         );
     }
@@ -4051,23 +4069,31 @@ pub(crate) mod tests {
     fn d81_a_procedure_header_writes_its_types() {
         assert_eq!(
             whats(
-                "mut score: _ = 0\nproc on_hit[points: Int]\n    score = score + points\nend\nshow_msg(\"{score}\")\n"
+                "mut score : _ = 0\nproc on_hit(points : Int)\n    score = score + points\nend\nshow_msg(\"{score}\")\n"
             ),
             Vec::<String>::new()
         );
-        assert_eq!(whats("proc add[a, b]\n    show_msg(\"x\")\nend\n"), vec!["refused: the parameter `a` has no type"]);
+        assert_eq!(whats("proc add(a, b)\n    show_msg(\"x\")\nend\n"), vec!["refused: the parameter `a` has no type"]);
         assert_eq!(
-            whats("proc double[n: Int]\n    return n * 2\nend\n"),
+            whats("proc double(n : Int)\n    return n * 2\nend\n"),
             vec!["refused: this `return` gives back `Int`, but the procedure's header has no `-> Type`"]
         );
-        assert!(whats("proc add[a, b : Int] -> Int\n    return a + b\nend\nshow_msg(\"{add(1, 2)}\")\n").len() == 1);
-        assert_eq!(
-            whats("proc add[a, b: Int] -> Int\n    return a + b\nend\n"),
-            vec!["refused: this `:` gives a group of parameters their type, so it has a space on each side"]
-        );
         assert!(
-            whats("proc add[a, b : Int] -> Int\n    return a + b\nend\nsum: _ = add(1, 2)\nshow_msg(\"{sum}\")\n")
-                .is_empty()
+            whats("proc add(a : Int, b : Int) -> Int\n    return a + b\nend\nshow_msg(\"{add(1, 2)}\")\n").len() == 1
+        );
+        // trace: D229. Each parameter gives its own type; a group is refused, with each type written as the fix.
+        let grouped = whats_and_fix("proc add(a, b : Int) -> Int\n    return a + b\nend\n");
+        assert_eq!(grouped.0, vec!["refused: the parameter `a` has no type"]);
+        assert_eq!(grouped.1.as_deref(), Some("proc add(a : Int, b : Int) -> Int"));
+        // trace: D228. A `:` giving a type is spaced on each side.
+        let tight = whats_and_fix("proc add(a: Int) -> Int\n    return a\nend\n");
+        assert_eq!(tight.0, vec!["refused: this `:` gives a type, so it has a space on each side"]);
+        assert_eq!(tight.1.as_deref(), Some("proc add(a : Int) -> Int"));
+        assert!(
+            whats(
+                "proc add(a : Int, b : Int) -> Int\n    return a + b\nend\nsum : _ = add(1, 2)\nshow_msg(\"{sum}\")\n"
+            )
+            .is_empty()
         );
     }
 
@@ -4075,7 +4101,7 @@ pub(crate) mod tests {
     #[test]
     fn d06_every_return_must_agree() {
         let messages = whats(
-            "proc pick[n: Int] -> Int\n    if n > 0\n        return 1\n    else\n        return \"none\"\n    end\nend\n",
+            "proc pick(n : Int) -> Int\n    if n > 0\n        return 1\n    else\n        return \"none\"\n    end\nend\n",
         );
         assert_eq!(messages, vec!["refused: this `return` gives `Text`, but the procedure gives `Int`"]);
     }
@@ -4083,10 +4109,10 @@ pub(crate) mod tests {
     // trace: D44, Unio D23
     #[test]
     fn d44_a_failure_must_be_dealt_with() {
-        let source = "proc risky[n: Int] -> Int ! [too_big]\n    if n > 1\n        fail too_big\n    else\n        return n\n    end\nend\nx: _ = risky(2)\nshow_msg(\"{x}\")\n";
+        let source = "proc risky(n : Int) -> Int ! {too_big}\n    if n > 1\n        fail too_big\n    else\n        return n\n    end\nend\nx : _ = risky(2)\nshow_msg(\"{x}\")\n";
         assert_eq!(whats(source), vec!["refused: this can fail with `too_big`, and nothing deals with the failure"]);
         // trace: D84. A procedure that can fail says so in its header.
-        let unwritten = "proc risky[n: Int] -> Int\n    if n > 1\n        fail too_big\n    else\n        return n\n    end\nend\nx: _ = risky(2) ?? 0\nshow_msg(\"{x}\")\n";
+        let unwritten = "proc risky(n : Int) -> Int\n    if n > 1\n        fail too_big\n    else\n        return n\n    end\nend\nx : _ = risky(2) ?? 0\nshow_msg(\"{x}\")\n";
         assert_eq!(whats(unwritten), vec!["refused: `risky` can fail with `too_big`, but its header doesn't say so"]);
     }
 }

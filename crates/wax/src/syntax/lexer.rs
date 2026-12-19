@@ -185,6 +185,9 @@ pub enum Symbol {
     CloseRound,
     OpenSquare,
     CloseSquare,
+    /// `{`, holding the parts of something, listed (D228, D231, D232).
+    OpenCurly,
+    CloseCurly,
     Comma,
     Colon,
     Dot,
@@ -215,6 +218,8 @@ impl Symbol {
             Symbol::CloseRound => ")",
             Symbol::OpenSquare => "[",
             Symbol::CloseSquare => "]",
+            Symbol::OpenCurly => "{",
+            Symbol::CloseCurly => "}",
             Symbol::Comma => ",",
             Symbol::Colon => ":",
             Symbol::Dot => ".",
@@ -387,7 +392,7 @@ struct Lexer<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reading {
     Script,
-    /// A host's description of its doors, whose `scripts [ … ]` line is spaced as `labels [ … ]` is (D192).
+    /// A host's description of its doors, whose `scripts { … }` line is spaced as `labels { … }` is (D192).
     Description,
     /// A script for an editor's suggestions: [`CURSOR`] is a name, and spacing isn't checked (D194).
     Cursor,
@@ -781,20 +786,21 @@ impl<'a> Lexer<'a> {
         Ok(())
     }
 
-    /// Whether the statement being read holds a slide, `|>` (D180).
+    /// trace: D180, D233. Whether the statement being read has two or more `|>`, a slide or a chain of methods,
+    /// which ends with `;`.
     fn holds_slide(&self) -> bool {
-        self.current().iter().any(|token| matches!(token.kind, TokenKind::Symbol(Symbol::Slide)))
+        self.current().iter().filter(|token| matches!(token.kind, TokenKind::Symbol(Symbol::Slide))).nth(1).is_some()
     }
 
-    /// trace: D180. A statement holding a slide that ends without `;`, refused at the slide's last step.
+    /// trace: D180, D233. A statement with two or more `|>` that ends without `;`, refused at its last step.
     fn missing_semicolon(&self, line: &str) -> Message {
         let tokens = self.current();
         let last_slide = tokens.iter().rposition(|token| matches!(token.kind, TokenKind::Symbol(Symbol::Slide)));
         let step = last_slide.and_then(|at| tokens.get(at + 1)).map_or(self.current_place, |token| token.place);
         let place = tokens.last().map_or(step, |last| step.to(last.place));
-        Message::refused(place, "a statement holding a slide ends with `;`")
+        Message::refused(place, "a statement with two or more `|>` ends with `;`")
             .with_fix(format!("{};", line.trim_end()))
-            .with_why("`|>` points on to the next step, so a `;` says where the slide ends.")
+            .with_why("`|>` points on to the next step, so a `;` says where the statement ends.")
     }
 
     /// The tokens of the statement being read.
@@ -834,7 +840,11 @@ impl<'a> Lexer<'a> {
                     | TokenKind::Text(_)
                     | TokenKind::Keyword(Keyword::True | Keyword::False)
                     | TokenKind::Symbol(
-                        Symbol::CloseRound | Symbol::CloseSquare | Symbol::Question | Symbol::TypeClose
+                        Symbol::CloseRound
+                            | Symbol::CloseSquare
+                            | Symbol::CloseCurly
+                            | Symbol::Question
+                            | Symbol::TypeClose
                     )
             )
         )
@@ -1063,6 +1073,8 @@ impl<'a> Lexer<'a> {
                         (')', _) => (Symbol::CloseRound, 1),
                         ('[', _) => (Symbol::OpenSquare, 1),
                         (']', _) => (Symbol::CloseSquare, 1),
+                        ('{', _) => (Symbol::OpenCurly, 1),
+                        ('}', _) => (Symbol::CloseCurly, 1),
                         (',', _) => (Symbol::Comma, 1),
                         (':', _) => (Symbol::Colon, 1),
                         ('.', _) => (Symbol::Dot, 1),
@@ -1071,15 +1083,15 @@ impl<'a> Lexer<'a> {
                             let after: String = characters.get(index + 1..).unwrap_or(&[]).iter().collect();
                             let ends_line = after.trim_start().is_empty() || after.trim_start().starts_with("//");
                             if !self.open_brackets.is_empty() || !ends_line {
-                                return Err(Message::refused(place_of(1), "a `;` comes only at the end of a statement holding a slide")
-                                    .with_why("the end of a line ends a statement, and a `;` marks where a slide ends; two statements never share a line."));
+                                return Err(Message::refused(place_of(1), "a `;` comes only at the end of a statement with two or more `|>`")
+                                    .with_why("the end of a line ends a statement, and a `;` marks where one with two or more `|>` ends; two statements never share a line."));
                             }
                             if !self.holds_slide() {
                                 let before: String =
                                     characters.get(..index - spaces as usize).unwrap_or(&[]).iter().collect();
-                                return Err(Message::refused(place_of(1), "only a statement holding a slide ends with `;`")
+                                return Err(Message::refused(place_of(1), "only a statement with two or more `|>` ends with `;`")
                                     .with_fix(format!("{before}{after}").trim_end().to_owned())
-                                    .with_why("the end of a line ends a statement; a `;` marks where a slide ends, since `|>` points on."));
+                                    .with_why("the end of a line ends a statement; a `;` marks where one with two or more `|>` ends, since `|>` points on."));
                             }
                             if spaces > 0 {
                                 self.mistakes.push(SpacingMistake {
@@ -1115,16 +1127,23 @@ impl<'a> Lexer<'a> {
                     };
                     let place = place_of(length);
                     match symbol {
-                        Symbol::OpenRound | Symbol::OpenSquare => {
+                        Symbol::OpenRound | Symbol::OpenSquare | Symbol::OpenCurly => {
                             self.open_brackets.push((symbol, place));
                         }
-                        Symbol::CloseRound | Symbol::CloseSquare => {
-                            let wanted =
-                                if symbol == Symbol::CloseRound { Symbol::OpenRound } else { Symbol::OpenSquare };
+                        Symbol::CloseRound | Symbol::CloseSquare | Symbol::CloseCurly => {
+                            let wanted = match symbol {
+                                Symbol::CloseRound => Symbol::OpenRound,
+                                Symbol::CloseSquare => Symbol::OpenSquare,
+                                _ => Symbol::OpenCurly,
+                            };
                             match self.open_brackets.pop() {
                                 Some((open, _)) if open == wanted => {}
                                 Some((open, open_place)) => {
-                                    let closer = if open == Symbol::OpenRound { ")" } else { "]" };
+                                    let closer = match open {
+                                        Symbol::OpenRound => ")",
+                                        Symbol::OpenSquare => "]",
+                                        _ => "}",
+                                    };
                                     return Err(Message::refused(
                                         place,
                                         format!(
@@ -1304,30 +1323,26 @@ pub fn cook_text(written: &str) -> String {
 /// under each gap and the whole corrected line as the fix (Unio D100).
 fn check_spacing(tokens: &[Token], found: &[SpacingMistake], source: &str, description: bool) -> Result<(), Message> {
     let mut mistakes = if found.is_empty() { Vec::new() } else { found.to_vec() };
-    let header = header_brackets(tokens);
     for (index, pair) in tokens.windows(2).enumerate() {
         let [before, after] = pair else { continue };
         let Gap::Spaces(actual) = after.gap else {
             continue;
         };
-        // trace: D88. A parameter group's `:` has a space on each side; the parser tells a group's `:` from a single
-        // name's, so here either spacing passes.
-        if matches!(after.kind, TokenKind::Symbol(Symbol::Colon))
-            && header.is_some_and(|(open, close)| open < index + 1 && index + 1 < close)
-            && actual == 1
-        {
+        // trace: D228. A `:` giving a type has a space before it, and one giving a value none; the parser knows which
+        // it reads, and checks the space before it there.
+        if matches!(after.kind, TokenKind::Symbol(Symbol::Colon)) {
             continue;
         }
         // `div.floor` and its like are operators, with a space on each side like any other (Unio D70, D98).
         let after_operator = ends_with_rounding(tokens.get(..=index).unwrap_or(&[]));
-        // trace: D87. `labels.any_order [ … ]` keeps the space `labels [ … ]` has.
+        // trace: D87, D228. `labels.any_order { … }` keeps the space `labels { … }` has.
         let after_labels = index == 2
-            && matches!(after.kind, TokenKind::Symbol(Symbol::OpenSquare))
+            && matches!(after.kind, TokenKind::Symbol(Symbol::OpenCurly))
             && matches!(tokens.first().map(|token| &token.kind), Some(TokenKind::Keyword(Keyword::Labels)));
-        // trace: D110, D167. `handles [ … ]`, a handler group's first line, and `meets [ … ]`, a record's or a
-        // `one_of`'s, are spaced as `labels [ … ]` is.
+        // trace: D110, D167, D232. `handles { … }`, a handler group's first line, and `meets { … }`, a record's or a
+        // `one_of`'s, are spaced as `labels { … }` is.
         let after_handles = index == 0
-            && matches!(after.kind, TokenKind::Symbol(Symbol::OpenSquare))
+            && matches!(after.kind, TokenKind::Symbol(Symbol::OpenCurly))
             && matches!(&before.kind, TokenKind::Name(word) if *word == "handles" || *word == "meets"
                 || (description && *word == "scripts"));
         // trace: D172. On a `for` line, `from`, `to`, `before` and `step_by` stand apart from what follows them.
@@ -1379,50 +1394,6 @@ fn check_spacing(tokens: &[Token], found: &[SpacingMistake], source: &str, descr
         ))
 }
 
-/// Where a procedure's header line has its parameters' `[ ]`, by the tokens' places in the line: a line that's `proc`
-/// and a name, or a family member's name, followed by `[ … ]` and nothing but `->` or `!` after it (D21, D88, D97).
-fn header_brackets(tokens: &[Token]) -> Option<(usize, usize)> {
-    // A handler's header starts with `_::` (D110, D179).
-    let mut index = match tokens.first().map(|token| &token.kind) {
-        Some(TokenKind::Keyword(Keyword::Proc)) => 1,
-        Some(TokenKind::Underscore)
-            if matches!(tokens.get(1).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::Path))) =>
-        {
-            2
-        }
-        _ => 0,
-    };
-    if !matches!(tokens.get(index).map(|token| &token.kind), Some(TokenKind::Name(_))) {
-        return None;
-    }
-    index += 1;
-    while matches!(tokens.get(index).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::Dot)))
-        && matches!(tokens.get(index + 1).map(|token| &token.kind), Some(TokenKind::Name(_)))
-    {
-        index += 2;
-    }
-    if !matches!(tokens.get(index).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::OpenSquare))) {
-        return None;
-    }
-    let open = index;
-    let mut depth = 0u32;
-    for (at, token) in tokens.iter().enumerate().skip(open) {
-        match token.kind {
-            TokenKind::Symbol(Symbol::OpenSquare | Symbol::OpenRound) => depth += 1,
-            TokenKind::Symbol(Symbol::CloseSquare | Symbol::CloseRound) => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    let after = tokens.get(at + 1).map(|token| &token.kind);
-                    let header = matches!(after, None | Some(TokenKind::Symbol(Symbol::Arrow | Symbol::Bang)));
-                    return header.then_some((open, at));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 /// Whether the tokens end with `div.floor`, `div.trunc`, `rem.floor` or `rem.trunc` (Unio D70, D71).
 fn ends_with_rounding(tokens: &[Token]) -> bool {
     let [.., word, dot, rounding] = tokens else { return false };
@@ -1433,12 +1404,16 @@ fn ends_with_rounding(tokens: &[Token]) -> bool {
 
 fn wanted_spaces(before: &TokenKind, after: &TokenKind) -> u32 {
     use Symbol::{
-        CloseRound, CloseSquare, Colon, Comma, Dot, Negate, OpenRound, OpenSquare, Question, TypeClose, TypeOpen,
+        CloseCurly, CloseRound, CloseSquare, Colon, Comma, Dot, Negate, OpenCurly, OpenRound, OpenSquare, Question,
+        TypeClose, TypeOpen,
     };
-    if let TokenKind::Symbol(Comma | Colon | CloseRound | CloseSquare | Dot | Question | TypeOpen | TypeClose) = after {
+    if let TokenKind::Symbol(
+        Comma | Colon | CloseRound | CloseSquare | CloseCurly | Dot | Question | TypeOpen | TypeClose,
+    ) = after
+    {
         return 0;
     }
-    if let TokenKind::Symbol(OpenRound | OpenSquare | Dot | TypeOpen | Negate | Symbol::Path) = before {
+    if let TokenKind::Symbol(OpenRound | OpenSquare | OpenCurly | Dot | TypeOpen | Negate | Symbol::Path) = before {
         return 0;
     }
     // trace: D110, D179, Unio D43. A group's name or `_` touches its `::`.
@@ -1452,7 +1427,7 @@ fn wanted_spaces(before: &TokenKind, after: &TokenKind) -> u32 {
         TokenKind::Name(_)
             | TokenKind::Underscore
             | TokenKind::TypeName(_)
-            | TokenKind::Symbol(TypeClose | CloseSquare | CloseRound)
+            | TokenKind::Symbol(TypeClose | CloseSquare | CloseRound | CloseCurly)
     );
     match after {
         // A call's `(` touches the procedure's name; a grouping `(` stands apart.
@@ -1461,8 +1436,15 @@ fn wanted_spaces(before: &TokenKind, after: &TokenKind) -> u32 {
         {
             0
         }
-        // The `[` of parameters, items reached, settings and building touches what it follows.
+        // The `[` of items reached and settings touches what it follows (D228).
         TokenKind::Symbol(OpenSquare) if touches_brackets => 0,
+        // So does the `{` of building a record or a case, and of a case's parts, as `Enemy{…}` and `case hurt{…}`
+        // (D228, D231). A list's `{` after a word stands apart, as `labels {…}` and `= {1, 2}`.
+        TokenKind::Symbol(OpenCurly)
+            if matches!(before, TokenKind::Name(_) | TokenKind::TypeName(_) | TokenKind::Symbol(TypeClose)) =>
+        {
+            0
+        }
         _ => 1,
     }
 }
@@ -1479,7 +1461,7 @@ mod tests {
     // trace: D8
     #[test]
     fn d08_a_line_carries_on_inside_an_open_bracket() {
-        let lines = lex("total: _ = (first +\n    second)\nmut x: _ = 1\n").unwrap_or_default();
+        let lines = lex("total : _ = (first +\n    second)\nmut x : _ = 1\n").unwrap_or_default();
         assert_eq!(lines.lines.len(), 2);
     }
 
@@ -1487,7 +1469,7 @@ mod tests {
     #[test]
     fn d24_names_and_types() {
         assert_eq!(
-            kinds("hp_max: Int = 3"),
+            kinds("hp_max : Int = 3"),
             vec![
                 TokenKind::Name("hp_max"),
                 TokenKind::Symbol(Symbol::Colon),
@@ -1526,22 +1508,22 @@ mod tests {
     // trace: D63
     #[test]
     fn d63_comments_blank_lines_and_line_endings() {
-        assert_eq!(kinds("// hi\na: _ = 1 // one\r\n"), kinds("a: _ = 1"));
-        assert_eq!(kinds("comment old\n    broken ((( stuff\n\n\n\tend\nend\na: _ = 1"), kinds("a: _ = 1"));
-        assert_eq!(kinds("/// Doubles.\nproc double[n]"), kinds("proc double[n]"));
+        assert_eq!(kinds("// hi\na : _ = 1 // one\r\n"), kinds("a : _ = 1"));
+        assert_eq!(kinds("comment old\n    broken ((( stuff\n\n\n\tend\nend\na: _ = 1"), kinds("a : _ = 1"));
+        assert_eq!(kinds("/// Doubles.\nproc double(n)"), kinds("proc double(n)"));
         let kind = |source: &str| lex(source).err().map(|message| message.kind);
         assert_eq!(kind("a = 1\n\n\nb = 2"), Some(MessageKind::Refused));
-        assert_eq!(kind("a: _ = 1\n\nb: _ = 2"), None);
+        assert_eq!(kind("a : _ = 1\n\nb : _ = 2"), None);
         assert_eq!(kind("/// Nothing after."), Some(MessageKind::Refused));
         assert_eq!(kind("comment never\na = 1"), Some(MessageKind::Refused));
         assert_eq!(kind("\ta = 1"), Some(MessageKind::Refused));
         assert_eq!(kind("a = 1 \r b"), Some(MessageKind::NotDesignedYet));
         // trace: D91, D106, Unio D145
         assert_eq!(kind("x = 1// hi"), Some(MessageKind::Refused));
-        assert_eq!(kind("total: _ = (1 +\n    // the second\n    2)"), None);
+        assert_eq!(kind("total : _ = (1 +\n    // the second\n    2)"), None);
         assert_eq!(kind("total = (1 +\n        2)"), Some(MessageKind::Refused));
         assert_eq!(kind("    // misplaced\nx = 1"), Some(MessageKind::Refused));
-        assert_eq!(kind("if x\n    y: _ = 1\n    // the end of the way\nend"), None);
+        assert_eq!(kind("if x\n    y : _ = 1\n    // the end of the way\nend"), None);
     }
 
     // trace: D102
@@ -1561,7 +1543,7 @@ mod tests {
                 TokenKind::Note("Int".into())
             ]
         );
-        assert_eq!(kinds("comment old\n    stuff\nend \\\\ comment old\na: _ = 1"), kinds("a: _ = 1"));
+        assert_eq!(kinds("comment old\n    stuff\nend \\\\ comment old\na : _ = 1"), kinds("a : _ = 1"));
         assert!(lex("comment old\n    stuff\nend \\\\ comment other\n").is_err());
     }
 

@@ -1,7 +1,7 @@
 // trace: D116, D127. Exact compound interest in a `HugeDecimal`, its digits growing every year.
-proc run[n: Int] -> Int
-    mut savings: HugeDecimal = 100.00
-    mut year: _ = 0
+proc run(n : Int) -> Int
+    mut savings : HugeDecimal = 100.00
+    mut year : _ = 0
     while year < n
         savings = savings * 1.05
         year = year + 1

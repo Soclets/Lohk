@@ -453,7 +453,7 @@ impl TypeTable {
     }
 
     /// trace: D166, D167. Whether a type meets a requirement: a number type meets `Number`, a script's type meets what
-    /// its `meets [ … ]` line names, and a type parameter meets what it requires.
+    /// its `meets { … }` line names, and a type parameter meets what it requires.
     #[must_use]
     pub fn meets_requirement(&self, id: TypeId, requirement: u32) -> bool {
         if self.requirement_of(id) == Some(requirement) {

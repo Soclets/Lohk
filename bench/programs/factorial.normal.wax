@@ -1,7 +1,7 @@
 // trace: D115. A `HugeInt` growing past any `Int`: n factorial, counted by its digits.
-proc run[n: Int] -> Int
-    mut product: HugeInt = 1
-    mut i: _ = 2
+proc run(n : Int) -> Int
+    mut product : HugeInt = 1
+    mut i : _ = 2
     while i at_most n
         product = product * i
         i = i + 1

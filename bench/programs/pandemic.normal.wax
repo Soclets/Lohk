@@ -5,26 +5,26 @@
 
 one_of State
     healthy
-    infected[days: Int]
-    recovered[days_left: Int]
+    infected{days : Int}
+    recovered{days_left : Int}
     dead
 end
 
 record Person
-    health: Float
-    immunity: Float
-    age: Int
-    x: Int
-    y: Int
-    state: State
+    health : Float
+    immunity : Float
+    age : Int
+    x : Int
+    y : Int
+    state : State
 end
 
-people_count: _ = 10000
-side: _ = 100
+people_count : _ = 10000
+side : _ = 100
 
 // The script's own random numbers, so every language plays the same epidemic: the "minimal standard" generator of
 // Park and Miller, whose numbers stay below 2^47.
-mut seed: _ = 1
+mut seed : _ = 1
 
 proc random_int -> Int
     seed = seed * 48271 rem.floor 2147483647
@@ -36,26 +36,26 @@ proc random_float -> Float
 end
 
 proc make_town -> List<Person>
-    mut people: List<Person> = []
+    mut people : List<Person> = {}
     for unused i from 1 to people_count
-        health: _ = 0.5 + 0.5 * random_float()
-        immunity: _ = random_float()
-        age: _ = random_int() rem.floor 90
-        x: _ = random_int() rem.floor side
-        y: _ = random_int() rem.floor side
-        people.add(Person[health: health, immunity: immunity, age: age, x: x, y: y, state: State.healthy])
+        health : _ = 0.5 + 0.5 * random_float()
+        immunity : _ = random_float()
+        age : _ = random_int() rem.floor 90
+        x : _ = random_int() rem.floor side
+        y : _ = random_int() rem.floor side
+        people |> add(Person{health: health, immunity: immunity, age: age, x: x, y: y, state: State.healthy})
     end
     for i from 1 to 10
-        people[pos: i].state = State.infected[days: 1]
+        people[pos: i].state = State.infected{days: 1}
     end
     return people
 end
 
-proc move[people: List<Person>] -> List<Person>
-    mut town: _ = people
+proc move(people : List<Person>) -> List<Person>
+    mut town : _ = people
     for i from 1 to town.len
         if town[pos: i].state not_eq State.dead
-            way: _ = random_int() rem.floor 5
+            way : _ = random_int() rem.floor 5
             if way eq 1 and town[pos: i].x > 0
                 town[pos: i].x = town[pos: i].x - 1
             elif way eq 2 and town[pos: i].x < side - 1
@@ -70,32 +70,32 @@ proc move[people: List<Person>] -> List<Person>
     return town
 end
 
-proc place_on_grid[people: List<Person>] -> List<List<Int>>
-    mut cells: List<List<Int>> = []
+proc place_on_grid(people : List<Person>) -> List<List<Int>>
+    mut cells : List<List<Int>> = {}
     for unused cell from 1 to side * side
-        cells.add([])
+        cells |> add({})
     end
     for_each person at pos i in people
         if person.state not_eq State.dead
-            cells[pos: person.y * side + person.x + 1].add(i)
+            cells[pos: person.y * side + person.x + 1] |> add(i)
         end
     end
     return cells
 end
 
-proc spread[people: List<Person>, cells: List<List<Int>>, germ: Germ] -> List<Person>
-    mut town: _ = people
+proc spread(people : List<Person>, cells : List<List<Int>>, germ : Germ) -> List<Person>
+    mut town : _ = people
     for i from 1 to town.len
-        person: _ = town[pos: i]
+        person : _ = town[pos: i]
         match person.state
-            case infected[days]
+            case infected{days}
                 if days at_least 1
                     for y from max(person.y - 1, 0) to min(person.y + 1, side - 1)
                         for x from max(person.x - 1, 0) to min(person.x + 1, side - 1)
                             for_each j in cells[pos: y * side + x + 1]
                                 if town[pos: j].state eq State.healthy
                                     if random_float() < germ.catchiness * (1.0 - town[pos: j].immunity)
-                                        town[pos: j].state = State.infected[days: 0]
+                                        town[pos: j].state = State.infected{days: 0}
                                     end
                                 end
                             end
@@ -110,31 +110,31 @@ proc spread[people: List<Person>, cells: List<List<Int>>, germ: Germ] -> List<Pe
     return town
 end
 
-proc progress[people: List<Person>, germ: Germ] -> List<Person>
-    mut town: _ = people
+proc progress(people : List<Person>, germ : Germ) -> List<Person>
+    mut town : _ = people
     for i from 1 to town.len
-        person: _ = town[pos: i]
+        person : _ = town[pos: i]
         match person.state
-            case infected[days]
+            case infected{days}
                 if days at_least germ.days_before_symptoms
-                    risk: _ = germ.deadliness * (1.0 - person.health) * be.Float(person.age) / 50.0
-                    roll: _ = random_float()
+                    risk : _ = germ.deadliness * (1.0 - person.health) * be.Float(person.age) / 50.0
+                    roll : _ = random_float()
                     if roll < risk
                         town[pos: i].state = State.dead
                     elif roll < risk + ~0.05 + person.health * ~0.2
-                        town[pos: i].state = State.recovered[days_left: germ.immunity_days]
+                        town[pos: i].state = State.recovered{days_left: germ.immunity_days}
                     else
-                        town[pos: i].state = State.infected[days: days + 1]
+                        town[pos: i].state = State.infected{days: days + 1}
                         town[pos: i].health = max(person.health - germ.deadliness * 0.25, 0.0)
                     end
                 else
-                    town[pos: i].state = State.infected[days: days + 1]
+                    town[pos: i].state = State.infected{days: days + 1}
                 end
-            case recovered[days_left]
+            case recovered{days_left}
                 if days_left at_most 1
                     town[pos: i].state = State.healthy
                 else
-                    town[pos: i].state = State.recovered[days_left: days_left - 1]
+                    town[pos: i].state = State.recovered{days_left: days_left - 1}
                 end
             case healthy
             case dead
@@ -143,20 +143,20 @@ proc progress[people: List<Person>, germ: Germ] -> List<Person>
     return town
 end
 
-proc run[day_count: Int] -> Text
-    mut answer: _ = ""
+proc run(day_count : Int) -> Text
+    mut answer : _ = ""
     for_each germ in germs()
         seed = 20261129
-        mut people: _ = make_town()
+        mut people : _ = make_town()
         for day from 1 to day_count
             people = move(people)
-            cells: _ = place_on_grid(people)
+            cells : _ = place_on_grid(people)
             people = spread(people, cells, germ)
             people = progress(people, germ)
-            mut healthy: _ = 0
-            mut infected: _ = 0
-            mut recovered: _ = 0
-            mut dead: _ = 0
+            mut healthy : _ = 0
+            mut infected : _ = 0
+            mut recovered : _ = 0
+            mut dead : _ = 0
             for_each person in people
                 match person.state
                     case healthy

@@ -512,7 +512,7 @@ pub enum Instruction {
         left: Register,
         site: u16,
     },
-    /// A `range[…]` kept as a list: from, end and step in `base` and the two registers after it (D99).
+    /// A `range(…)` kept as a list: from, end and step in `base` and the two registers after it (D99).
     MakeRange {
         to: Register,
         base: Register,
@@ -628,7 +628,7 @@ pub enum Instruction {
         base: Register,
         count: u16,
     },
-    /// `[all: value]`: `count` holds how many (Unio D169).
+    /// `{all: value}`: `count` holds how many (Unio D169).
     RepeatList {
         to: Register,
         value: Register,
@@ -735,7 +735,7 @@ pub enum Instruction {
         key: Register,
         value: Register,
     },
-    /// `dict.remove(key: k)`, which can fail with `missing`.
+    /// `dict |> remove(key: k)`, which can fail with `missing`.
     RemoveKey {
         dict: Register,
         key: Register,

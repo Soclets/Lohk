@@ -1,11 +1,11 @@
 // Try Wax here: press ▶ at the top right to run this script, or the bug beside it to debug it.
 // Hover over a name to see its type, and make a mistake to see it refused as you type.
 
-name: _ = ask("What's your name? ")
-mut tries: _ = 0
+name : _ = ask("What's your name? ")
+mut tries : _ = 0
 for round from 1 to 3
     tries = _ + round
     show_msg("Round {round}, {name}: {tries} so far")
 end
-best: _ = tries * 2
+best : _ = tries * 2
 show_msg("Best: {best}")

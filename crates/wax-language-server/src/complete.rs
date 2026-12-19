@@ -73,13 +73,18 @@ fn call(name: &str, takes_values: bool) -> String {
     if takes_values { format!("{name}($0)") } else { format!("{name}()$0") }
 }
 
-/// How a callable is written: a call with `( )`, `range` with `[ ]`, and `pi`, a value, as it is.
+/// How a callable is written: a call with `( )`, `range` too (D232), and `pi`, a value, as it is.
 fn callable_insert(name: &str, takes_values: bool) -> Option<String> {
     match name {
         "pi" => None,
-        "range" => Some("range[$0]".to_owned()),
         _ => Some(call(name, takes_values)),
     }
+}
+
+/// trace: D233. A method after `|>`: with `( )` for the values it takes beyond the one on the left, and bare when it
+/// takes none, as `goblin |> is_alive`.
+fn piped_insert(name: &str, takes_values: bool) -> String {
+    if takes_values { format!("{name}($0)") } else { name.to_owned() }
 }
 
 /// The suggestions for a place, counting lines and characters from 0.
@@ -135,6 +140,7 @@ fn suggest(place: &CursorPlace, analysis: &Analysis, doorset: &Doorset) -> Vec<S
                 suggestions.push(member_suggestion(member, analysis));
             }
         }
+        CursorKind::Piped(methods) => piped(methods, analysis, doorset, &mut suggestions),
         CursorKind::Narrowings { word } => {
             let prefix = format!("{word}.");
             for definition in &analysis.definitions {
@@ -157,7 +163,7 @@ fn suggest(place: &CursorPlace, analysis: &Analysis, doorset: &Doorset) -> Vec<S
                     suggestion.detail = format!("a case of `{of}`, carrying {}", values.join(", "));
                     // trace: D35, D37. Built, a case names every value; read in a `match`, only those it reads.
                     if *building {
-                        suggestion.insert = Some(format!("{case}[$0]"));
+                        suggestion.insert = Some(format!("{case}{{$0}}"));
                     }
                 }
                 suggestion.fits = true;
@@ -166,7 +172,7 @@ fn suggest(place: &CursorPlace, analysis: &Analysis, doorset: &Doorset) -> Vec<S
         }
         CursorKind::Fields { of, fields } => {
             for (field, type_text) in fields {
-                let mut suggestion = Suggestion::new(format!("{field}:"), lsp::FIELD, format!("{field}: {type_text}"));
+                let mut suggestion = Suggestion::new(format!("{field}:"), lsp::FIELD, format!("{field} : {type_text}"));
                 suggestion.documentation = Some(format!("a field of `{of}`"));
                 suggestion.insert = Some(format!("{field}: "));
                 suggestion.fits = true;
@@ -201,6 +207,25 @@ fn suggest(place: &CursorPlace, analysis: &Analysis, doorset: &Doorset) -> Vec<S
     suggestions
 }
 
+/// trace: D233. After `|>`: the value's methods first, then what takes it as a plain procedure's first argument.
+fn piped(methods: &[Member], analysis: &Analysis, doorset: &Doorset, suggestions: &mut Vec<Suggestion>) {
+    for method in methods {
+        let mut suggestion = member_suggestion(method, analysis);
+        suggestion.fits = true;
+        suggestions.push(suggestion);
+    }
+    let start = suggestions.len();
+    callables(analysis, doorset, None, false, suggestions);
+    callables(analysis, doorset, None, true, suggestions);
+    for suggestion in suggestions.iter_mut().skip(start) {
+        // The value on the left is the procedure's first argument.
+        if let Some(insert) = &suggestion.insert {
+            let bare = insert.strip_suffix("()$0").map(str::to_owned);
+            suggestion.insert = bare.or_else(|| Some(insert.clone()));
+        }
+    }
+}
+
 fn keywords(words: &[&str], suggestions: &mut Vec<Suggestion>) {
     for word in words {
         let mut suggestion = Suggestion::new(*word, lsp::KEYWORD, "keyword");
@@ -217,7 +242,7 @@ fn names(
     suggestions: &mut Vec<Suggestion>,
 ) {
     for name in place.names.iter().filter(|name| keep(name)) {
-        let mut suggestion = Suggestion::new(&name.name, lsp::VARIABLE, format!("{}: {}", name.name, name.type_text));
+        let mut suggestion = Suggestion::new(&name.name, lsp::VARIABLE, format!("{} : {}", name.name, name.type_text));
         suggestion.fits = wanted.is_some_and(|wanted| wanted == name.type_text);
         suggestions.push(suggestion);
     }
@@ -275,7 +300,7 @@ fn takes_values(analysis: &Analysis, doorset: &Doorset, name: &str) -> bool {
     let Some(definition) = analysis.definitions.iter().find(|definition| definition.name == name) else { return true };
     match definition.kind {
         Kind::BuiltIn => true,
-        _ => definition.first_line.as_deref().is_some_and(|first| first.contains('[')),
+        _ => definition.first_line.as_deref().is_some_and(|first| first.contains('(')),
     }
 }
 
@@ -299,7 +324,7 @@ fn written_values(analysis: &Analysis, wanted: Option<&str>, suggestions: &mut V
         let mut none = Suggestion::new("Maybe.none", lsp::ENUM_MEMBER, "nothing there (D38)");
         none.fits = true;
         let mut some = Suggestion::new("Maybe.some", lsp::ENUM_MEMBER, "a value there (D38)");
-        some.insert = Some("Maybe.some[value: $0]".to_owned());
+        some.insert = Some("Maybe.some{value: $0}".to_owned());
         some.fits = true;
         suggestions.extend([none, some]);
     }
@@ -309,7 +334,7 @@ fn written_values(analysis: &Analysis, wanted: Option<&str>, suggestions: &mut V
             Kind::Record => {
                 let mut suggestion = Suggestion::new(&definition.name, lsp::STRUCT, first_line(definition));
                 suggestion.documentation.clone_from(&definition.note);
-                suggestion.insert = Some(format!("{}[$0]", definition.name));
+                suggestion.insert = Some(format!("{}{{$0}}", definition.name));
                 suggestion.fits = fits;
                 suggestions.push(suggestion);
             }
@@ -323,8 +348,8 @@ fn written_values(analysis: &Analysis, wanted: Option<&str>, suggestions: &mut V
                     }) {
                         let label = format!("{}.{}", definition.name, case.name);
                         let mut suggestion = Suggestion::new(&label, lsp::ENUM_MEMBER, first_line(case));
-                        if case.first_line.as_deref().is_some_and(|first| first.contains('[')) {
-                            suggestion.insert = Some(format!("{label}[$0]"));
+                        if case.first_line.as_deref().is_some_and(|first| first.contains('{')) {
+                            suggestion.insert = Some(format!("{label}{{$0}}"));
                         }
                         suggestion.fits = true;
                         suggestions.push(suggestion);
@@ -340,7 +365,7 @@ fn member_suggestion(member: &Member, analysis: &Analysis) -> Suggestion {
     let (kind, insert) = match member.kind {
         MemberKind::Field => (lsp::FIELD, None),
         MemberKind::Fact => (lsp::PROPERTY, None),
-        MemberKind::Method { takes_values } => (lsp::METHOD, Some(call(&member.name, takes_values))),
+        MemberKind::Method { takes_values } => (lsp::METHOD, Some(piped_insert(&member.name, takes_values))),
     };
     let mut suggestion = Suggestion::new(&member.name, kind, &member.detail);
     suggestion.insert = insert;

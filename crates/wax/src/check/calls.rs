@@ -119,6 +119,11 @@ impl<'a> Checker<'a> {
         if let syntax::ExpressionKind::Member { receiver, name } = &callee.kind
             && self.is_value(receiver)
         {
+            if callee.id != super::expressions::METHOD_STEP {
+                // trace: D233. `.` never calls a method; the method is still checked, so nothing else is refused
+                // only because of how it was called.
+                self.refuse_dot_call(receiver, name, arguments, place);
+            }
             return self.method(receiver, name, arguments, place);
         }
         let Some(path) = name_path(callee) else {
@@ -177,15 +182,7 @@ impl<'a> Checker<'a> {
             "abs" | "min" | "max" | "clamp" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan2" | "lerp" => {
                 self.maths_call(&path, arguments, place)
             }
-            "range" => {
-                // trace: Unio D165, D170
-                self.refuse_why(
-                    place,
-                    "a `range` is written with `[ ]`, as in `range[from: 1, to: 3]`",
-                    "`( )` calls a procedure, and a range runs nothing.",
-                );
-                Self::error(place)
-            }
+            "range" if path.len() == 1 => self.range_call(arguments, place),
             _ => {
                 // A one-word name is itself; only a narrowed one is joined up.
                 let full: std::borrow::Cow<'_, str> = match &*path {
@@ -203,12 +200,148 @@ impl<'a> Checker<'a> {
                 }
                 if self.words.contains(word) {
                     self.refuse_unknown_narrowing(&path, callee.place);
+                } else if let Some(owner) = self.method_owner_named(&path) {
+                    self.refuse_plain_method_call(word, &owner, arguments, place);
                 } else {
                     self.refuse(callee.place, format!("there's no procedure or door named `{word}`"));
                 }
                 Self::error(place)
             }
         }
+    }
+
+    /// trace: D99, D232. `range(…)` gives a `List<Int>`, usable anywhere a list is.
+    fn range_call(&mut self, arguments: &[syntax::Entry<'a>], place: Place) -> Expression {
+        let Some((from, end, inclusive, step)) = self.range_parts(arguments, place) else {
+            return Self::error(place);
+        };
+        let type_id = self.program.types.list(INT);
+        Expression {
+            kind: ExpressionKind::Range {
+                from: Box::new(from),
+                end: Box::new(end),
+                inclusive,
+                step: step.map(Box::new),
+            },
+            type_id,
+            place,
+        }
+    }
+
+    /// The script as written at `place`, when it's on one line.
+    fn written_at(&self, place: Place) -> Option<String> {
+        let line: Vec<char> = self.source_line(place.line).chars().collect();
+        let from = place.column.checked_sub(1)? as usize;
+        line.get(from..from + place.width as usize).map(|part| part.iter().collect())
+    }
+
+    /// trace: D233. A method's call as `|>` writes it, from the script's own text: `value |> method(rest)`, or bare
+    /// with nothing else given, as `goblin |> is_alive`.
+    fn piped(&self, value: Place, method: &str, arguments: &[syntax::Entry<'a>]) -> Option<String> {
+        let value = self.written_at(value)?;
+        let mut rest = Vec::with_capacity(arguments.len());
+        for entry in arguments {
+            let start = entry.label.as_ref().map_or(entry.value.place, |label| label.place);
+            if start.line != entry.value.place.line {
+                return None;
+            }
+            rest.push(self.written_at(start.to(entry.value.place))?);
+        }
+        Some(if rest.is_empty() {
+            format!("{value} |> {method}")
+        } else {
+            format!("{value} |> {method}({})", rest.join(", "))
+        })
+    }
+
+    /// trace: D233. The line with the call at `call` written as `piped`, bracketed where more is around it, and with a
+    /// `;` when the line then has two or more `|>` (D180).
+    fn line_with_piped(&self, call: Place, piped: &str) -> Option<String> {
+        let line: Vec<char> = self.source_line(call.line).chars().collect();
+        let from = call.column.checked_sub(1)? as usize;
+        let to = from + call.width as usize;
+        let before: String = line.get(..from)?.iter().collect();
+        let after: String = line.get(to..)?.iter().collect();
+        let open_before = before.trim_end();
+        let alone = (open_before.is_empty()
+            || open_before.ends_with(['=', '(', ',', '{'])
+            || ["return", "if", "elif", "while", "instead", "in"].iter().any(|word| open_before.ends_with(word)))
+            && (after.trim().is_empty() || after.trim_start().starts_with([')', ',', '}', '?', '/', '\\']));
+        let call = if alone { piped.to_owned() } else { format!("({piped})") };
+        let mut fixed = format!("{before}{call}{after}");
+        if fixed.matches("|>").count() >= 2 && !fixed.trim_end().ends_with(';') && !fixed.contains("//") {
+            fixed = format!("{};", fixed.trim_end());
+        }
+        Some(fixed)
+    }
+
+    /// trace: D233. A method called with a dot, as `goblin.is_alive()`: refused, with its `|>` form as the fix.
+    fn refuse_dot_call(
+        &mut self,
+        receiver: &syntax::Expression<'a>,
+        name: &syntax::Word<'a>,
+        arguments: &[syntax::Entry<'a>],
+        place: Place,
+    ) {
+        // `text.split.no_empty(…)` is the method `split.no_empty` on `text`.
+        let (method, value) = match &receiver.kind {
+            syntax::ExpressionKind::Member { receiver: inner, name: first }
+                if first.text == "split" && name.text == "no_empty" =>
+            {
+                ("split.no_empty".to_owned(), &**inner)
+            }
+            _ => (name.text.to_owned(), receiver),
+        };
+        let mut message = crate::message::Message::refused(place, format!("`{method}` is a method, so it's called with `|>`"))
+            .with_why("`|>` gives the value on its left as a method's first argument; `.` only reads fields, facts such as `.len`, families and narrowings.");
+        if let Some(fixed) =
+            self.piped(value.place, &method, arguments).and_then(|piped| self.line_with_piped(place, &piped))
+        {
+            message = message.with_fix(fixed);
+        }
+        self.messages.push(message);
+    }
+
+    /// trace: D233. The type, or Wax's own kinds of value, a method named `path` belongs to, when it names one.
+    fn method_owner_named(&self, path: &[&str]) -> Option<String> {
+        let [word] = path else {
+            return (path == ["split", "no_empty"]).then(|| "`Text`".to_owned());
+        };
+        let owners: Vec<String> = self
+            .methods
+            .iter()
+            .filter(|((_, method), _)| method == word)
+            .map(|((owner, _), _)| format!("`{}`", self.program.types.written(*owner)))
+            .collect();
+        if !owners.is_empty() {
+            return Some(owners.join(" and "));
+        }
+        match *word {
+            "add" => Some("`List`".to_owned()),
+            "remove" => Some("`List` and `Dict`".to_owned()),
+            "has" => Some("`Dict`".to_owned()),
+            "split" => Some("`Text`".to_owned()),
+            _ => None,
+        }
+    }
+
+    /// trace: D233. A method called as a plain procedure, as `is_alive(goblin)`: refused, with its `|>` form as the
+    /// fix.
+    fn refuse_plain_method_call(&mut self, word: &str, owner: &str, arguments: &[syntax::Entry<'a>], place: Place) {
+        let piped = arguments
+            .split_first()
+            .filter(|(first, _)| first.label.is_none())
+            .and_then(|(first, rest)| self.piped(first.value.place, word, rest));
+        let what = match &piped {
+            Some(piped) => format!("`{word}` is a method of {owner}, so it's called on one, as `{piped}`"),
+            None => format!("`{word}` is a method of {owner}, so it's called on one, with `|>`"),
+        };
+        let mut message = crate::message::Message::refused(place, what)
+            .with_why("a method is called with `|>`, which gives it the value on its left first.");
+        if let Some(fixed) = piped.and_then(|piped| self.line_with_piped(place, &piped)) {
+            message = message.with_fix(fixed);
+        }
+        self.messages.push(message);
     }
 
     /// The maths built-ins (D107, D109, D113, D114): `abs`, `min`, `max` and `clamp` on two `Int`s or two `Float`s,
@@ -986,7 +1119,7 @@ impl<'a> Checker<'a> {
     /// trace: D164. The type of the value before a method's dot, when it's plain to see without checking it: a
     /// variable, a record or case being built, a record's field, or a call to a procedure or method, whose first line
     /// says what it gives. Nothing else, which leaves the call to Wax's own methods.
-    fn receiver_type(&mut self, receiver: &syntax::Expression<'a>) -> Option<TypeId> {
+    pub(super) fn receiver_type(&mut self, receiver: &syntax::Expression<'a>) -> Option<TypeId> {
         match &receiver.kind {
             syntax::ExpressionKind::Name(_) | syntax::ExpressionKind::Group(_) => self.peek_type(receiver),
             syntax::ExpressionKind::Bracketed { receiver: built, .. } => {
@@ -1064,7 +1197,7 @@ impl<'a> Checker<'a> {
                 place,
             };
         }
-        // trace: D65. `text.split(by: t)` keeps empty pieces; `text.split.no_empty(by: t)` drops them.
+        // trace: D65. `text |> split(by: t)` keeps empty pieces; `text |> split.no_empty(by: t)` drops them.
         let split_of = match &receiver.kind {
             syntax::ExpressionKind::Member { receiver: text, name }
                 if name.text == "split" && method.text == "no_empty" =>

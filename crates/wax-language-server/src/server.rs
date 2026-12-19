@@ -870,7 +870,7 @@ impl Server {
 /// carry on a block, as `else`, never get one of their own.
 fn needs_end(lines: &[&str], opener: u32, line: u32) -> bool {
     let Some(above) = lines.get(opener as usize) else { return false };
-    let first = above.trim().split([' ', '[', '.']).next().unwrap_or("");
+    let first = above.trim().split([' ', '(', '[', '{', '.']).next().unwrap_or("");
     if !opens_block(above) || matches!(first, "elif" | "else" | "case") || above.trim().starts_with("_::") {
         return false;
     }
@@ -891,7 +891,7 @@ fn needs_end(lines: &[&str], opener: u32, line: u32) -> bool {
 /// Whether a line opens a block, so the line after it goes one level deeper (D9, D20).
 fn opens_block(line: &str) -> bool {
     let trimmed = line.trim();
-    let first = trimmed.split([' ', '[', '.']).next().unwrap_or("");
+    let first = trimmed.split([' ', '(', '[', '{', '.']).next().unwrap_or("");
     let code = trimmed.split(" //").next().unwrap_or(trimmed);
     matches!(
         first,
@@ -936,7 +936,7 @@ fn hover(analysis: &Analysis, line: u32, character: u32) -> Json {
     let mut shown = String::new();
     let code = match (&definition.first_line, &definition.type_text) {
         (Some(first), _) if !definition.kind.is_name() && definition.kind != Kind::Field => first.clone(),
-        (_, Some(type_text)) if definition.kind != Kind::Case => format!("{}: {type_text}", definition.name),
+        (_, Some(type_text)) if definition.kind != Kind::Case => format!("{} : {type_text}", definition.name),
         _ => definition.name.clone(),
     };
     shown.push_str("```wax\n");

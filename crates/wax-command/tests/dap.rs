@@ -201,14 +201,7 @@ fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-const COUNTING: &str = "mut tries: _ = 0
-for round from 1 to 3
-    tries = _ + round
-    show_msg(\"round {round}: {tries}\")
-end
-best: _ = tries * 2
-show_msg(\"best {best}\")
-";
+const COUNTING: &str = "mut tries : _ = 0\nfor round from 1 to 3\n    tries = _ + round\n    show_msg(\"round {round}: {tries}\")\nend\nbest : _ = tries * 2\nshow_msg(\"best {best}\")\n";
 
 // trace: D202, D203. A breakpoint pauses the script at its line, where its names and values can be looked at.
 #[test]
@@ -240,15 +233,7 @@ fn d202_a_breakpoint_pauses_at_its_line_with_the_names_in_reach() {
 // trace: D202. Stepping in, over and out of a procedure.
 #[test]
 fn d202_stepping_goes_into_over_and_out_of_procedures() {
-    let text = "proc doubled[n: Int] -> Int
-    twice: _ = n * 2
-    return twice
-end
-
-a: _ = doubled(4)
-b: _ = doubled(a)
-show_msg(\"{a} {b}\")
-";
+    let text = "proc doubled(n : Int) -> Int\n    twice : _ = n * 2\n    return twice\nend\n\na : _ = doubled(4)\nb : _ = doubled(a)\nshow_msg(\"{a} {b}\")\n";
     let path = script("stepping", text);
     let mut editor = Editor::launch(&path_text(&path), &[6]);
     editor.wait_for("stopped");
@@ -269,14 +254,7 @@ show_msg(\"{a} {b}\")
 // trace: D204. Only `mut` names change, to values an `=` there would accept.
 #[test]
 fn d204_a_paused_script_mut_names_change_as_an_equals_would() {
-    let text = "mut hp: Int[min: 0, max: 100] = 10
-mut speed: Float[unit: px] = 1.5 px
-level: _ = 3
-show_msg(\"{hp} {speed} {level}\")
-hp = _ - 1
-speed = _ + 0.5 px
-show_msg(\"{hp} {speed}\")
-";
+    let text = "mut hp : Int[min: 0, max: 100] = 10\nmut speed : Float[unit: px] = 1.5 px\nlevel : _ = 3\nshow_msg(\"{hp} {speed} {level}\")\nhp = _ - 1\nspeed = _ + 0.5 px\nshow_msg(\"{hp} {speed}\")\n";
     let path = script("changing", text);
     let mut editor = Editor::launch(&path_text(&path), &[4]);
     editor.wait_for("stopped");
@@ -331,10 +309,7 @@ fn d205_stepping_back_goes_to_the_statement_before() {
 // trace: D205. What came from outside is replayed exactly: `ask` gets the same answers going back as it did first.
 #[test]
 fn d205_going_back_replays_what_came_from_outside() {
-    let text = "name: _ = ask(\"Who? \")
-other: _ = ask(\"And? \")
-show_msg(\"{name} and {other}\")
-";
+    let text = "name : _ = ask(\"Who? \")\nother : _ = ask(\"And? \")\nshow_msg(\"{name} and {other}\")\n";
     let path = script("replay", text);
     let _ = std::fs::write(path.with_file_name("input.txt"), "Mia\nZoe\n");
     let mut editor = Editor::launch(&path_text(&path), &[3]);
@@ -356,13 +331,8 @@ show_msg(\"{name} and {other}\")
 // before the call, `wax debug` runs the whole script again, as it can, and nothing is shown twice.
 #[test]
 fn d203_a_breakpoint_in_a_hosts_call_pauses_that_call() {
-    let text = "mut total: _ = 0
-
-proc add[amount: Int]
-    total = _ + amount
-    show_msg(\"total {total}\")
-end
-";
+    let text =
+        "mut total : _ = 0\n\nproc add(amount : Int)\n    total = _ + amount\n    show_msg(\"total {total}\")\nend\n";
     let path = script("calls", text);
     let _ = std::fs::write(path.with_file_name("calls.txt"), "add(2)\nadd(3)\n");
     let mut editor = Editor::launch(&path_text(&path), &[5]);
@@ -393,65 +363,26 @@ end
 // included, each new value checked as an `=` would check it; a refused one changes nothing and says why.
 #[test]
 fn d204_every_type_can_be_changed_while_paused() {
-    let text = "record Enemy
-    name: Text
-    hp: Int
-end
-
-one_of Mood
-    calm
-    angry[level: Int]
-end
-
-mut goblin: _ = Enemy[name: \"Goblin\", hp: 30]
-mut mood: Mood = Mood.calm
-mut bag: List<Text> = [\"sword\"]
-mut stock: Dict<key: Text, value: Int> = [\"potion\": 1]
-mut found: Maybe<Int> = Maybe.none
-mut pause: Float[unit: secs] = 1.5 secs
-show_msg(\"start\")
-show_msg(\"{goblin.name} {goblin.hp}\")
-match mood
-    case calm
-        show_msg(\"calm\")
-    case angry[level]
-        show_msg(\"angry {level}\")
-end
-potions: _ = stock[key: \"potion\"] ?? 0
-show_msg(\"{bag.len} {potions}\")
-match found
-    case some[value]
-        show_msg(\"found {value}\")
-    case none
-        show_msg(\"none\")
-end
-show_msg(\"{pause}\")
-goblin.hp = _ - 1
-mood = Mood.calm
-bag.add(\"shield\")
-stock[key: \"potion\"] = 5
-found = Maybe.none
-pause = 0.5 secs
-";
+    let text = "record Enemy\n    name : Text\n    hp : Int\nend\n\none_of Mood\n    calm\n    angry{level : Int}\nend\n\nmut goblin : _ = Enemy{name: \"Goblin\", hp: 30}\nmut mood : Mood = Mood.calm\nmut bag : List<Text> = {\"sword\"}\nmut stock : Dict<key: Text, value: Int> = {\"potion\": 1}\nmut found : Maybe<Int> = Maybe.none\nmut pause : Float[unit: secs] = 1.5 secs\nshow_msg(\"start\")\nshow_msg(\"{goblin.name} {goblin.hp}\")\nmatch mood\n    case calm\n        show_msg(\"calm\")\n    case angry{level}\n        show_msg(\"angry {level}\")\nend\npotions : _ = stock[key: \"potion\"] ?? 0\nshow_msg(\"{bag.len} {potions}\")\nmatch found\n    case some{value}\n        show_msg(\"found {value}\")\n    case none\n        show_msg(\"none\")\nend\nshow_msg(\"{pause}\")\ngoblin.hp = _ - 1\nmood = Mood.calm\nbag |> add(\"shield\")\nstock[key: \"potion\"] = 5\nfound = Maybe.none\npause = 0.5 secs\n";
     let path = script("every_type", text);
     let mut editor = Editor::launch(&path_text(&path), &[17]);
     editor.wait_for("stopped");
     for (name, value) in [
-        ("goblin", "Enemy[name: \"Orc\", hp: 50]"),
-        ("mood", "Mood.angry[level: 3]"),
-        ("bag", "[\"axe\", \"bow\"]"),
-        ("stock", "[\"potion\": 7]"),
-        ("found", "Maybe.some[value: 4]"),
+        ("goblin", "Enemy{name: \"Orc\", hp: 50}"),
+        ("mood", "Mood.angry{level: 3}"),
+        ("bag", "{\"axe\", \"bow\"}"),
+        ("stock", "{\"potion\": 7}"),
+        ("found", "Maybe.some{value: 4}"),
         ("pause", "2.5 secs"),
     ] {
         let changed = editor.set(name, value);
         assert_eq!(changed.get("success").boolean(), Some(true), "{name}: {}", changed.write());
     }
     for (name, value) in [
-        ("goblin", "Enemy[name: \"Orc\"]"),
+        ("goblin", "Enemy{name: \"Orc\"}"),
         ("mood", "Mood.sleepy"),
-        ("bag", "[1, 2]"),
-        ("stock", "[\"potion\": \"many\"]"),
+        ("bag", "{1, 2}"),
+        ("stock", "{\"potion\": \"many\"}"),
         ("found", "potions"),
         ("pause", "2.5"),
         ("pause", "wait(2.5 secs)"),

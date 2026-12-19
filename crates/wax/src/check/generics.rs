@@ -429,7 +429,7 @@ impl Visit for Unsettled<'_> {
                         expression.place,
                         format!("this call can't work out what `{name}` stands for in `{}`", generic.name),
                     )
-                    .with_why("a call works its types out from its arguments, or from where its result goes, as `top: Maybe<Int> = first(scores)`; a type is written where nothing says it."),
+                    .with_why("a call works its types out from its arguments, or from where its result goes, as `top : Maybe<Int> = first(scores)`; a type is written where nothing says it."),
                 );
                 return;
             }

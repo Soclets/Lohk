@@ -115,8 +115,8 @@ impl<'a> Checker<'a> {
                     // trace: D27
                     self.refuse_why(
                         place,
-                        format!("a `{name}` is built with `[ ]`, naming every field"),
-                        "a record is built as `Name[field: value]`.",
+                        format!("a `{name}` is built with `{{ }}`, naming every field"),
+                        "a record is built as `Name{field: value}`.",
                     );
                 } else {
                     self.refuse(place, format!("`{name}` is a type, not a value"));
@@ -196,8 +196,8 @@ impl<'a> Checker<'a> {
                     // trace: D30
                     self.refuse_why(
                     place,
-                    "`[:]` can't say what the dictionary holds, so the variable's type has to be written",
-                    "a type is written where the value can't say it, as in `name: Dict<key: Text, value: Int> = [:]`.",
+                    "`{:}` can't say what the dictionary holds, so the variable's type has to be written",
+                    "a type is written where the value can't say it, as in `name : Dict<key: Text, value: Int> = {:}`.",
                 );
                     Self::error(place)
                 }
@@ -776,31 +776,12 @@ impl<'a> Checker<'a> {
         if let Some(path) = type_path(receiver) {
             return self.build(&path, Some(entries), wanted, place);
         }
-        if matches!(&receiver.kind, syntax::ExpressionKind::Name(name) if *name == "range")
-            && self.visible("range").is_none()
-        {
-            // trace: D99. A `range` is a `List<Int>`, usable anywhere a list is.
-            let Some((from, end, inclusive, step)) = self.range_parts(entries, place) else {
-                return Self::error(place);
-            };
-            let type_id = self.program.types.list(INT);
-            return Expression {
-                kind: ExpressionKind::Range {
-                    from: Box::new(from),
-                    end: Box::new(end),
-                    inclusive,
-                    step: step.map(Box::new),
-                },
-                type_id,
-                place,
-            };
-        }
         if !self.is_value(receiver) {
             let path = name_path(receiver).map(|path| path.join(".")).unwrap_or_default();
             self.refuse_why(
                 place,
                 format!("`{path}` is a procedure, and a call writes `( )`"),
-                "`( )` calls a procedure; `[ ]` holds or describes values.",
+                "`( )` calls a procedure; `[ ]` says which item of a value, as `xs[pos: 1]`.",
             );
             return Self::error(place);
         }
@@ -859,7 +840,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Builds a record or a case: `Enemy[…]`, `Event.hurt[…]`, `Event.idle`, `Maybe.some[value: …]`, `Maybe.none`
+    /// Builds a record or a case: `Enemy{…}`, `Event.hurt{…}`, `Event.idle`, `Maybe.some{value: …}`, `Maybe.none`
     /// (D27, D35, D38).
     #[allow(clippy::too_many_lines)] // records, a script's cases and `Maybe`'s are built the same way, checked here
     fn build(
@@ -884,8 +865,8 @@ impl<'a> Checker<'a> {
                 _ => {
                     self.refuse_why(
                         place,
-                        "a `Maybe` is written `Maybe.none` or `Maybe.some[value: …]`",
-                        "`Maybe` has the cases `none` and `some[value]`.",
+                        "a `Maybe` is written `Maybe.none` or `Maybe.some{value: …}`",
+                        "`Maybe` has the cases `none` and `some{value}`.",
                     );
                     return Self::error(place);
                 }
@@ -936,14 +917,17 @@ impl<'a> Checker<'a> {
                 let names: Vec<String> = fields.iter().map(|(name, _)| format!("{name}: …")).collect();
                 self.refuse_why(
                     place,
-                    format!("`{what}` carries values, so it's built with `[ ]`, as in `{what}[{}]`", names.join(", ")),
-                    "a case's values are named in `[ ]`, as a record's fields are.",
+                    format!(
+                        "`{what}` carries values, so it's built with `{{ }}`, as in `{what}{{{}}}`",
+                        names.join(", ")
+                    ),
+                    "a case's values are named in `{ }`, as a record's fields are.",
                 );
                 return Self::error(place);
             }
             (Some(entries), true) => {
                 if case.is_some() || !entries.is_empty() {
-                    self.refuse(place, format!("`{what}` carries no values, so it has no `[ ]`"));
+                    self.refuse(place, format!("`{what}` carries no values, so it has no `{{ }}`"));
                     return Self::error(place);
                 }
                 entries
@@ -1048,8 +1032,8 @@ impl<'a> Checker<'a> {
                     // trace: D30
                     self.refuse_why(
                         place,
-                        "`[]` can't say what the list holds, so the variable's type has to be written",
-                        "a type is written where the value can't say it, as in `name: List<Text> = []`.",
+                        "`{}` can't say what the list holds, so the variable's type has to be written",
+                        "a type is written where the value can't say it, as in `name : List<Text> = {}`.",
                     );
                     return Self::error(place);
                 };
@@ -1071,7 +1055,7 @@ impl<'a> Checker<'a> {
         self.land(checked, item)
     }
 
-    /// `[key: value, …]` (D32) and `[all: value]` (Unio D169).
+    /// `{key: value, …}` (D32) and `{all: value}` (Unio D169).
     fn pairs(
         &mut self,
         pairs: &[(syntax::Expression<'a>, syntax::Expression<'a>)],
@@ -1086,8 +1070,8 @@ impl<'a> Checker<'a> {
                 // trace: Unio D169
                 self.refuse_why(
                     place,
-                    "`[all: value]` is only allowed where the length is known, as for an `Array`",
-                    "`[all: value]` takes its length from the type, as in `board: Array<Int>[len: 64] = [all: 0]`.",
+                    "`{all: value}` is only allowed where the length is known, as for an `Array`",
+                    "`{all: value}` takes its length from the type, as in `board : Array<Int>[len: 64] = {all: 0}`.",
                 );
                 return Self::error(place);
             };
@@ -1391,26 +1375,40 @@ impl<'a> Checker<'a> {
         wanted: Option<TypeId>,
         place: Place,
     ) -> Expression {
-        let start_is_call = matches!(start.kind.as_call(), Some((callee, _)) if !self.is_method(callee));
-        let calls = steps.len() + usize::from(start_is_call);
-        if calls < 3 {
-            // trace: Unio D128
-            self.refuse_why(
-                place,
-                format!("this slide is a chain of {calls}, and one or two calls are written as calls"),
-                "a chain of three or more calls is a slide; a shorter one is written with `( )`, as in `show_msg(be.Text(n))`.",
-            );
-            return Self::error(place);
-        }
+        // trace: D233. `|>` gives the value on its left as the first argument of the call on its right, a method's or a
+        // plain procedure's alike; a method step is read as the method's call on that value.
         let mut nested = start.clone();
+        let mut methods = 0usize;
+        let mut plain = usize::from(matches!(start.kind.as_call(), Some((callee, _)) if !self.is_method(callee)));
         for step in steps {
-            let mut parts = vec![
-                syntax::Entry { label: None, value: step.target.clone() },
-                syntax::Entry { label: None, value: nested },
-            ];
+            // trace: D194, D233. The cursor as a step: the methods of the value on its left.
+            if Self::is_cursor(&step.target) {
+                self.cursor_piped(&nested);
+                return Self::error(place);
+            }
+            let mut parts = if self.step_is_method(&nested, &step.target) {
+                methods += 1;
+                let callee = method_callee(nested, &step.target);
+                vec![syntax::Entry { label: None, value: callee }]
+            } else {
+                plain += 1;
+                vec![
+                    syntax::Entry { label: None, value: step.target.clone() },
+                    syntax::Entry { label: None, value: nested },
+                ]
+            };
             parts.extend(step.arguments.clone().unwrap_or_default());
             nested =
                 syntax::Expression { id: u32::MAX, kind: syntax::ExpressionKind::Call { parts }, place: step.place };
+        }
+        if methods == 0 && plain < 3 {
+            // trace: Unio D128, D233. Plain procedures keep D22's rule: one or two calls are written as calls.
+            self.refuse_why(
+                place,
+                format!("this slide is a chain of {plain}, and one or two calls are written as calls"),
+                "a chain of three or more calls is a slide; a shorter one is written with `( )`, as in `show_msg(be.Text(n))`.",
+            );
+            return Self::error(place);
         }
         self.slide_depth += 1;
         let mut checked = self.expression(&nested, wanted);
@@ -1419,9 +1417,59 @@ impl<'a> Checker<'a> {
         checked
     }
 
+    /// trace: D233. Whether a `|>` step calls a method of the value on its left: a name that isn't a plain procedure,
+    /// a door or one of Wax's own, or one that is, where the value's own type has a method of that name.
+    fn step_is_method(&mut self, value: &syntax::Expression<'a>, target: &syntax::Expression<'a>) -> bool {
+        let Some(path) = name_path(target) else { return false };
+        let Some(&first) = path.first() else { return false };
+        let full = path.join(".");
+        let plain = self.procedure_names.contains_key(full.as_str())
+            || self.doors.iter().any(|door| door.name == full)
+            || super::BUILT_IN_WORDS.contains(&first);
+        if !plain {
+            return true;
+        }
+        let Some(owner) = self.receiver_type(value) else { return false };
+        // Wax's own methods: `add` and `remove` on a list, `remove` and `has` on a `Dict`, `split` on text (D34, D65).
+        let own = match self.program.types.get(owner) {
+            Type::List { .. } | Type::Array { .. } => matches!(first, "add" | "remove"),
+            Type::Dict { .. } => matches!(first, "remove" | "has"),
+            Type::Text => first == "split",
+            _ => false,
+        };
+        own || self.methods.iter().any(|((type_id, method), _)| *type_id == owner && method == first)
+    }
+
     /// Whether a call's callee is a method on a value, as opposed to a procedure's name.
     pub(super) fn is_method(&self, callee: &syntax::Expression<'a>) -> bool {
         matches!(&callee.kind, syntax::ExpressionKind::Member { receiver, .. } if self.is_value(receiver))
+    }
+}
+
+/// The id a method's callee gets when it's read from a `|>` step, so it's told from a dot written in the script, which
+/// never calls a method (D233).
+pub(super) const METHOD_STEP: u32 = u32::MAX - 1;
+
+/// trace: D233. A `|>` step's method as the callee the method checks read: `value.method`, or `value.split.no_empty`.
+fn method_callee<'a>(value: syntax::Expression<'a>, target: &syntax::Expression<'a>) -> syntax::Expression<'a> {
+    match &target.kind {
+        syntax::ExpressionKind::Member { receiver, name } => {
+            let inner = method_callee(value, receiver);
+            syntax::Expression {
+                id: METHOD_STEP,
+                kind: syntax::ExpressionKind::Member { receiver: Box::new(inner), name: name.clone() },
+                place: target.place,
+            }
+        }
+        syntax::ExpressionKind::Name(text) => syntax::Expression {
+            id: METHOD_STEP,
+            kind: syntax::ExpressionKind::Member {
+                receiver: Box::new(value),
+                name: syntax::Word { text, place: target.place },
+            },
+            place: target.place,
+        },
+        _ => value,
     }
 }
 

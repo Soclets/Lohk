@@ -19,7 +19,7 @@ pub struct FailureId(pub u16);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VariableKind {
-    /// Made with `name: _ = value`, or a written type (D2, D209).
+    /// Made with `name : _ = value`, or a written type (D2, D209).
     Named,
     /// A procedure's parameter: read-only (Unio D147).
     Parameter,
@@ -208,7 +208,7 @@ pub enum StatementKind {
         condition: Expression,
         body: Block,
     },
-    /// `for_each` over a `range[…]` (Unio D170, D172).
+    /// `for_each` over a `range(…)` (Unio D170, D172).
     ForRange {
         item: VariableId,
         position: Option<(VariableId, bool)>,
@@ -372,7 +372,7 @@ pub enum ExpressionKind {
         dict: Box<Expression>,
         key: Box<Expression>,
     },
-    /// `dict.has(key: k)` (D34).
+    /// `dict |> has(key: k)` (D34).
     Has {
         dict: Box<Expression>,
         key: Box<Expression>,
@@ -382,7 +382,7 @@ pub enum ExpressionKind {
         path: Box<Inside>,
         change: Box<Expression>,
     },
-    /// `text.split(by: t)`, and `text.split.no_empty(by: t)`, which drops the empty pieces (D65).
+    /// `text |> split(by: t)`, and `text |> split.no_empty(by: t)`, which drops the empty pieces (D65).
     Split {
         text: Box<Expression>,
         by: Box<Expression>,
@@ -440,14 +440,14 @@ pub enum ExpressionKind {
         fields: Vec<(u32, Expression)>,
     },
     List(Vec<Expression>),
-    /// `range[…]` kept as a list (D99); a `for_each` over one is [`StatementKind::ForRange`], which builds no list.
+    /// `range(…)` kept as a list (D99); a `for_each` over one is [`StatementKind::ForRange`], which builds no list.
     Range {
         from: Box<Expression>,
         end: Box<Expression>,
         inclusive: bool,
         step: Option<Box<Expression>>,
     },
-    /// `[all: value]` for an array of `count` items (Unio D169).
+    /// `{all: value}` for an array of `count` items (Unio D169).
     Repeat {
         value: Box<Expression>,
         count: i64,
@@ -482,20 +482,20 @@ pub enum ExpressionKind {
         /// Whether it was written as `?? handler`, with no `otherwise` block, so a message speaks of the handler.
         after_handle: bool,
     },
-    /// `list.add(value)`, with a position when one is given. Fails with `full` when the list has `len.max`
+    /// `list |> add(value)`, with a position when one is given. Fails with `full` when the list has `len.max`
     /// (Unio D80, D168).
     ListAdd {
         variable: VariableId,
         value: Box<Expression>,
         position: Option<(Box<Expression>, bool)>,
     },
-    /// `list.remove(pos: n)` (Unio D80).
+    /// `list |> remove(pos: n)` (Unio D80).
     ListRemove {
         variable: VariableId,
         position: Box<Expression>,
         zero_based: bool,
     },
-    /// `dict.remove(key: k)`, which fails with `missing` (D34).
+    /// `dict |> remove(key: k)`, which fails with `missing` (D34).
     DictRemove {
         variable: VariableId,
         key: Box<Expression>,

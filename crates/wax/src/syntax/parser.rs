@@ -165,7 +165,7 @@ fn parse_lexed<'a>(source: &'a str, lexed: super::lexer::Lexed<'a>, cursor: bool
     Ok(Script { items, expression_count, source, end_notes, cursor_closers, block_lines })
 }
 
-/// Reads a host's description of its doors, a `.d.wax` file (D189 to D192): its `scripts [ … ]` line first, then
+/// Reads a host's description of its doors, a `.d.wax` file (D189 to D192): its `scripts { … }` line first, then
 /// its doors, each a procedure's first line with no body (D190), its narrowings as families whose members have none
 /// either, and its records, `one_of`s and unit groups, as a script writes them.
 ///
@@ -233,15 +233,15 @@ pub fn parse_description(source: &str) -> Result<DescriptionTree<'_>, Message> {
 }
 
 impl<'a> Parser<'a> {
-    /// trace: D192. A description's first line: `scripts [ … ]`, the paths of the scripts whose doors it describes.
+    /// trace: D192. A description's first line: `scripts { … }`, the paths of the scripts whose doors it describes.
     fn description_scripts(&mut self) -> Result<Vec<(String, Place)>, Message> {
         let starts_right = matches!(self.peek_kind(), Some(TokenKind::Name("scripts")));
         if !starts_right {
-            return Err(Message::refused(self.line_place(), "a description of doors starts with its `scripts [ … ]` line")
-                .with_why("a `.d.wax` file's first line lists the scripts whose doors it describes, as `scripts [\"enemies/*.wax\"]`, counted from its own folder, with `*` for any name."));
+            return Err(Message::refused(self.line_place(), "a description of doors starts with its `scripts { … }` line")
+                .with_why("a `.d.wax` file's first line lists the scripts whose doors it describes, as `scripts {\"enemies/*.wax\"}`, counted from its own folder, with `*` for any name."));
         }
         self.advance();
-        self.expect_symbol(Symbol::OpenSquare)?;
+        self.open_list("a description's scripts")?;
         let mut scripts = Vec::new();
         loop {
             match self.peek() {
@@ -257,7 +257,7 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        self.expect_symbol(Symbol::CloseSquare)?;
+        self.expect_symbol(Symbol::CloseCurly)?;
         self.end_line()?;
         Ok(scripts)
     }
@@ -276,7 +276,7 @@ impl<'a> Parser<'a> {
         while self.line().is_some_and(|line| line.indentation == indentation + LEVEL) {
             if self.first_keyword() == Some(Keyword::Labels) && labels.is_empty() {
                 self.advance();
-                self.expect_symbol(Symbol::OpenSquare)?;
+                self.open_list("`labels`")?;
                 loop {
                     let parameter = self.expect_name("a parameter's name")?;
                     self.expect_keyword(Keyword::As)?;
@@ -288,7 +288,7 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
-                self.expect_symbol(Symbol::CloseSquare)?;
+                self.expect_symbol(Symbol::CloseCurly)?;
                 self.end_line()?;
             } else if matches!(self.peek_kind(), Some(TokenKind::Name("pauses"))) && !pauses {
                 self.advance();
@@ -501,6 +501,94 @@ impl<'a> Parser<'a> {
             }
             _ => Err(self.unexpected("a type's name")),
         }
+    }
+
+    /// trace: D228. A `:` giving a type, with a space on each side, as `name : Text`.
+    fn type_colon(&mut self) -> Result<(), Message> {
+        self.colon(true)
+    }
+
+    /// trace: D228. A `:` giving a value, with no space before it, as `by: 10` and `name: "Gob"`.
+    fn value_colon(&mut self) -> Result<(), Message> {
+        self.colon(false)
+    }
+
+    fn colon(&mut self, gives_type: bool) -> Result<(), Message> {
+        let (place, gap) = match self.peek() {
+            Some(Token { kind: TokenKind::Symbol(Symbol::Colon), place, gap }) => (*place, *gap),
+            _ => return Err(self.unexpected("`:`")),
+        };
+        self.advance();
+        let wanted = u32::from(gives_type);
+        match gap {
+            Gap::Spaces(actual) if actual != wanted && !self.cursor => {
+                // The space before a `:` is left to here by the lexer, which can't tell what the `:` gives.
+                let mut fixed: Vec<char> = self.physical_line(place.line).chars().collect();
+                let end = (place.column.saturating_sub(1) as usize).min(fixed.len());
+                let start = end.saturating_sub(actual as usize);
+                fixed.splice(start..end, std::iter::repeat_n(' ', wanted as usize));
+                let what = if gives_type {
+                    "this `:` gives a type, so it has a space on each side"
+                } else {
+                    "this `:` gives a value, so it has no space before it"
+                };
+                let at = Place::new(place.line, place.column.saturating_sub(actual).max(1), actual.max(1));
+                Err(Message::refused(at, what)
+                    .concerning(crate::message::Concern::Spacing)
+                    .with_fix(fixed.into_iter().collect::<String>())
+                    .with_why("a `:` giving a type has a space on each side, as `name : Text`, and one giving a value has none before it, as `by: 10`."))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// trace: D228. The line with the bracket about to be read and the one that closes it written as `open` and
+    /// `close`, when both are on one line: the fix that shows an old bracket's new form.
+    fn swapped(&self, open: char, close: char) -> Option<String> {
+        let start = self.line_start + self.position;
+        let first = self.tokens.get(start)?.place;
+        let mut depth = 0u32;
+        let mut last = None;
+        for token in self.tokens.get(start..self.line_end)? {
+            match token.kind {
+                TokenKind::Symbol(Symbol::OpenRound | Symbol::OpenSquare | Symbol::OpenCurly) => depth += 1,
+                TokenKind::Symbol(Symbol::CloseRound | Symbol::CloseSquare | Symbol::CloseCurly) => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        last = Some(token.place);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let last = last?;
+        if last.line != first.line {
+            return None;
+        }
+        let mut line: Vec<char> = self.physical_line(first.line).chars().collect();
+        *line.get_mut(first.column.saturating_sub(1) as usize)? = open;
+        *line.get_mut(last.column.saturating_sub(1) as usize)? = close;
+        Some(line.into_iter().collect())
+    }
+
+    /// trace: D228, D232. A list after a word written in `[ ]`, as before D228, refused with it in `{ }` as the fix.
+    fn old_list(&self, what: &str) -> Message {
+        let mut message = Message::refused(self.here(), format!("{what} is listed in `{{ }}`"))
+            .with_why("`{ }` lists the parts of something; `[ ]` only says which one, as `xs[pos: 1]`.");
+        if let Some(fixed) = self.swapped('{', '}') {
+            message = message.with_fix(fixed);
+        }
+        message
+    }
+
+    /// The `{` of a list after a word, or the old `[` refused with its new form (D228, D232).
+    fn open_list(&mut self, what: &str) -> Result<(), Message> {
+        if self.at_symbol(Symbol::OpenSquare) {
+            return Err(self.old_list(what));
+        }
+        self.expect_symbol(Symbol::OpenCurly)?;
+        Ok(())
     }
 
     /// Ends the current line: nothing may follow a statement on its line (D8, Unio D146).
@@ -732,8 +820,8 @@ impl<'a> Parser<'a> {
         Ok(path)
     }
 
-    /// A procedure: `proc name[parameters] -> Type ! [failures]` and its body, or a family's member, written the same
-    /// way without `proc` (D21, D41, D42, D45, D81, D84, D88, D97).
+    /// A procedure: `proc name(parameters) -> Type ! {failures}` and its body, or a family's member, written the same
+    /// way without `proc` (D21, D41, D42, D45, D81, D84, D97, D228, D229, D232).
     #[allow(clippy::too_many_lines)] // the first line, then the `labels` and `defaults` lines, read in order
     fn procedure(&mut self, member: bool) -> Result<Procedure<'a>, Message> {
         self.procedure_written(member, false)
@@ -750,12 +838,63 @@ impl<'a> Parser<'a> {
         while self.in_body(&opener)? {
             if self.first_keyword() != Some(Keyword::Proc) {
                 return Err(Message::refused(self.here(), "a requirement holds only methods' first lines")
-                    .with_why("a requirement lists the methods a type meeting it has, as `proc score[item: ?Self] -> Int`, each with no body."));
+                    .with_why("a requirement lists the methods a type meeting it has, as `proc score(item : ?Self) -> Int`, each with no body."));
             }
             methods.push(self.procedure_written(false, true)?);
         }
         self.end_of(&opener)?;
         Ok(RequirementDeclaration { name, methods })
+    }
+
+    /// trace: D161, D219, D222. A generic's type parameters, in `< >` right after its name, each saying what it takes;
+    /// none when no `<` follows.
+    fn type_parameters(&mut self) -> Result<Vec<TypeParameter<'a>>, Message> {
+        let mut type_parameters = Vec::new();
+        if self.at_symbol(Symbol::TypeOpen) {
+            self.advance();
+            loop {
+                let parameter = self.expect_type_name()?;
+                if !parameter.text.starts_with('?') {
+                    return Err(Message::refused(
+                        parameter.place,
+                        format!("a type parameter is written with `?` in front, as `?{}`", parameter.text),
+                    )
+                    .with_why("`?` marks a type that each call fills in, so it can't be mistaken for a real type."));
+                }
+                // trace: D166, D219. What it takes, after `:`: `any.type`, `any.unit`, a requirement, as `Number`, or a
+                // unit group, as `time`.
+                if !self.at_symbol(Symbol::Colon) {
+                    return Err(self.bare_type_parameter(&parameter));
+                }
+                self.value_colon()?;
+                let requirement = match self.peek_kind() {
+                    Some(TokenKind::Name("any")) => {
+                        let start = self.advance_place();
+                        self.expect_symbol(Symbol::Dot)?;
+                        let what = match self.peek_kind() {
+                            Some(TokenKind::Name("type")) => "any.type",
+                            Some(TokenKind::Name("unit")) => "any.unit",
+                            _ => return Err(self.unexpected("`type` or `unit`, as `any.type`")),
+                        };
+                        let end = self.advance_place();
+                        Word { text: what, place: start.to(end) }
+                    }
+                    Some(TokenKind::Name(_)) => self.expect_name("a unit group's name")?,
+                    _ => self.expect_type_name()?,
+                };
+                type_parameters.push(TypeParameter { name: parameter, requirement: Some(requirement) });
+                if self.at_symbol(Symbol::Comma) {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+            if !self.at_symbol(Symbol::TypeClose) {
+                return Err(self.unexpected("`>`"));
+            }
+            self.advance();
+        }
+        Ok(type_parameters)
     }
 
     /// A procedure, or with `header_only`, only its first line, as a requirement lists it (D168).
@@ -772,41 +911,15 @@ impl<'a> Parser<'a> {
         // trace: D102. A procedure's note is `proc` and its name; a member's is its own name.
         opener.note = Note::new(if member { "" } else { "proc " }, name.clone());
         // trace: D161. A generic procedure's type parameters, in `< >` right after its name.
-        let mut type_parameters = Vec::new();
-        if self.at_symbol(Symbol::TypeOpen) {
-            self.advance();
-            loop {
-                let parameter = self.expect_type_name()?;
-                if !parameter.text.starts_with('?') {
-                    return Err(Message::refused(
-                        parameter.place,
-                        format!("a type parameter is written with `?` in front, as `?{}`", parameter.text),
-                    )
-                    .with_why("`?` marks a type that each call fills in, so it can't be mistaken for a real type."));
-                }
-                // trace: D166. What the type must be able to do, after `:`, as `?Item: Number`.
-                let requirement = if self.at_symbol(Symbol::Colon) {
-                    self.advance();
-                    Some(self.expect_type_name()?)
-                } else {
-                    None
-                };
-                type_parameters.push(TypeParameter { name: parameter, requirement });
-                if self.at_symbol(Symbol::Comma) {
-                    self.advance();
-                } else {
-                    break;
-                }
+        let type_parameters = self.type_parameters()?;
+        if self.at_symbol(Symbol::OpenSquare) {
+            // trace: D228
+            let mut message = Message::refused(self.here(), "a procedure's parameters go in `( )`")
+                .with_why("`( )` holds a procedure's parameters, and its arguments at a call; `[ ]` only says which one, as `xs[pos: 1]`.");
+            if let Some(fixed) = self.swapped('(', ')') {
+                message = message.with_fix(fixed);
             }
-            if !self.at_symbol(Symbol::TypeClose) {
-                return Err(self.unexpected("`>`"));
-            }
-            self.advance();
-        }
-        if self.at_symbol(Symbol::OpenRound) {
-            // trace: Unio D166
-            return Err(Message::refused(self.here(), "a procedure's parameters go in `[ ]`, not `( )`")
-                .with_why("`( )` calls a procedure; `[ ]` describes one."));
+            return Err(message);
         }
         let parameters = self.parameters(if member { &name } else { "" }, &name)?;
         let result = if self.at_symbol(Symbol::Arrow) {
@@ -817,7 +930,7 @@ impl<'a> Parser<'a> {
         };
         let failures = if self.at_symbol(Symbol::Bang) {
             self.advance();
-            self.expect_symbol(Symbol::OpenSquare)?;
+            self.open_list("a procedure's failures")?;
             let mut names = Vec::new();
             loop {
                 names.push(self.expect_name("a failure's name")?);
@@ -827,7 +940,7 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            self.expect_symbol(Symbol::CloseSquare)?;
+            self.expect_symbol(Symbol::CloseCurly)?;
             Some(names)
         } else {
             None
@@ -866,25 +979,27 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// A procedure's or a handler's parameters in `[ ]`, each with its type or in a group sharing one (D21, D60, D81,
-    /// D88). `written` is how it's written with no parameters, for the message when `[ ]` is empty.
+    /// A procedure's or a handler's parameters in `( )`, each with its own type after a spaced `:` (D21, D60, D81,
+    /// D228, D229). `written` is how it's written with no parameters, for the message when `( )` is empty.
     fn parameters(&mut self, written: &str, name: &str) -> Result<Vec<Parameter<'a>>, Message> {
         let mut parameters = self.spare.parameters();
         // trace: D60. A procedure that takes nothing has no brackets.
-        if self.at_symbol(Symbol::OpenSquare) {
+        if self.at_symbol(Symbol::OpenRound) {
             self.advance();
-            if self.at_symbol(Symbol::CloseSquare) {
+            if self.at_symbol(Symbol::CloseRound) {
                 let written = if written.is_empty() { format!("proc {name}") } else { written.to_owned() };
                 return Err(Message::refused(
                     self.here(),
-                    format!("a procedure that takes nothing has no `[ ]`: it's written `{written}`"),
+                    format!("a procedure that takes nothing has no `( )`: it's written `{written}`"),
                 )
-                .with_why("`[ ]` describes the values a procedure takes, and this one takes none."));
+                .with_why(
+                    "`( )` holds the values a procedure takes, and this one takes none; a call still writes `( )`.",
+                ));
             }
-            // The names still waiting for the type of their group (D88).
+            // The names written with no type of their own, as a group was before D229.
             let mut waiting: Vec<Parameter<'a>> = Vec::new();
             loop {
-                // trace: D165. A method's first parameter may be `mut`, standing for the variable it's called on.
+                // trace: D165, D225. A parameter may be `mut`, standing for what the caller lends it.
                 let mutable = self.at_keyword(Keyword::Mut);
                 if mutable {
                     self.advance();
@@ -896,33 +1011,17 @@ impl<'a> Parser<'a> {
                 }
                 let parameter_name = self.expect_name("a parameter's name")?;
                 if self.at_symbol(Symbol::Colon) {
-                    let colon = self.peek().map_or(Place::default(), |token| token.place);
-                    let spaced = matches!(self.peek().map(|token| token.gap), Some(Gap::Spaces(1)));
-                    self.advance();
+                    if let Some(first) = waiting.first() {
+                        // trace: D229. Each parameter gives its own type; the fix writes it after each.
+                        let mut message = Message::refused(first.name.place, format!("the parameter `{}` has no type", first.name.text))
+                            .with_why("each parameter gives its own type, as `hp : Int, amount : Int`; parameters aren't grouped.");
+                        if let Some(fixed) = self.ungrouped(&waiting) {
+                            message = message.with_fix(fixed);
+                        }
+                        return Err(message);
+                    }
+                    self.type_colon()?;
                     let written_type = self.type_expression()?;
-                    let group = !waiting.is_empty();
-                    if group != spaced {
-                        // trace: D88. A group's `:` has a space on each side; a single name's has none before it.
-                        let mut fixed: Vec<char> = self.physical_line(colon.line).chars().collect();
-                        let at = colon.column.saturating_sub(1) as usize;
-                        let what = if group {
-                            fixed.insert(at.min(fixed.len()), ' ');
-                            "this `:` gives a group of parameters their type, so it has a space on each side"
-                        } else {
-                            if at > 0 && at <= fixed.len() {
-                                fixed.remove(at - 1);
-                            }
-                            "this `:` gives one parameter its type, so it has no space before it"
-                        };
-                        return Err(Message::refused(colon, what)
-                            .concerning(crate::message::Concern::Spacing)
-                            .with_fix(fixed.into_iter().collect::<String>())
-                            .with_why("parameters sharing a type are grouped as `[hp, amount : Int]`, with a space on each side of the group's `:`; a single name's type is written `amount: Int`."));
-                    }
-                    for mut waiting_parameter in waiting.drain(..) {
-                        waiting_parameter.written_type = Some(written_type.clone());
-                        parameters.push(waiting_parameter);
-                    }
                     parameters.push(Parameter {
                         name: parameter_name,
                         written_type: Some(written_type),
@@ -940,12 +1039,74 @@ impl<'a> Parser<'a> {
             }
             if let Some(untyped) = waiting.first() {
                 // trace: D81. Every parameter writes its type.
-                return Err(Message::refused(untyped.name.place, format!("the parameter `{}` has no type", untyped.name.text))
-                    .with_why("a procedure's header writes each parameter's type, as `amount: Int`, or a group's, as `[hp, amount : Int]`."));
+                return Err(Message::refused(
+                    untyped.name.place,
+                    format!("the parameter `{}` has no type", untyped.name.text),
+                )
+                .with_why("a procedure's header writes each parameter's type, as `amount : Int`."));
             }
-            self.expect_symbol(Symbol::CloseSquare)?;
+            self.expect_symbol(Symbol::CloseRound)?;
         }
         Ok(parameters)
+    }
+
+    /// trace: D229. The line with the type of the parameter about to be read written after each of `waiting`, the
+    /// names grouped before it, when the type is on their line.
+    fn ungrouped(&self, waiting: &[Parameter<'a>]) -> Option<String> {
+        let colon = self.peek()?.place;
+        // The type runs from after the `:` to the `,` or `)` that ends it, at the same depth.
+        let mut depth = 0u32;
+        let mut end = None;
+        for token in self.tokens.get(self.line_start + self.position + 1..self.line_end)? {
+            match token.kind {
+                TokenKind::Symbol(Symbol::OpenSquare | Symbol::OpenRound | Symbol::TypeOpen) => depth += 1,
+                TokenKind::Symbol(Symbol::CloseSquare | Symbol::TypeClose) => depth = depth.saturating_sub(1),
+                TokenKind::Symbol(Symbol::CloseRound) if depth > 0 => depth -= 1,
+                TokenKind::Symbol(Symbol::CloseRound | Symbol::Comma) if depth == 0 => {
+                    end = Some(token.place);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let end = end?;
+        let mut line: Vec<char> = self.physical_line(colon.line).chars().collect();
+        let written_type: String =
+            line.get(colon.column as usize..end.column.saturating_sub(1) as usize)?.iter().collect();
+        let written_type = written_type.trim();
+        let name_before = self.tokens.get((self.line_start + self.position).checked_sub(1)?)?.place;
+        // The `:` itself gets its spacing, then each waiting name its type, from the right so places stay true.
+        let colon_at = colon.column.saturating_sub(1) as usize;
+        let gap_start = (name_before.column + name_before.width).saturating_sub(1) as usize;
+        line.splice(gap_start..colon_at, std::iter::once(' '));
+        for parameter in waiting.iter().rev() {
+            if parameter.name.place.line != colon.line {
+                return None;
+            }
+            let after = (parameter.name.place.column + parameter.name.place.width).saturating_sub(1) as usize;
+            line.splice(after..after, format!(" : {written_type}").chars());
+        }
+        Some(line.into_iter().collect())
+    }
+
+    /// trace: D219. A type parameter that doesn't say what it takes, refused with `any.type` as the fix, or
+    /// `any.unit` where it stands in a unit's slot on the same line.
+    fn bare_type_parameter(&self, parameter: &Word<'a>) -> Message {
+        let tokens = self.tokens.get(self.line_start + self.position..self.line_end).unwrap_or(&[]);
+        let named = |kind: &TokenKind<'_>| matches!(kind, TokenKind::TypeName(text) if *text == parameter.text);
+        let unit = tokens.windows(3).any(|window| {
+            matches!(window, [first, colon, third] if matches!(first.kind, TokenKind::Name("unit"))
+                && matches!(colon.kind, TokenKind::Symbol(Symbol::Colon)) && named(&third.kind))
+        }) || tokens.windows(2).any(|window| {
+            matches!(window, [first, second] if matches!(first.kind, TokenKind::Name("per")) && named(&second.kind))
+        });
+        let takes = if unit { "any.unit" } else { "any.type" };
+        let mut line: Vec<char> = self.physical_line(parameter.place.line).chars().collect();
+        let after = ((parameter.place.column + parameter.place.width).saturating_sub(1) as usize).min(line.len());
+        line.splice(after..after, format!(": {takes}").chars());
+        Message::refused(parameter.place, format!("`{}` doesn't say what it takes", parameter.text))
+            .with_fix(line.into_iter().collect::<String>())
+            .with_why("a type or unit to be filled in says what it takes after `:`: `any.type`, `any.unit`, a requirement, as `Number`, or a unit group, as `time`.")
     }
 
     /// The `labels` and `defaults` lines at the top of a procedure's or a handler's body (D41, D42, D87, D104).
@@ -971,12 +1132,12 @@ impl<'a> Parser<'a> {
                         let found = self.here();
                         return Err(Message::refused(found, "`labels` has one narrowing, `labels.any_order`")
                             .with_why(
-                                "`labels.any_order [ … ]` lets a call write the labelled arguments in any order.",
+                                "`labels.any_order { … }` lets a call write the labelled arguments in any order.",
                             ));
                     }
                 }
             }
-            self.expect_symbol(Symbol::OpenSquare)?;
+            self.open_list("`labels`")?;
             loop {
                 let parameter = self.expect_name("a parameter's name")?;
                 self.expect_keyword(Keyword::As)?;
@@ -988,14 +1149,14 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            self.expect_symbol(Symbol::CloseSquare)?;
+            self.expect_symbol(Symbol::CloseCurly)?;
             self.end_line()?;
             if self.in_body(opener)? && self.first_keyword() == Some(Keyword::Defaults) {
                 self.advance();
-                self.expect_symbol(Symbol::OpenSquare)?;
+                self.open_list("`defaults`")?;
                 loop {
                     let label = self.expect_name("a label")?;
-                    self.expect_symbol(Symbol::Colon)?;
+                    self.value_colon()?;
                     let value = self.full_expression()?;
                     defaults.push(DefaultDeclaration { label, value });
                     if self.at_symbol(Symbol::Comma) {
@@ -1004,14 +1165,14 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
-                self.expect_symbol(Symbol::CloseSquare)?;
+                self.expect_symbol(Symbol::CloseCurly)?;
                 self.end_line()?;
             }
         }
         Ok((labels, labels_any_order, defaults))
     }
 
-    /// `group.handler name`: an optional `handles [ … ]` line, then its members, each `::name` with its parameters
+    /// `group.handler name`: an optional `handles { … }` line, then its members, each `::name` with its parameters
     /// and its cases (D97, D110, Unio D42, D44).
     fn handler_group(&mut self) -> Result<HandlerGroup<'a>, Message> {
         let mut opener = self.opener("group.handler");
@@ -1032,7 +1193,7 @@ impl<'a> Parser<'a> {
         let mut handles = Vec::new();
         if self.in_body(&opener)? && matches!(self.peek_kind(), Some(TokenKind::Name(word)) if *word == "handles") {
             self.advance();
-            self.expect_symbol(Symbol::OpenSquare)?;
+            self.open_list("`handles`")?;
             loop {
                 // trace: D129. A built-in, as `be.Int`, can be named too.
                 if self.at_keyword(Keyword::Be) {
@@ -1052,7 +1213,7 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            self.expect_symbol(Symbol::CloseSquare)?;
+            self.expect_symbol(Symbol::CloseCurly)?;
             self.end_line()?;
         }
         let mut members = Vec::new();
@@ -1074,7 +1235,7 @@ impl<'a> Parser<'a> {
         Ok(HandlerGroup { name, handles, members, place: opener.place })
     }
 
-    /// One handler: `_::name[parameters]`, its `labels` and `defaults`, and its cases (D110, D179, Unio D42, D44).
+    /// One handler: `_::name(parameters)`, its `labels` and `defaults`, and its cases (D110, D179, Unio D42, D44).
     fn handler(&mut self) -> Result<Handler<'a>, Message> {
         let mut opener = self.opener("_::");
         self.advance();
@@ -1284,7 +1445,7 @@ impl<'a> Parser<'a> {
 
     fn field(&mut self) -> Result<FieldDeclaration<'a>, Message> {
         let name = self.expect_name("a field's name")?;
-        self.expect_symbol(Symbol::Colon)?;
+        self.type_colon()?;
         let written_type = self.type_expression()?;
         Ok(FieldDeclaration { name, written_type })
     }
@@ -1336,7 +1497,11 @@ impl<'a> Parser<'a> {
             }
             let case_name = self.expect_name("a case's name")?;
             let mut fields = Vec::new();
+            // trace: D231. A case's values are declared in `{ }`, as `hurt{amount : Int}`.
             if self.at_symbol(Symbol::OpenSquare) {
+                return Err(self.old_list("a case's values"));
+            }
+            if self.at_symbol(Symbol::OpenCurly) {
                 self.advance();
                 loop {
                     fields.push(self.field()?);
@@ -1346,7 +1511,7 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
-                self.expect_symbol(Symbol::CloseSquare)?;
+                self.expect_symbol(Symbol::CloseCurly)?;
             }
             self.end_line()?;
             cases.push(CaseDeclaration { name: case_name, fields });
@@ -1355,16 +1520,19 @@ impl<'a> Parser<'a> {
         Ok(OneOfDeclaration { name, cases, methods, meets })
     }
 
-    /// trace: D167. A record's or `one_of`'s first line, `meets [ … ]`, naming the requirements it meets.
+    /// trace: D167, D232. A record's or `one_of`'s first line, `meets { … }`, naming the requirements it meets.
     fn meets(&mut self, opener: &Opener<'a>) -> Result<Vec<Word<'a>>, Message> {
         let starts = self.in_body(opener)?
             && matches!(self.peek_kind(), Some(TokenKind::Name("meets")))
-            && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::OpenSquare)));
+            && matches!(
+                self.peek_at(1).map(|token| &token.kind),
+                Some(TokenKind::Symbol(Symbol::OpenSquare | Symbol::OpenCurly))
+            );
         if !starts {
             return Ok(Vec::new());
         }
         self.advance();
-        self.advance();
+        self.open_list("`meets`")?;
         let mut names = Vec::new();
         loop {
             names.push(self.expect_type_name()?);
@@ -1374,7 +1542,7 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        self.expect_symbol(Symbol::CloseSquare)?;
+        self.expect_symbol(Symbol::CloseCurly)?;
         self.end_line()?;
         Ok(names)
     }
@@ -1400,7 +1568,7 @@ impl<'a> Parser<'a> {
                 let label = match (self.peek_kind(), self.peek_at(1).map(|token| &token.kind)) {
                     (Some(TokenKind::Name(_)), Some(TokenKind::Symbol(Symbol::Colon))) => {
                         let label = self.expect_name("a label")?;
-                        self.advance();
+                        self.value_colon()?;
                         Some(label)
                     }
                     _ => None,
@@ -1427,7 +1595,7 @@ impl<'a> Parser<'a> {
                     self.advance();
                     path.push(self.expect_name("a setting's name")?);
                 }
-                self.expect_symbol(Symbol::Colon)?;
+                self.value_colon()?;
                 if let [word] = path.as_slice()
                     && word.text == "unit"
                 {
@@ -1478,7 +1646,7 @@ impl<'a> Parser<'a> {
                 let marker = if keyword == Keyword::Mut { Marker::Mut } else { Marker::Unused };
                 let name = self.expect_name("a name")?;
                 let written_type = if self.at_symbol(Symbol::Colon) {
-                    self.advance();
+                    self.type_colon()?;
                     Some(Box::new(self.type_expression()?))
                 } else {
                     None
@@ -1549,7 +1717,7 @@ impl<'a> Parser<'a> {
                 let target = self.full_expression()?;
                 if self.at_symbol(Symbol::Colon) || self.at_symbol(Symbol::Equals) {
                     let written_type = if self.at_symbol(Symbol::Colon) {
-                        self.advance();
+                        self.type_colon()?;
                         Some(Box::new(self.type_expression()?))
                     } else {
                         None
@@ -1836,7 +2004,11 @@ impl<'a> Parser<'a> {
             self.expect_keyword(Keyword::Case)?;
             let name = self.expect_name("a case's name")?;
             let mut values = Vec::new();
+            // trace: D231. A case's values are taken out in `{ }`, as `case hurt{amount}`.
             if self.at_symbol(Symbol::OpenSquare) {
+                return Err(self.old_list("the values a case takes out"));
+            }
+            if self.at_symbol(Symbol::OpenCurly) {
                 self.advance();
                 loop {
                     values.push(self.expect_name("a name for one of the case's values")?);
@@ -1846,7 +2018,7 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
-                self.expect_symbol(Symbol::CloseSquare)?;
+                self.expect_symbol(Symbol::CloseCurly)?;
             }
             self.end_line()?;
             let body = self.case_body(&case_opener, &opener)?;
@@ -1932,9 +2104,18 @@ impl<'a> Parser<'a> {
             };
             steps.push(SlideStep { target, arguments, place: step_place });
         }
+        let mut slide = self.expression(ExpressionKind::Slide { start: Box::new(start), steps }, place);
+        // trace: D233. A failure after the last step is dealt with for the whole statement, as
+        // `stock |> remove(key: "sword") ?? ignore`.
+        while self.at_symbol(Symbol::Question) || self.at_symbol(Symbol::QuestionQuestion) {
+            slide = self.failure_after(slide)?;
+        }
         if let Some(token) = self.peek()
             && !matches!(token.kind, TokenKind::Keyword(Keyword::Otherwise))
-            && !matches!(token.kind, TokenKind::Symbol(Symbol::CloseRound | Symbol::CloseSquare | Symbol::Comma))
+            && !matches!(
+                token.kind,
+                TokenKind::Symbol(Symbol::CloseRound | Symbol::CloseSquare | Symbol::CloseCurly | Symbol::Comma)
+            )
         {
             // trace: Unio D81
             return Err(Message::refused(
@@ -1943,7 +2124,31 @@ impl<'a> Parser<'a> {
             )
             .with_why("a slide's step is a procedure, so anything after the slide needs the slide in `( )`."));
         }
-        Ok(self.expression(ExpressionKind::Slide { start: Box::new(start), steps }, place))
+        Ok(slide)
+    }
+
+    /// `?` or `??` and what follows it, after `value`, which it deals with the failures of (D44, D98, Unio D23).
+    fn failure_after(&mut self, value: Expression<'a>) -> Result<Expression<'a>, Message> {
+        if self.at_symbol(Symbol::Question) {
+            let place = value.place.to(self.here());
+            self.advance();
+            return Ok(self.expression(ExpressionKind::Try(Box::new(value)), place));
+        }
+        self.expect_symbol(Symbol::QuestionQuestion)?;
+        let fallback = if self.at_keyword(Keyword::Ignore) {
+            self.advance();
+            Fallback::Ignore
+        } else if self.at_keyword(Keyword::Crash) {
+            self.advance();
+            Fallback::Crash
+        } else if self.at_handler() {
+            // trace: D98. On one line, a handler follows `??`.
+            Fallback::Handler(Box::new(self.handler_use()?))
+        } else {
+            Fallback::Value(Box::new(self.unary()?))
+        };
+        let place = value.place.to(self.previous_place());
+        Ok(self.expression(ExpressionKind::Handled { call: Box::new(value), fallback }, place))
     }
 
     /// Whether an operator that one of the operators' levels reads is next, after an operand.
@@ -2282,32 +2487,47 @@ impl<'a> Parser<'a> {
                     value = self.expression(ExpressionKind::Call { parts }, place);
                 }
                 TokenKind::Symbol(Symbol::OpenSquare) if touching => {
+                    if let Some(path) = type_rooted(&value) {
+                        // trace: D228. A record or a case is built with `{ }`.
+                        let mut message = Message::refused(self.here(), format!("`{path}` is built with `{{ }}`"))
+                            .with_why("`{ }` holds a record's or a case's values, each named, as `Enemy{name: \"Gob\", hp: 30}`; `[ ]` only says which one, as `xs[pos: 1]`.");
+                        if let Some(fixed) = self.swapped('{', '}') {
+                            message = message.with_fix(fixed);
+                        }
+                        return Err(message);
+                    }
+                    if matches!(value.kind, ExpressionKind::Name("range")) {
+                        // trace: D232. `range` gives back a run of numbers, so it's called with `( )`.
+                        let mut message = Message::refused(self.here(), "`range` is called with `( )`")
+                            .with_why("`range` gives back a run of numbers, so it's called as a procedure is, as `range(from: 1, to: 3)`.");
+                        if let Some(fixed) = self.swapped('(', ')') {
+                            message = message.with_fix(fixed);
+                        }
+                        return Err(message);
+                    }
                     self.advance();
                     let entries = self.entries(Symbol::CloseSquare)?;
                     let place = value.place.to(self.previous_place());
                     value = self.expression(ExpressionKind::Bracketed { receiver: Box::new(value), entries }, place);
                 }
-                TokenKind::Symbol(Symbol::Question) => {
-                    let place = value.place.to(token.place);
+                TokenKind::Symbol(Symbol::OpenCurly) if touching => {
+                    if type_rooted(&value).is_none() {
+                        // trace: D228. `[ ]` says which item; `{ }` only lists parts.
+                        let mut message = Message::refused(self.here(), "an item is reached with `[ ]`")
+                            .with_why("`[ ]` says which item, as `xs[pos: 1]`; `{ }` lists the parts of something.");
+                        if let Some(fixed) = self.swapped('[', ']') {
+                            message = message.with_fix(fixed);
+                        }
+                        return Err(message);
+                    }
+                    // trace: D228, D231. Building a record or a case: `Enemy{…}`, `Event.hurt{…}`.
                     self.advance();
-                    value = self.expression(ExpressionKind::Try(Box::new(value)), place);
-                }
-                TokenKind::Symbol(Symbol::QuestionQuestion) => {
-                    self.advance();
-                    let fallback = if self.at_keyword(Keyword::Ignore) {
-                        self.advance();
-                        Fallback::Ignore
-                    } else if self.at_keyword(Keyword::Crash) {
-                        self.advance();
-                        Fallback::Crash
-                    } else if self.at_handler() {
-                        // trace: D98. On one line, a handler follows `??`.
-                        Fallback::Handler(Box::new(self.handler_use()?))
-                    } else {
-                        Fallback::Value(Box::new(self.unary()?))
-                    };
+                    let entries = self.entries(Symbol::CloseCurly)?;
                     let place = value.place.to(self.previous_place());
-                    value = self.expression(ExpressionKind::Handled { call: Box::new(value), fallback }, place);
+                    value = self.expression(ExpressionKind::Bracketed { receiver: Box::new(value), entries }, place);
+                }
+                TokenKind::Symbol(Symbol::Question | Symbol::QuestionQuestion) => {
+                    value = self.failure_after(value)?;
                 }
                 _ => break,
             }
@@ -2338,7 +2558,7 @@ impl<'a> Parser<'a> {
             let label = match (self.peek_kind(), self.peek_at(1).map(|token| &token.kind)) {
                 (Some(TokenKind::Name(_)), Some(TokenKind::Symbol(Symbol::Colon))) => {
                     let label = self.expect_name("a label")?;
-                    self.advance();
+                    self.value_colon()?;
                     Some(label)
                 }
                 _ => None,
@@ -2359,7 +2579,7 @@ impl<'a> Parser<'a> {
         let Some(token) = self.take() else {
             // trace: D8
             return Err(Message::refused(self.end_place(), "this line ends where a value is still wanted")
-                .with_why("a line carries on only inside an open `(` or `[`, so wrap the value in `( )`."));
+                .with_why("a line carries on only inside an open `(`, `[` or `{`, so wrap the value in `( )`."));
         };
         let place = token.place;
         let kind = match token.kind {
@@ -2396,7 +2616,17 @@ impl<'a> Parser<'a> {
                 let close = self.expect_symbol(Symbol::CloseRound)?;
                 return Ok(self.expression(ExpressionKind::Group(Box::new(inner)), place.to(close)));
             }
-            TokenKind::Symbol(Symbol::OpenSquare) => return self.square_literal(place),
+            TokenKind::Symbol(Symbol::OpenCurly) => return self.curly_literal(place),
+            TokenKind::Symbol(Symbol::OpenSquare) => {
+                // trace: D228. A list's items are listed in `{ }`.
+                self.put_back(Token { kind: TokenKind::Symbol(Symbol::OpenSquare), place, gap: token.gap });
+                let mut message = Message::refused(place, "a list is written in `{ }`")
+                    .with_why("`{ }` lists the parts of something, as a list's items, `{1, 2, 3}`; `[ ]` only says which one, as `xs[pos: 1]`.");
+                if let Some(fixed) = self.swapped('{', '}') {
+                    message = message.with_fix(fixed);
+                }
+                return Err(message);
+            }
             other => {
                 self.put_back(Token { kind: other, place, gap: token.gap });
                 return Err(self.unexpected("a value"));
@@ -2405,29 +2635,29 @@ impl<'a> Parser<'a> {
         Ok(self.expression(kind, place))
     }
 
-    /// `[a, b]`, `[key: value]`, `[all: value]`, `[]` and `[:]` (D32, Unio D75, D76, D169).
-    fn square_literal(&mut self, open: Place) -> Result<Expression<'a>, Message> {
-        if self.at_symbol(Symbol::CloseSquare) {
+    /// `{a, b}`, `{key: value}`, `{all: value}`, `{}` and `{:}` (D32, D228, Unio D75, D76, D169).
+    fn curly_literal(&mut self, open: Place) -> Result<Expression<'a>, Message> {
+        if self.at_symbol(Symbol::CloseCurly) {
             let close = self.here();
             self.advance();
             return Ok(self.expression(ExpressionKind::List(Vec::new()), open.to(close)));
         }
         if self.at_symbol(Symbol::Colon) {
-            self.advance();
-            let close = self.expect_symbol(Symbol::CloseSquare)?;
+            self.value_colon()?;
+            let close = self.expect_symbol(Symbol::CloseCurly)?;
             return Ok(self.expression(ExpressionKind::EmptyDict, open.to(close)));
         }
         let first = self.full_expression()?;
         if self.at_symbol(Symbol::Colon) {
-            self.advance();
+            self.value_colon()?;
             let mut pairs = vec![(first, self.full_expression()?)];
             while self.at_symbol(Symbol::Comma) {
                 self.advance();
                 let key = self.full_expression()?;
-                self.expect_symbol(Symbol::Colon)?;
+                self.value_colon()?;
                 pairs.push((key, self.full_expression()?));
             }
-            let close = self.expect_symbol(Symbol::CloseSquare)?;
+            let close = self.expect_symbol(Symbol::CloseCurly)?;
             return Ok(self.expression(ExpressionKind::Pairs(pairs), open.to(close)));
         }
         let mut items = vec![first];
@@ -2435,8 +2665,17 @@ impl<'a> Parser<'a> {
             self.advance();
             items.push(self.full_expression()?);
         }
-        let close = self.expect_symbol(Symbol::CloseSquare)?;
+        let close = self.expect_symbol(Symbol::CloseCurly)?;
         Ok(self.expression(ExpressionKind::List(items), open.to(close)))
+    }
+}
+
+/// A type's name and what's narrowed from it, as `Enemy` or `Event.hurt`, written out: what `{ }` builds (D228).
+fn type_rooted(expression: &Expression<'_>) -> Option<String> {
+    match &expression.kind {
+        ExpressionKind::TypeName(word) => Some(word.text.to_owned()),
+        ExpressionKind::Member { receiver, name } => Some(format!("{}.{}", type_rooted(receiver)?, name.text)),
+        _ => None,
     }
 }
 
@@ -2483,7 +2722,7 @@ mod tests {
 
     #[test]
     fn d37_match_and_d40_otherwise_parse() {
-        let source = "match last\n    case hurt[amount]\n        hp: _ = hp - amount\n    case idle\nend\nc: _ = f(1) otherwise\n    case too_high\n        instead 99\nend\n";
+        let source = "match last\n    case hurt{amount}\n        hp : _ = hp - amount\n    case idle\nend\nc : _ = f(1) otherwise\n    case too_high\n        instead 99\nend\n";
         let script = parse(source);
         assert!(script.is_ok(), "{:?}", script.err());
     }
@@ -2492,7 +2731,7 @@ mod tests {
     fn d60_a_procedure_that_takes_nothing_has_no_brackets() {
         let script = parse("proc tick\nend\nproc count -> Int\n    return 1\nend\ntick()\n");
         assert!(script.is_ok(), "{:?}", script.err());
-        let kind = parse("proc tick[]\nend\n").err().map(|message| message.kind);
+        let kind = parse("proc tick()\nend\n").err().map(|message| message.kind);
         assert_eq!(kind, Some(MessageKind::Refused));
     }
 }

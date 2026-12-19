@@ -1,4 +1,4 @@
-proc fib[n: Int] -> Int
+proc fib(n : Int) -> Int
     if n < 2
         return n
     else
@@ -6,6 +6,6 @@ proc fib[n: Int] -> Int
     end
 end
 
-proc run[n: Int] -> Int
+proc run(n : Int) -> Int
     return fib(n)
 end

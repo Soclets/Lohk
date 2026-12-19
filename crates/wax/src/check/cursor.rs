@@ -19,7 +19,7 @@ pub struct NameInReach {
     pub mutable: bool,
 }
 
-/// A member of a value, after its `.`.
+/// A member of a value: after its `.`, a field or a fact; after `|>`, a method (D233).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     pub name: String,
@@ -34,7 +34,8 @@ pub enum MemberKind {
     Field,
     /// A fact, read with no `( )`, as `.len` (D28).
     Fact,
-    /// A method, called with `( )` (D164), or a built-in one, as `.add`; whether it takes values beyond its own.
+    /// A method, called after `|>` (D164, D233), or one of Wax's own, as `add`; whether it takes values beyond the
+    /// one on the left of `|>`.
     Method { takes_values: bool },
 }
 
@@ -48,8 +49,11 @@ pub enum CursorKind {
     LineStart { words: Vec<&'static str> },
     /// Only these words, as a block's closers on a line at its depth (D20, D37).
     Words(Vec<&'static str>),
-    /// After a value's `.`: its fields, facts and methods.
+    /// After a value's `.`: its fields and facts (D233).
     Members(Vec<Member>),
+    /// After a value and `|>`: its type's methods, then the procedures, doors and built-ins that can take it first
+    /// (D233).
+    Piped(Vec<Member>),
     /// After a procedure's or door's word and `.`: its narrowings, named `word.…` (D13, D43).
     Narrowings { word: String },
     /// A `one_of`'s cases, each with the names of the values it carries: after its type and `.`, or after `case` in
@@ -57,7 +61,7 @@ pub enum CursorKind {
     /// `building` after the type's `.`, where a case is built naming every value; not after `case`, where only the
     /// values a case reads are taken out (D61).
     Cases { of: String, cases: Vec<(String, Vec<String>)>, building: bool },
-    /// A record's or case's fields not given yet, inside its `[ ]` where a field starts (D27).
+    /// A record's or case's fields not given yet, inside its `{ }` where a field starts (D27, D228).
     Fields { of: String, fields: Vec<(String, String)> },
     /// A type: Wax's, the script's and the host's; `_` too where a name is made (D209).
     Type { underscore: bool, types: Vec<String> },
@@ -176,8 +180,15 @@ impl<'a> Checker<'a> {
             return;
         }
         let checked = self.expression(receiver, None);
-        let members = self.members_of(checked.type_id, false);
+        let members = self.members_of(checked.type_id, Reached::Dot);
         self.note_cursor(CursorKind::Members(members), None);
+    }
+
+    /// trace: D233. The cursor as a `|>` step, after `value`: its type's methods.
+    pub(super) fn cursor_piped(&mut self, value: &syntax::Expression<'a>) {
+        let checked = self.expression(value, None);
+        let methods = self.members_of(checked.type_id, Reached::Pipe);
+        self.note_cursor(CursorKind::Piped(methods), None);
     }
 
     /// A `one_of`'s cases, each with the names of what it carries; `Maybe`'s two, too.
@@ -205,7 +216,7 @@ impl<'a> Checker<'a> {
         self.note_cursor(CursorKind::Cases { of: base, cases, building: false }, None);
     }
 
-    /// The cursor where a field starts in a record's or case's `[ ]`: the fields not given yet (D27).
+    /// The cursor where a field starts in a record's or case's `{ }`: the fields not given yet (D27, D228).
     pub(super) fn cursor_fields(&mut self, of: &str, fields: &[(String, TypeId)], given: &[&str]) {
         let fields = fields
             .iter()
@@ -215,9 +226,10 @@ impl<'a> Checker<'a> {
         self.note_cursor(CursorKind::Fields { of: of.to_owned(), fields }, None);
     }
 
-    /// A value's members: a record's fields, the facts Wax gives its type, and its methods, the script's own and
-    /// Wax's. In text's braces, only fields and facts (D12, D28).
-    pub(super) fn members_of(&self, type_id: TypeId, in_text: bool) -> Vec<Member> {
+    /// A value's members as `reached` reaches them: after `.`, and in text's braces, a record's fields and the facts
+    /// Wax gives its type (D12, D28); after `|>`, its methods, the script's own and Wax's (D233).
+    pub(super) fn members_of(&self, type_id: TypeId, reached: Reached) -> Vec<Member> {
+        let in_text = reached != Reached::Pipe;
         let types = &self.program.types;
         let mut members = Vec::new();
         let mut type_id = type_id;
@@ -239,7 +251,7 @@ impl<'a> Checker<'a> {
             kind: MemberKind::Method { takes_values },
         };
         match types.get(type_id) {
-            Type::Record(record) => {
+            Type::Record(record) if reached != Reached::Pipe => {
                 if let Some(record) = types.records.get(*record as usize) {
                     for (name, field_type) in &record.fields {
                         members.push(Member {
@@ -252,23 +264,26 @@ impl<'a> Checker<'a> {
             }
             // trace: D65, D66. A text's facts and methods.
             Type::Text => {
-                members.push(fact("len", "Int: how many characters it holds"));
-                if !in_text {
+                if in_text {
+                    members.push(fact("len", "Int: how many characters it holds"));
+                } else {
                     members.push(method("split", "List<Text>: the pieces between each `by:`", true));
                 }
             }
             Type::List { .. } => {
-                members.push(fact("len", "Int: how many items it holds"));
-                if !in_text {
+                if in_text {
+                    members.push(fact("len", "Int: how many items it holds"));
+                } else {
                     members.push(method("add", "adds an item at the end", true));
                     members.push(method("remove", "takes an item out", true));
                 }
             }
-            Type::Array { .. } => members.push(fact("len", "Int: how many items it holds")),
+            Type::Array { .. } if in_text => members.push(fact("len", "Int: how many items it holds")),
             // trace: D34
             Type::Dict { .. } => {
-                members.push(fact("len", "Int: how many keys it holds"));
-                if !in_text {
+                if in_text {
+                    members.push(fact("len", "Int: how many keys it holds"));
+                } else {
                     members.push(method("has", "Bool: whether it holds `key:`", true));
                     members.push(method("remove", "takes `key:` out", true));
                 }
@@ -309,7 +324,7 @@ impl<'a> Checker<'a> {
         let mut type_id = self.variable_type(id);
         for word in words {
             let next = self
-                .members_of(type_id, true)
+                .members_of(type_id, Reached::Braces)
                 .into_iter()
                 .find(|member| member.name == word && member.kind == MemberKind::Field)
                 .and_then(|_| match self.program.types.get(type_id) {
@@ -321,7 +336,7 @@ impl<'a> Checker<'a> {
             let Some(next) = next else { return };
             type_id = next;
         }
-        let members = self.members_of(type_id, true);
+        let members = self.members_of(type_id, Reached::Braces);
         self.note_cursor(CursorKind::BracesMembers(members), None);
     }
 
@@ -329,6 +344,17 @@ impl<'a> Checker<'a> {
     pub(super) fn is_cursor(expression: &syntax::Expression) -> bool {
         matches!(&expression.kind, syntax::ExpressionKind::Name(name) if *name == CURSOR)
     }
+}
+
+/// How a value's members are reached where the cursor is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reached {
+    /// After its `.`.
+    Dot,
+    /// After its `.` in text's braces.
+    Braces,
+    /// After it and `|>` (D233).
+    Pipe,
 }
 
 /// How the cursor's line reads up to the cursor: whether it's in a comment, in plain text, and what's left open.
@@ -361,15 +387,16 @@ fn read_before(before: &str) -> Before {
                     return found;
                 }
                 '"' => found.in_text = true,
-                '(' | '[' => found.open.push(character),
+                '(' | '[' | '{' => found.open.push(character),
                 // A type's `<` comes right after its name; a comparison's has a space before it (D63).
                 '<' if index > 0 && characters.get(index - 1).is_some_and(char::is_ascii_alphanumeric) => {
                     found.open.push('<');
                 }
-                ')' | ']' | '>' => {
+                ')' | ']' | '}' | '>' => {
                     let opener = match character {
                         ')' => '(',
                         ']' => '[',
+                        '}' => '{',
                         _ => '<',
                     };
                     if found.open.last() == Some(&opener) {
@@ -386,7 +413,7 @@ fn read_before(before: &str) -> Before {
 
 /// Whether a line opens a block that closes with `end`.
 fn opens_block(line: &str) -> bool {
-    let first = line.trim_start().split([' ', '[', '.', '<']).next().unwrap_or("");
+    let first = line.trim_start().split([' ', '(', '[', '{', '.', '<']).next().unwrap_or("");
     matches!(
         first,
         "proc" | "if" | "while" | "for" | "for_each" | "match" | "record" | "one_of" | "fam" | "group" | "requirement"
@@ -438,6 +465,7 @@ pub fn at(
         cursor_line.push(match opener {
             '(' => ')',
             '[' => ']',
+            '{' => '}',
             _ => '>',
         });
     }

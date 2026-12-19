@@ -1,12 +1,12 @@
 // trace: D115, D155. An idle game's numbers growing: gold earned every tick, with an upgrade bought whenever it's
 // affordable, each doubling what a tick earns and what the next upgrade costs. Counted by the digits of all the gold
 // ever earned, as the game would show it.
-proc run[n: Int] -> Int
-    mut gold: HugeInt = 0
-    mut earned: HugeInt = 0
-    mut rate: HugeInt = 1
-    mut cost: HugeInt = 10
-    mut tick: _ = 0
+proc run(n : Int) -> Int
+    mut gold : HugeInt = 0
+    mut earned : HugeInt = 0
+    mut rate : HugeInt = 1
+    mut cost : HugeInt = 10
+    mut tick : _ = 0
     while tick < n
         gold = gold + rate
         earned = earned + rate

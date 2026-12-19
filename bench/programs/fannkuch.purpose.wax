@@ -1,14 +1,14 @@
 // Purpose: shuffling a list in place. A list of 16 integers is reversed `rounds` times, item by item.
-proc run[rounds: Int] -> Int
-    mut items: List<Int> = []
+proc run(rounds : Int) -> Int
+    mut items : List<Int> = {}
     for i from 0 before 16
-        items.add(i)
+        items |> add(i)
     end
     for unused round from 1 to rounds
-        mut low: _ = 0
-        mut high: _ = 15
+        mut low : _ = 0
+        mut high : _ = 15
         while low < high
-            swap: _ = items[offset: low]
+            swap : _ = items[offset: low]
             items[offset: low] = items[offset: high]
             items[offset: high] = swap
             low = low + 1

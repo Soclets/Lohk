@@ -1,36 +1,36 @@
 one_of Tree
     leaf
-    node[left: Tree, right: Tree]
+    node{left : Tree, right : Tree}
 end
 
-proc build[depth: Int] -> Tree
+proc build(depth : Int) -> Tree
     if depth eq 0
         return Tree.leaf
     else
-        return Tree.node[left: build(depth - 1), right: build(depth - 1)]
+        return Tree.node{left: build(depth - 1), right: build(depth - 1)}
     end
 end
 
-proc count[tree: Tree] -> Int
+proc count(tree : Tree) -> Int
     match tree
         case leaf
             return 1
-        case node[left, right]
+        case node{left, right}
             return 1 + count(left) + count(right)
     end
 end
 
-proc run[max_depth: Int] -> Int
-    stretch: _ = build(max_depth + 1)
-    mut total: _ = count(stretch)
-    long_lived: _ = build(max_depth)
-    mut depth: _ = 4
+proc run(max_depth : Int) -> Int
+    stretch : _ = build(max_depth + 1)
+    mut total : _ = count(stretch)
+    long_lived : _ = build(max_depth)
+    mut depth : _ = 4
     while depth at_most max_depth
-        mut rounds: _ = 1
+        mut rounds : _ = 1
         for unused doubling from 1 to max_depth - depth + 4
             rounds = rounds * 2
         end
-        mut check: _ = 0
+        mut check : _ = 0
         for unused round from 1 to rounds
             check = check + count(build(depth))
         end

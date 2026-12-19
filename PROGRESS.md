@@ -931,11 +931,44 @@ debugger following a game's many scripts; (6) Tankun tries it; one message to th
   Rosetta. **Not run here:** the Windows and Linux builds, which need Windows or Linux (or Wine, or a Linux image, a
   download) to run; they're built, linked and packaged, and `file` shows each the right kind of program.
 
-**D218 and D219** (generics over units, `?U`; `any.type`, `any.unit`) are held for a later job
-(`design/held-for-the-building-session.md`); `d218_unit_generics`, `d219_type_and_unit_parameters`, and
-`d161_generic_procedures` and `d166_number_requirement`, which now write `any.type`, fail until then, and with them the
-unit test that every test script passes checking; `d221_measuring_a_filled_in_unit` came since, from the same
-family.
+## Plan from 2026-12-19 (Wax Ngin1 Claude): D218 to D233
+
+Steps, each committed and pushed: (1) the bracket change, D228 to D232, through everything that reads, writes or
+shows Wax; (2) D233, methods with `|>`; (3) D218 to D227 in number order, D226 in the host's own tests and D225's marks
+in the language server; (4) Tankun tries a new `.vsix` with a tour of the brackets and `|>`; one message to the design
+session.
+
+- [x] **C64. The bracket change** (D228 to D232). The lexer reads `{ }` as a bracket outside text (a line carries on
+  inside it) and leaves the space before a `:` to the parser, which knows what it gives: `type_colon` wants one space
+  (a name being made, a field, a parameter, a case's declared value), `value_colon` none (a label, a field built, a
+  type's setting or blank, a `Dict` pair, a type parameter's `: any.type`). Parameters are in `( )`, each with its own
+  type (D229); lists after a word in `{ }` (`labels`, `defaults`, `handles`, `meets`, `labels.any_order`, `scripts`,
+  failures after `!`); a case's values in `{ }` declared, built and taken out (D231); records, cases and `Maybe.some`
+  built with `{ }`; lists, `Dict`s, `{all: …}`, `{}` and `{:}` in `{ }`; `range(…)` a call (D232). Every old form is
+  refused with the new one as its fix, the line put right where it's on one line. Values show as written: lists,
+  records and cases in `{ }`, an empty `Dict` as `{:}` (D100). The host's `.d.wax` writer, the formatter (now also
+  putting a `:`'s space right, from the parser), the fuzzer's generator, the language server (suggestions insert
+  `range($0)`, `Enemy{$0}`, `Maybe.some{value: $0}`; declarations shown with ` : `), the extension's grammar and
+  brackets, the tours, every script and test snippet of mine, the C test: all converted, the snippets with a converter
+  checked first against the design session's own conversion of all 44 tests (identical). Fixed on the way, needing no
+  question: `wax-bench lines`'s generated script, invalid since D209, and `Wide::divide_ten_to` overflowing its unused
+  last scale for a power over 38 (a debug build's test stopped on it). **D219's `any.type`** is read too, since the
+  tests use it; a bare type parameter is refused with `: any.type`, or `: any.unit` where it's in a `unit:` slot, as
+  the fix.
+- [x] **C65. Methods with `|>`** (D233). A `|>` step whose name is a method of the value on its left is read as that
+  method's call; a `;` ends a statement with two or more `|>` and is refused after one; `??` and `?` can follow a
+  slide's last step. **Chosen here:** where a plain procedure and a method of the left value's type share a name, the
+  method is called (Wax's own `add`, `remove`, `has` and `split` included, by the value's type); the "one or two calls
+  are written as calls" rule (D22) counts only slides with no method in them. After `.` the dropdown offers fields and
+  facts; after `|>` the left value's methods first, then the procedures that can take it.
+
+**Not built yet:** D218 to D227 (C66 on). `d135_mut_is_changed` expects `["Gem"]` for a list, where D100 and the
+standard (chapter 6, "Filling in text") show `{"Gem", "Key"}`: built as the standard says, the test sent to the
+design session.
+
+**For the design session's message:** D232's example `for_each i in range(from: 1, to: 3)` is refused by D172 (kept,
+as the standard's chapter 5 has it); `goblin |> hit(5) |> heal(2);` in D233 calls `heal` on what `hit` gives, so a
+`mut` method that gives nothing can't be chained (built as written).
 
 ## Questions for the design session
 
@@ -1034,6 +1067,44 @@ Refusals, failed checks and stops whose wording no decision gives, drafted in Un
 what's wrong, `why:` gives the rule once. Where a fix can be shown as a whole line, `fix:` stands in place of `what:`
 (Unio D101), as for indentation, spacing, a `return`'s header, a `mut` that goes or one that's missing; those are
 marked.
+
+**New on 2026-12-19 (C64, C65), not sent yet:**
+- refused, an old bracket after a word, as `labels [ … ]`, `! [too_low]`, `meets [ … ]`, `hurt[amount : Int]`, `case
+  hurt[amount]`: fix: the line with `{ }` — what: {what} is listed in `{ }`
+  - why: `{ }` lists the parts of something; `[ ]` only says which one, as `xs[pos: 1]`.
+- refused, `proc heal[…]`: fix: the line with `( )` — what: a procedure's parameters go in `( )`
+  - why: `( )` holds a procedure's parameters, and its arguments at a call; `[ ]` only says which one, as `xs[pos: 1]`.
+- refused, `proc tick()`: a procedure that takes nothing has no `( )`: it's written `proc tick`
+  - why: `( )` holds the values a procedure takes, and this one takes none; a call still writes `( )`.
+- refused, grouped parameters `(hp, amount : Int)`: fix: `(hp : Int, amount : Int)` — what: the parameter `hp` has no
+  type
+  - why: each parameter gives its own type, as `hp : Int, amount : Int`; parameters aren't grouped.
+- refused, a `:`'s spacing: fix: the line put right — what: this `:` gives a type, so it has a space on each side /
+  this `:` gives a value, so it has no space before it
+  - why: a `:` giving a type has a space on each side, as `name : Text`, and one giving a value has none before it, as
+    `by: 10`.
+- refused, `Enemy[name: "Gob"]`: fix: with `{ }` — what: `Enemy` is built with `{ }`
+  - why: `{ }` holds a record's or a case's values, each named, as `Enemy{name: "Gob", hp: 30}`; `[ ]` only says which
+    one, as `xs[pos: 1]`.
+- refused, `xs{pos: 1}`: fix: with `[ ]` — what: an item is reached with `[ ]`
+  - why: `[ ]` says which item, as `xs[pos: 1]`; `{ }` lists the parts of something.
+- refused, `[1, 2]`: fix: `{1, 2}` — what: a list is written in `{ }`
+  - why: `{ }` lists the parts of something, as a list's items, `{1, 2, 3}`; `[ ]` only says which one, as
+    `xs[pos: 1]`.
+- refused, `range[…]`: fix: `range(…)` — what: `range` is called with `( )`
+  - why: `range` gives back a run of numbers, so it's called as a procedure is, as `range(from: 1, to: 3)`.
+- refused, `<?Item>`: fix: `<?Item: any.type>`, or `: any.unit` in a unit's slot — what: `?Item` doesn't say what it
+  takes
+  - why: a type or unit to be filled in says what it takes after `:`: `any.type`, `any.unit`, a requirement, as
+    `Number`, or a unit group, as `time`.
+- refused, `goblin.is_alive()`: fix: `goblin |> is_alive`, bracketed where more is around it, with `;` when the line
+  then has two `|>` — what: `is_alive` is a method, so it's called with `|>`
+  - why: `|>` gives the value on its left as a method's first argument; `.` only reads fields, facts such as `.len`,
+    families and narrowings.
+- refused, `is_alive(goblin)`: fix: `goblin |> is_alive` — what (the design session's): `is_alive` is a method of
+  `Enemy`, so it's called on one, as `goblin |> is_alive`
+  - why: a method is called with `|>`, which gives it the value on its left first.
+- D180's three `;` refusals now say "a statement with two or more `|>`" in place of "a statement holding a slide".
 
 **New on 2026-11-28 (C25, C26), sent to the design session:**
 - refused, `*` as a jump mark: fix: the line with `^` in its place, as `level = load_level(name) ?? _::^give_up`

@@ -256,7 +256,8 @@ impl Wide {
             let step = left.min(19);
             let (quotient, part) = value.divide_small_power(step);
             remainder += u128::from(part) * scale;
-            scale *= u128::from(POWERS[step as usize].0[0]);
+            // Past the last step the scale isn't used again, so a power over 38 mustn't overflow it there.
+            scale = scale.saturating_mul(u128::from(POWERS[step as usize].0[0]));
             value = quotient;
             left -= step;
         }

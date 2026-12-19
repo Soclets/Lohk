@@ -181,24 +181,24 @@ pub fn format(analysis: &Analysis) -> Json {
     )
 }
 
-/// The parameters in a first line's `[ ]`, each as its start and end in the line, counting UTF-16 units.
+/// The parameters in a first line's `( )` (D228), each as its start and end in the line, counting UTF-16 units.
 fn parameters_in(first: &str) -> Vec<(u32, u32)> {
-    let Some(open) = first.find('[') else { return Vec::new() };
+    let Some(open) = first.find('(') else { return Vec::new() };
     let mut found = Vec::new();
     let mut depth = 0i32;
     let mut start = open + 1;
     for (at, letter) in first.char_indices().skip_while(|(at, _)| *at <= open) {
         match letter {
-            '[' | '<' | '(' => depth += 1,
-            ']' | '>' | ')' if depth > 0 => depth -= 1,
-            ',' | ']' if depth == 0 => {
+            '[' | '<' | '(' | '{' => depth += 1,
+            ']' | '>' | '}' | ')' if depth > 0 => depth -= 1,
+            ',' | ')' if depth == 0 => {
                 let piece = first.get(start..at).unwrap_or("");
                 let leading = piece.len() - piece.trim_start().len();
                 let utf16 =
                     |byte: usize| u32::try_from(first.get(..byte).unwrap_or("").encode_utf16().count()).unwrap_or(0);
                 found.push((utf16(start + leading), utf16(at)));
                 start = at + 1;
-                if letter == ']' {
+                if letter == ')' {
                     break;
                 }
             }

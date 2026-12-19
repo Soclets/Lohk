@@ -1,6 +1,6 @@
-proc run[count: Int] -> Text
-    mut text: _ = ""
-    mut number: _ = 0
+proc run(count : Int) -> Text
+    mut text : _ = ""
+    mut number : _ = 0
     while number < count
         text = "{text}{number},"
         number = number + 1

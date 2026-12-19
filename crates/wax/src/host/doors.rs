@@ -862,7 +862,7 @@ impl DoorOptions<'_> {
     }
 
     /// Names the door's values, in order, for its first line in a description, as `["who", "by"]` for
-    /// `proc move[who: Character, by: Float[unit: px]]` (D190). A value with no name given is named after its label,
+    /// `proc move(who : Character, by : Float[unit: px])` (D190). A value with no name given is named after its label,
     /// or `value`, `value_2` and so on. Names change nothing a script does: a call writes only labels.
     ///
     /// # Errors

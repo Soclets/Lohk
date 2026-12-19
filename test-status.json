@@ -1,6 +1,6 @@
 {
-  "passed": 35,
-  "failed": 5,
+  "passed": 36,
+  "failed": 8,
   "tests": {
     "d002_mut_and_unused": { "status": "pass" },
     "d004_guessing_game": { "status": "pass" },
@@ -22,15 +22,15 @@
     "d132_power_order": { "status": "pass" },
     "d133_atan2_no_direction": { "status": "pass" },
     "d134_angle_units_in_out": { "status": "pass" },
-    "d135_mut_is_changed": { "status": "pass" },
+    "d135_mut_is_changed": { "status": "fail", "why": "output differs from expected.out" },
     "d143_otherwise_case_leaves": { "status": "pass" },
     "d147_underscore_is_the_left": { "status": "pass" },
     "d148_measuring_to": { "status": "pass" },
     "d149_brackets_before_to": { "status": "pass" },
-    "d161_generic_procedures": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d161_generic_procedures": { "status": "pass" },
     "d164_methods": { "status": "pass" },
     "d165_mut_methods": { "status": "pass" },
-    "d166_number_requirement": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d166_number_requirement": { "status": "pass" },
     "d168_requirements": { "status": "pass" },
     "d172_for_counts": { "status": "pass" },
     "d179_underscore_assumed": { "status": "pass" },
@@ -41,6 +41,10 @@
     "d209_making_needs_a_type": { "status": "pass" },
     "d218_unit_generics": { "status": "fail", "why": "exit status 1, expected 0" },
     "d219_type_and_unit_parameters": { "status": "fail", "why": "exit status 1, expected 0" },
-    "d221_measuring_a_filled_in_unit": { "status": "fail", "why": "exit status 1, expected 0" }
+    "d221_measuring_a_filled_in_unit": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d222_generic_records": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d223_mut_methods_on_places": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d224_failed_method_changes_nothing": { "status": "fail", "why": "exit status 3, expected 0" },
+    "d225_mut_parameters": { "status": "fail", "why": "exit status 1, expected 0" }
   }
 }

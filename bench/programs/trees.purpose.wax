@@ -1,21 +1,21 @@
 // Purpose: making and dropping values on the heap. A tree 10 deep is made and dropped `rounds` times, never read.
 one_of Tree
     leaf
-    node[left: Tree, right: Tree]
+    node{left : Tree, right : Tree}
 end
 
-proc build[depth: Int] -> Tree
+proc build(depth : Int) -> Tree
     if depth eq 0
         return Tree.leaf
     else
-        return Tree.node[left: build(depth - 1), right: build(depth - 1)]
+        return Tree.node{left: build(depth - 1), right: build(depth - 1)}
     end
 end
 
-proc run[rounds: Int] -> Int
-    mut made: _ = 0
+proc run(rounds : Int) -> Int
+    mut made : _ = 0
     for unused round from 1 to rounds
-        unused tree: _ = build(10)
+        unused tree : _ = build(10)
         made = made + 1
     end
     return made

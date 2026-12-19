@@ -101,8 +101,8 @@ pub fn show(
                 let Object::List { items, .. } = heap.get(slot)? else {
                     return Err(HeapError::Broken("a handle that should lead to a list"));
                 };
-                out.push('[');
-                tasks.push(Task::Text("]"));
+                out.push('{');
+                tasks.push(Task::Text("}"));
                 for (index, &item_slot) in items.iter().enumerate().rev() {
                     tasks.push(Task::Value(item_slot, *item));
                     if index > 0 {
@@ -115,11 +115,11 @@ pub fn show(
                     return Err(HeapError::Broken("a handle that should lead to a dictionary"));
                 };
                 if dict.is_empty() {
-                    out.push_str("[:]");
+                    out.push_str("{:}");
                     continue;
                 }
-                out.push('[');
-                tasks.push(Task::Text("]"));
+                out.push('{');
+                tasks.push(Task::Text("}"));
                 let pairs: Vec<(u64, u64)> = dict.pairs().collect();
                 for (index, &(key_slot, value_slot)) in pairs.iter().enumerate().rev() {
                     tasks.push(Task::Value(value_slot, *value));
@@ -136,8 +136,8 @@ pub fn show(
                 };
                 let declared = types.records.get(*record as usize).ok_or(HeapError::Broken("a record type"))?;
                 out.push_str(&declared.name);
-                out.push('[');
-                tasks.push(Task::Text("]"));
+                out.push('{');
+                tasks.push(Task::Text("}"));
                 for (index, (&field_slot, (field, field_type))) in slots.iter().zip(&declared.fields).enumerate().rev()
                 {
                     tasks.push(Task::Value(field_slot, *field_type));
@@ -155,8 +155,8 @@ pub fn show(
                         return Err(HeapError::Broken("a handle that should lead to a `Maybe`"));
                     };
                     let inner_slot = fields.first().copied().ok_or(HeapError::Broken("a `some` with no value"))?;
-                    out.push_str("Maybe.some[value: ");
-                    tasks.push(Task::Text("]"));
+                    out.push_str("Maybe.some{value: ");
+                    tasks.push(Task::Text("}"));
                     tasks.push(Task::Value(inner_slot, *inner));
                 }
             }
@@ -171,8 +171,8 @@ pub fn show(
                 if case_type.fields.is_empty() {
                     continue;
                 }
-                out.push('[');
-                tasks.push(Task::Text("]"));
+                out.push('{');
+                tasks.push(Task::Text("}"));
                 for (index, (&field_slot, (field, field_type))) in slots.iter().zip(&case_type.fields).enumerate().rev()
                 {
                     tasks.push(Task::Value(field_slot, *field_type));

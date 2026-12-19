@@ -36,7 +36,7 @@ pub enum Item<'a> {
 /// each a procedure's first line with no body, and its types and unit groups, written as a script writes them.
 #[derive(Clone, Debug)]
 pub struct DescriptionTree<'a> {
-    /// The `scripts [ … ]` line's paths, each with where it's written (D192).
+    /// The `scripts { … }` line's paths, each with where it's written (D192).
     pub scripts: Vec<(String, Place)>,
     pub doors: Vec<DescribedDoor<'a>>,
     /// The host's records, `one_of`s and unit groups.
@@ -92,7 +92,7 @@ pub struct UnitWritten<'a> {
     pub place: Place,
 }
 
-/// `group.handler name`, with its `handles [ … ]` line and its members (D110).
+/// `group.handler name`, with its `handles { … }` line and its members (D110).
 #[derive(Clone, Debug)]
 pub struct HandlerGroup<'a> {
     pub name: Word<'a>,
@@ -141,7 +141,7 @@ pub struct TypeParameter<'a> {
     pub requirement: Option<Word<'a>>,
 }
 
-/// `proc name[parameters] -> Type ! [failures]` and its body (D21, D45).
+/// `proc name(parameters) -> Type ! {failures}` and its body (D21, D45).
 #[derive(Clone, Debug)]
 pub struct Procedure<'a> {
     /// The name with its narrowings, as `spawn` and `boss` for `spawn.boss` (D43).
@@ -515,7 +515,7 @@ pub enum ExpressionKind<'a> {
     Call {
         parts: Vec<Entry<'a>>,
     },
-    /// `receiver[entries]`, all labelled: reaching an item, building a record or a case, or a `range`.
+    /// `receiver[entries]`, reaching an item, or `Type{entries}`, building a record or a case (D228, D231).
     Bracketed {
         receiver: Box<Expression<'a>>,
         entries: Vec<Entry<'a>>,
@@ -534,7 +534,7 @@ pub enum ExpressionKind<'a> {
     },
     /// `[a, b, c]` (Unio D75); empty for `[]`.
     List(Vec<Expression<'a>>),
-    /// `[key: value, …]` (D32), and `[all: value]` (Unio D169), which checking tells apart.
+    /// `{key: value, …}` (D32), and `{all: value}` (Unio D169), which checking tells apart.
     Pairs(Vec<(Expression<'a>, Expression<'a>)>),
     /// `[:]` (D32).
     EmptyDict,

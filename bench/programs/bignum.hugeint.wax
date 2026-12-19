@@ -3,67 +3,67 @@
 // 4 powers, 5 showing as text. Each gives a checksum, so every engine's answer is checked.
 
 // Two numbers of `digits` digits, 142857… and 076923….
-proc operands[digits: Int] -> List<HugeInt>
-    ten: HugeInt = 10
-    top: _ = ten ** digits - 1
-    return [top div.floor 7, top div.floor 13]
+proc operands(digits : Int) -> List<HugeInt>
+    ten : HugeInt = 10
+    top : _ = ten ** digits - 1
+    return {top div.floor 7, top div.floor 13}
 end
 
-proc adding[digits: Int, rounds: Int] -> Int
-    pair: _ = operands(digits)
-    mut a: _ = pair[pos: 1]
-    mut b: _ = pair[pos: 2]
+proc adding(digits : Int, rounds : Int) -> Int
+    pair : _ = operands(digits)
+    mut a : _ = pair[pos: 1]
+    mut b : _ = pair[pos: 2]
     for unused round from 1 to rounds
-        sum: _ = a + b
+        sum : _ = a + b
         a = b
         b = sum - a
     end
     return be.Int(a rem.floor 1000003) ?? 0
 end
 
-proc multiplying[digits: Int, rounds: Int] -> Int
-    pair: _ = operands(digits)
-    mut product: HugeInt = 0
+proc multiplying(digits : Int, rounds : Int) -> Int
+    pair : _ = operands(digits)
+    mut product : HugeInt = 0
     for unused round from 1 to rounds
         product = pair[pos: 1] * pair[pos: 2]
     end
     return be.Int(product rem.floor 1000003) ?? 0
 end
 
-proc dividing[digits: Int, rounds: Int] -> Int
-    pair: _ = operands(digits)
-    product: _ = pair[pos: 1] * pair[pos: 2] + 12345
-    mut quotient: HugeInt = 0
+proc dividing(digits : Int, rounds : Int) -> Int
+    pair : _ = operands(digits)
+    product : _ = pair[pos: 1] * pair[pos: 2] + 12345
+    mut quotient : HugeInt = 0
     for unused round from 1 to rounds
         quotient = product div.floor pair[pos: 2]
     end
     return be.Int(quotient rem.floor 1000003) ?? 0
 end
 
-proc powers[digits: Int, rounds: Int] -> Int
-    three: HugeInt = 3
-    exponent: _ = digits * 2 + 1
-    mut power: HugeInt = 0
+proc powers(digits : Int, rounds : Int) -> Int
+    three : HugeInt = 3
+    exponent : _ = digits * 2 + 1
+    mut power : HugeInt = 0
     for unused round from 1 to rounds
         power = three ** exponent
     end
     return be.Int(power rem.floor 1000003) ?? 0
 end
 
-proc showing[digits: Int, rounds: Int] -> Int
-    pair: _ = operands(digits)
-    mut total: _ = 0
+proc showing(digits : Int, rounds : Int) -> Int
+    pair : _ = operands(digits)
+    mut total : _ = 0
     for unused round from 1 to rounds
         total = total + be.Text(pair[pos: 1]).len
     end
     return total
 end
 
-proc run[row: Int] -> Int
-    operation: _ = row div.floor 100000
-    digits: _ = row rem.floor 100000
-    light: _ = 600000000 div.floor (digits + 300)
-    heavy: _ = 1000000000 div.floor (digits * digits div.floor 16 + digits * 4 + 200)
+proc run(row : Int) -> Int
+    operation : _ = row div.floor 100000
+    digits : _ = row rem.floor 100000
+    light : _ = 600000000 div.floor (digits + 300)
+    heavy : _ = 1000000000 div.floor (digits * digits div.floor 16 + digits * 4 + 200)
     if operation eq 1
         return adding(digits, light)
     elif operation eq 2

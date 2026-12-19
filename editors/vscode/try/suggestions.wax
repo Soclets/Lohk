@@ -2,52 +2,55 @@
 // Ctrl+Space, and the dropdown shows what fits there, and nothing a run would refuse.
 
 record Enemy
-    name: Text
-    hp: Int
+    name : Text
+    hp : Int
 
-    proc is_alive[enemy: Enemy] -> Bool
+    proc is_alive(enemy : Enemy) -> Bool
         return enemy.hp > 0
     end
 end
 
 one_of Mood
     calm
-    angry[level: Int]
+    angry{level : Int}
 end
 
-mut gold: _ = 10
-goblin: _ = Enemy[name: "Goblin", hp: 30]
+mut gold : _ = 10
+goblin : _ = Enemy{name: "Goblin", hp: 30}
 
-proc heal[target: Enemy, amount: Int] -> Int
-    labels [amount as by]
+proc heal(target : Enemy, amount : Int) -> Int
+    labels {amount as by}
     return target.hp + amount
 end
 
-// After a value's dot: delete `hp`. Its fields and its method, and nothing else.
-unused life: _ = goblin.hp
+// After a value's dot: delete `hp`. Its fields, and nothing else: a dot never calls a method.
+unused life : _ = goblin.hp
+
+// After `|>`: delete `is_alive`. The value's methods come first, then procedures that take it.
+unused alive : _ = goblin |> is_alive
 
 // After a door's dot: delete `same_line`. Its narrowings.
 show_msg.same_line("Hello ")
 
 // Inside a call: delete `goblin`. What fits `heal`'s first value, an `Enemy`, comes first. Then delete `5`: an
 // `Int` fits there, so `gold` comes first. Typing `(` or `,` shows the call's parameters too.
-unused healed: _ = heal(goblin, by: 5)
+unused healed : _ = heal(goblin, by: 5)
 gold = _ + 1
 
-// After `case`: delete `angry[level]`. Only the case not handled yet.
-mood: Mood = Mood.angry[level: 3]
+// After `case`: delete `angry{level}`. Only the case not handled yet.
+mood : Mood = Mood.angry{level: 3}
 match mood
     case calm
         show_msg("calm")
-    case angry[level]
+    case angry{level}
         show_msg("angry {level}")
 end
 
-// Inside a record's brackets: delete `hp: 40`. Only the field not given yet.
-orc: _ = Enemy[name: "Orc", hp: 40]
+// Inside a record's braces: delete `hp: 40`. Only the field not given yet.
+orc : _ = Enemy{name: "Orc", hp: 40}
 
 // Where a type goes: delete `Text`. Types only, and `_`, since a name is being made.
-unused bag: List<Text> = []
+unused bag : List<Text> = {}
 
 // Inside text's braces: delete `name`. Only fields and facts, never a call.
 show_msg("{goblin.name} has {gold} gold, and {orc.hp} HP")
