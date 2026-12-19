@@ -5673,6 +5673,8 @@ small or not languages.
 **Tankun's words.** "Lol, whatever. Later. If we rename Seal, what should the new name be?", "Wax. Go ahead check",
 "No mfs own the domains, though", "wax-lang.com looks better, tbh", "Rename"
 
+(Changed by D234: the engine is NginSeal again.)
+
 ## D184. A pandemic simulator joins the benchmarks, measured against Luau's interpreter, with no goal yet
 
 2026-11-29.
@@ -7111,3 +7113,20 @@ value comes first and reads left to right, and `.` is left with one job.
 **Tankun's words.** Tankun: "Good afternoon. Send it, also we should take Flint's `|>`?" On whether to keep the dot
 instead, as the design session recommended, Tankun: "No, change to Flint. Also, message Cyborg Design Claude about that
 too as a suggestion from me. Oh, you message though." Asked "Go with that?", the owner chose: "Y"
+
+## D234. The engine is NginSeal again
+
+2026-12-19.
+
+**Chosen.** Tankun's 2D engine for Wax is called **NginSeal**, as its own D1 and D2 first named it, changing D183's
+NginWax. Sealing wax makes a seal, so Wax scripts run inside NginSeal, and the name says what the engine does: a game's
+scripts run sealed off, touching only what the host opens to them (D11). Its folder, README and repository,
+`Soclets/NginSeal`, already carry the name. Ngin1 keeps its name, as Wax's first official interpreter (D178).
+
+**Weighed.**
+- NginWax (D183), matching the language's name. It says which language the engine runs, but nothing about the engine.
+- The cost of NginSeal: Seal was Wax's name before D183, so the engine's name could suggest a language called Seal.
+  Wax was renamed before any public release, so few people ever knew it as Seal.
+
+**Tankun's words.** Tankun: "Kinda want to rename NginWax to NginSeal, since it's a sealed game engine" Asked "The
+engine is NginSeal again, changing D183?", the owner chose: "Y, and put prompt on clip"
