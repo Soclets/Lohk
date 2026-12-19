@@ -272,6 +272,13 @@ pub enum Conversion {
         from_int: bool,
         to_float: bool,
     },
+    /// trace: D221. A value whose unit is filled in, measured in a named unit of the group its unit is limited to:
+    /// the factor is worked out in each instance, once the unit is known, and the result is a `Float`.
+    ScaleLater {
+        from: super::types::Unit,
+        to: super::types::Unit,
+        from_int: bool,
+    },
     /// Into or out of `HugeInt`, `Decimal` or `HugeDecimal`: by itself where nothing can be lost, or with `be.`
     /// (D115, D116, D126).
     Number(NumberConversion),

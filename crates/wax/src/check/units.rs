@@ -26,6 +26,22 @@ fn ratio(groups: &[UnitGroupType], from: UnitRef, to: UnitRef) -> Option<Size> {
     from_size.over(to_size)
 }
 
+/// trace: D120, D221. How a value in one unit becomes one in another: the factor to multiply by, when there's a
+/// fixed one.
+pub(super) fn unit_factor(groups: &[UnitGroupType], from: Unit, to: Unit) -> Option<Size> {
+    if from.point != to.point {
+        return None;
+    }
+    let top = ratio(groups, from.top, to.top)?;
+    let per = match (from.per, to.per) {
+        (None, None) => Size::ONE,
+        // Per one `from.per` is per `ratio` of `to.per`, so the value is divided by that ratio.
+        (Some(from_per), Some(to_per)) => ratio(groups, from_per, to_per)?,
+        _ => return None,
+    };
+    top.over(per)
+}
+
 /// Whether a unit is smaller than another of its group: the finer of the two.
 fn finer(groups: &[UnitGroupType], first: UnitRef, second: UnitRef) -> bool {
     ratio(groups, first, second).is_some_and(|size| size.rough() < 1.0)
@@ -135,6 +151,9 @@ impl<'a> Checker<'a> {
     /// A unit's name as written, found among the groups: its group is needed only when two groups have a unit of
     /// the same name (D112).
     fn unit_ref(&mut self, name: &syntax::UnitName<'a>) -> Option<UnitRef> {
+        if name.name.text.starts_with('?') {
+            return self.unit_parameter(&name.name);
+        }
         let groups = &self.program.types.unit_groups;
         let mut found: Vec<UnitRef> = Vec::new();
         for (group_index, group) in groups.iter().enumerate() {
@@ -177,6 +196,49 @@ impl<'a> Checker<'a> {
                     format!("`{}` could be {}", name.name.text, groups.join(" or ")),
                     "when two groups have a unit of the same name, the group is written before it, with `::`.",
                 );
+                None
+            }
+        }
+    }
+
+    /// trace: D218. A unit to be filled in where a unit is written: one the procedure declared with `any.unit` or a
+    /// unit group.
+    fn unit_parameter(&mut self, name: &syntax::Word<'a>) -> Option<UnitRef> {
+        let declared = match self.context.procedure {
+            Some(id) if self.header_parameters.is_empty() => {
+                self.program.procedure(id).map(|procedure| procedure.type_parameters.clone()).unwrap_or_default()
+            }
+            _ => self.header_parameters.clone(),
+        };
+        let found = declared.into_iter().find(|&parameter| self.program.types.written(parameter) == name.text);
+        let Some(found) = found else {
+            self.refuse_why(
+                name.place,
+                format!("`{}` isn't one of this procedure's type parameters", name.text),
+                "a unit to be filled in is declared in `< >` right after its procedure's name, as `proc biggest<?U: any.unit>(a : Float[unit: ?U])`, and used inside that procedure.",
+            );
+            return None;
+        };
+        let Type::Parameter(number) = self.program.types.get(found) else { return None };
+        let number = *number;
+        if self.program.types.requirement_of(found).and_then(super::types::unit_limit).is_none() {
+            self.refuse_why(
+                name.place,
+                format!("`{}` stands for a type, so it can't be a unit", name.text),
+                &format!(
+                    "a unit to be filled in says so, as `<{0}: any.unit>`, or names a unit group, as `<{0}: time>`.",
+                    name.text
+                ),
+            );
+            return None;
+        }
+        match u16::try_from(number) {
+            Ok(member) if member < super::types::UNIT_VARIABLE => {
+                Some(UnitRef { group: super::types::UNIT_PARAMETER, member })
+            }
+            _ => {
+                self.messages
+                    .push(Message::not_built_yet(name.place, "more than 65,000 type parameters in one script aren't"));
                 None
             }
         }
@@ -230,18 +292,7 @@ impl<'a> Checker<'a> {
     /// How a value in one unit becomes a value in another of the same groups: the factor to multiply by, as a
     /// fraction, when there's a fixed one (D120).
     fn factor(&self, from: Unit, to: Unit) -> Option<Size> {
-        if from.point != to.point {
-            return None;
-        }
-        let groups = &self.program.types.unit_groups;
-        let top = ratio(groups, from.top, to.top)?;
-        let per = match (from.per, to.per) {
-            (None, None) => Size::ONE,
-            // Per one `from.per` is per `ratio` of `to.per`, so the value is divided by that ratio.
-            (Some(from_per), Some(to_per)) => ratio(groups, from_per, to_per)?,
-            _ => return None,
-        };
-        top.over(per)
+        unit_factor(&self.program.types.unit_groups, from, to)
     }
 
     /// A value moved into another unit of its groups, or `Err` with why it can't be (D120): into an `Int` only by
@@ -358,6 +409,40 @@ impl<'a> Checker<'a> {
         }
         let wanted_measured = self.program.types.measured(wanted);
         let found_measured = self.program.types.measured(value.type_id);
+        // trace: D218. A unit a call works out is the one its argument has: bound, not converted to.
+        let works_out = |unit: Unit| {
+            unit.top.group == super::types::UNIT_VARIABLE
+                || unit.per.is_some_and(|per| per.group == super::types::UNIT_VARIABLE)
+        };
+        if let (Some((_, wanted_unit)), Some((_, found_unit))) = (wanted_measured, found_measured)
+            && (works_out(wanted_unit) || works_out(found_unit))
+        {
+            if self.program.types.unify(value.type_id, wanted) {
+                return value;
+            }
+            // trace: D218, D220. A unit to be filled in is one unit, a span; its point is written `?U.point`.
+            let found_text = self.program.types.unit_text(found_unit);
+            let (what, why) = if found_unit.point && !wanted_unit.point {
+                (
+                    format!("this is in `{found_text}`, a point, but a unit to be filled in here is a span"),
+                    "a unit to be filled in, as `?U`, stands for a span; its point is written `?U.point`.",
+                )
+            } else if found_unit.per.is_some() && wanted_unit.per.is_none() {
+                (
+                    format!("this is in `{found_text}`, a rate, but a unit to be filled in here is one unit"),
+                    "a unit to be filled in, as `?U`, stands for one unit, and a rate of it is written `?U per secs`.",
+                )
+            } else {
+                let wanted_text = self.describe(wanted);
+                (format!("this is in `{found_text}`, but {wanted_text} goes here"), "")
+            };
+            if why.is_empty() {
+                self.refuse(value.place, what);
+            } else {
+                self.refuse_why(value.place, what, why);
+            }
+            return Self::error(value.place);
+        }
         match (wanted_measured, found_measured) {
             (Some((base, unit)), Some(_)) => match self.converted(value.clone(), unit, base) {
                 Ok(converted) => converted,
@@ -460,6 +545,9 @@ impl<'a> Checker<'a> {
             return Self::error(place);
         };
         let target = Unit { point: from.point, ..target };
+        if self.factor(from, target).is_none() && from.top.group == super::types::UNIT_PARAMETER {
+            return self.measure_filled_in(checked, (base, from), target, unit.place, place);
+        }
         let Some(size) = self.factor(from, target) else {
             let (from_text, to_text) = (self.program.types.unit_text(from), self.program.types.unit_text(target));
             self.refuse_why(
@@ -504,6 +592,48 @@ impl<'a> Checker<'a> {
             type_id: plain,
             place,
         }
+    }
+
+    /// trace: D221. A value whose unit is filled in, `?U`, measured in a named unit: allowed only where `?U` is
+    /// limited to that unit's group, checked once, here in the body; the factor comes with each instance.
+    fn measure_filled_in(
+        &mut self,
+        checked: Expression,
+        (base, from): (TypeId, Unit),
+        target: Unit,
+        unit_place: Place,
+        place: Place,
+    ) -> Expression {
+        let types = &self.program.types;
+        let (from_text, to_text) = (types.unit_text(from), types.unit_text(target));
+        let limit = types.unit_parameter_limit(from.top.member).flatten();
+        let group_name =
+            |group: u16| types.unit_groups.get(usize::from(group)).map_or("?", |found| found.name.as_str());
+        let why = match limit {
+            _ if from.per.is_some() || target.per.is_some() => {
+                format!("a value in `{from_text}` is measured `to {from_text}`, its own unit.")
+            }
+            None => format!(
+                "`{from_text}` takes any unit, so it's measured only `to {from_text}`; one limited to a group, as `<{from_text}: time>`, is measured in that group's units too."
+            ),
+            Some(group) if group != target.top.group => format!(
+                "`{from_text}` is a unit of `{}`, so it's measured in `{}`'s units, or `to {from_text}`.",
+                group_name(group),
+                group_name(group)
+            ),
+            Some(_) => {
+                return Expression {
+                    kind: ExpressionKind::Convert {
+                        conversion: Conversion::ScaleLater { from, to: target, from_int: base == INT },
+                        value: Box::new(checked),
+                    },
+                    type_id: FLOAT,
+                    place,
+                };
+            }
+        };
+        self.refuse_why(unit_place, format!("a value in `{from_text}` isn't measured in `{to_text}`"), &why);
+        Self::error(place)
     }
 
     /// Two values with units brought to one unit for adding, subtracting or comparing: the finer of the two, and

@@ -1346,8 +1346,15 @@ impl<'a> Parser<'a> {
         Ok(UnitGroup { name, members, place: opener.place })
     }
 
-    /// A unit's name, with its group before `::` when it's written (D112).
+    /// A unit's name, with its group before `::` when it's written (D112), or a unit to be filled in, as `?U`
+    /// (D218).
     fn unit_name(&mut self) -> Result<UnitName<'a>, Message> {
+        if let Some(Token { kind: TokenKind::TypeName(text), place, .. }) = self.peek()
+            && text.starts_with('?')
+        {
+            let place = *place;
+            return Ok(UnitName { group: None, name: Word { text: self.take_text(), place } });
+        }
         let first = self.expect_name("a unit")?;
         if self.at_symbol(Symbol::Path) {
             self.advance();
@@ -2272,8 +2279,10 @@ impl<'a> Parser<'a> {
         if self.to_ends_at == Some(self.nesting) {
             return Ok(value);
         }
+        // trace: D221. A unit to be filled in, `?U`, measures too.
         if !(matches!(self.peek_kind(), Some(TokenKind::Name("to")))
-            && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Name(_))))
+            && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Name(_)))
+            || matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::TypeName(text)) if text.starts_with('?')))
         {
             return Ok(value);
         }

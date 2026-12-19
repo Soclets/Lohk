@@ -978,6 +978,15 @@ impl<'a> Checker<'a> {
             );
             return ERROR;
         };
+        // trace: D218. A unit to be filled in stands in a type's `unit:` slot, never for a type.
+        if self.program.types.requirement_of(found).and_then(types::unit_limit).is_some() {
+            self.refuse_why(
+                written.name.place,
+                format!("`{name}` stands for a unit, so it goes in a type's `unit:`, as `Float[unit: {name}]`"),
+                "a unit to be filled in, declared `any.unit` or with a unit group, stands for a unit, never a type.",
+            );
+            return ERROR;
+        }
         if !written.blanks.is_empty() || !written.settings.is_empty() {
             self.refuse_why(
                 written.place,
@@ -1534,12 +1543,20 @@ impl<'a> Checker<'a> {
                 None => None,
                 Some(requirement) if requirement.text == "any.type" => None,
                 Some(requirement) if requirement.text == "Number" => Some(types::NUMBER),
-                Some(requirement)
-                    if requirement.text == "any.unit" || !requirement.text.starts_with(char::is_uppercase) =>
-                {
-                    self.messages
-                        .push(Message::not_built_yet(requirement.place, "a unit to be filled in (D218, D219) isn't"));
-                    None
+                // trace: D218, D219. A unit to be filled in: any, or one of a group's.
+                Some(requirement) if requirement.text == "any.unit" => Some(types::ANY_UNIT),
+                Some(requirement) if !requirement.text.starts_with(char::is_uppercase) => {
+                    let group = self.program.types.unit_groups.iter().position(|group| group.name == requirement.text);
+                    if let Some(group) = group.and_then(|group| u16::try_from(group).ok()) {
+                        Some(types::unit_group_requirement(group))
+                    } else {
+                        self.refuse_why(
+                            requirement.place,
+                            format!("there's no unit group named `{}`", requirement.text),
+                            "a unit to be filled in takes `any.unit`, or a unit group's name, as `time`, for only its units.",
+                        );
+                        None
+                    }
                 }
                 Some(requirement) => {
                     let found = self.program.types.requirement_names.iter().position(|known| known == requirement.text);

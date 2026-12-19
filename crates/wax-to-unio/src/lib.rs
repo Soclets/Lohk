@@ -295,7 +295,9 @@ impl Translator<'_> {
                     Conversion::IntToFloat => "be.Float",
                     Conversion::TextToInt => "be.Whole",
                     Conversion::TextToBool => return not_shared("`be.Bool`"),
-                    Conversion::Scale { .. } => return not_shared("a unit's conversion"),
+                    Conversion::Scale { .. } | Conversion::ScaleLater { .. } => {
+                        return not_shared("a unit's conversion");
+                    }
                     Conversion::Number(_) => return not_shared("the new number types"),
                     Conversion::FloatToInt(Rounding::Floor) => "be.Whole.floor",
                     Conversion::FloatToInt(Rounding::Trunc) => "be.Whole.trunc",

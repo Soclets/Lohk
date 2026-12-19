@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 
 use super::tree::{
-    Block, Expression, ExpressionKind, HandleFallback, Inside, PathStep, Procedure, ProcedureId, Program, Statement,
-    StatementKind, VariableId,
+    Block, Conversion, Expression, ExpressionKind, HandleFallback, Inside, PathStep, Procedure, ProcedureId, Program,
+    Statement, StatementKind, VariableId,
 };
 use super::types::{Type, TypeId};
 use crate::message::Message;
@@ -229,6 +229,8 @@ struct Fill<'p> {
     program: &'p mut Program,
     map: Vec<(u32, TypeId)>,
     names: HashMap<VariableId, VariableId>,
+    /// A measuring whose filled-in unit has no fixed size in the unit it's measured in (D221).
+    problem: Option<String>,
 }
 
 impl Visit for Fill<'_> {
@@ -251,6 +253,21 @@ impl Visit for Fill<'_> {
 
     fn type_id(&mut self, type_id: &mut TypeId) {
         *type_id = self.program.types.substitute(*type_id, &self.map);
+    }
+
+    /// trace: D221. A value whose unit is filled in, measured in a named unit: its factor, now the unit is known.
+    fn expression(&mut self, expression: &mut Expression) {
+        let ExpressionKind::Convert { conversion, .. } = &mut expression.kind else { return };
+        let Conversion::ScaleLater { from, to, from_int } = *conversion else { return };
+        let from = self.program.types.substitute_unit(from, &self.map);
+        if let Some(size) = super::units::unit_factor(&self.program.types.unit_groups, from, to) {
+            *conversion = Conversion::Scale { size, from_int, to_float: true };
+        } else {
+            let (from_text, to_text) = (self.program.types.unit_text(from), self.program.types.unit_text(to));
+            self.problem.get_or_insert(format!(
+                "a value in `{from_text}` measured in `{to_text}`, which has no fixed size in it,"
+            ));
+        }
     }
 }
 
@@ -315,7 +332,15 @@ impl Visit for Point<'_> {
                 ));
                 return;
             }
-            let instance = make_instance(self.program, *procedure, &filled);
+            let instance = match make_instance(self.program, *procedure, &filled) {
+                Ok(instance) => instance,
+                Err(what) => {
+                    // trace: D221. Not decided: a filled-in unit of no fixed size, as `frames`, measured in a named
+                    // unit of its group, which D221 allows in the body.
+                    self.problem = Some(Message::not_designed_yet(expression.place, what));
+                    return;
+                }
+            };
             self.instances.insert(key, instance);
             self.waiting.push(instance);
             instance
@@ -325,9 +350,10 @@ impl Visit for Point<'_> {
     }
 }
 
-/// A copy of a generic procedure with `filled` in place of its type parameters, added to the program.
-fn make_instance(program: &mut Program, generic: ProcedureId, filled: &[TypeId]) -> ProcedureId {
-    let Some(original) = program.procedure(generic).cloned() else { return generic };
+/// A copy of a generic procedure with `filled` in place of its type parameters, added to the program, or what makes
+/// it one that isn't decided yet.
+fn make_instance(program: &mut Program, generic: ProcedureId, filled: &[TypeId]) -> Result<ProcedureId, String> {
+    let Some(original) = program.procedure(generic).cloned() else { return Ok(generic) };
     let map: Vec<(u32, TypeId)> = original
         .type_parameters
         .iter()
@@ -353,7 +379,7 @@ fn make_instance(program: &mut Program, generic: ProcedureId, filled: &[TypeId])
         method,
         ..
     } = original;
-    let mut fill = Fill { program, map, names: HashMap::new() };
+    let mut fill = Fill { program, map, names: HashMap::new(), problem: None };
     for parameter in &mut parameters {
         fill.variable(parameter);
     }
@@ -361,6 +387,9 @@ fn make_instance(program: &mut Program, generic: ProcedureId, filled: &[TypeId])
         expression(&mut fill, default);
     }
     block(&mut fill, &mut body);
+    if let Some(problem) = fill.problem {
+        return Err(problem);
+    }
     let result = fill.program.types.substitute(result, &fill.map);
     let id = ProcedureId(u32::try_from(fill.program.procedures.len()).unwrap_or(u32::MAX));
     fill.program.procedures.push(Procedure {
@@ -381,7 +410,41 @@ fn make_instance(program: &mut Program, generic: ProcedureId, filled: &[TypeId])
         place,
         end_place,
     });
-    id
+    Ok(id)
+}
+
+/// Puts each unit a call worked out in place of the variable that stood for it, in every type (D218).
+struct SettleUnits<'t> {
+    types: &'t mut super::types::TypeTable,
+}
+
+impl Visit for SettleUnits<'_> {
+    fn type_id(&mut self, type_id: &mut TypeId) {
+        *type_id = self.types.settled_copy(*type_id);
+    }
+}
+
+/// trace: D218. Once every call has worked out its units, each type that held one still to be worked out holds it.
+fn settle_units(program: &mut Program) {
+    if !program.types.works_out_units() {
+        return;
+    }
+    let mut top_level = std::mem::take(&mut program.top_level);
+    let mut bodies: Vec<Block> =
+        program.procedures.iter_mut().map(|procedure| std::mem::take(&mut procedure.body)).collect();
+    let mut settle = SettleUnits { types: &mut program.types };
+    block(&mut settle, &mut top_level);
+    for body in &mut bodies {
+        block(&mut settle, body);
+    }
+    program.top_level = top_level;
+    for (procedure, body) in program.procedures.iter_mut().zip(bodies) {
+        procedure.body = body;
+        procedure.result = program.types.settled_copy(procedure.result);
+    }
+    for variable in &mut program.variables {
+        variable.type_id = program.types.settled_copy(variable.type_id);
+    }
 }
 
 /// Finds the calls to generic procedures whose types nothing worked out.
@@ -402,13 +465,31 @@ impl Visit for Unsettled<'_> {
             {
                 let (name, found) = (self.program.types.written(parameter), self.program.types.describe(filled));
                 let wanted = self.program.types.requirement_name(requirement).to_owned();
-                let (what, why) = if requirement == super::types::NUMBER {
+                let unit_limit = super::types::unit_limit(requirement).flatten();
+                let (what, why) = if let Some(group) = unit_limit {
+                    // trace: D219. A unit group limits what fills in a unit, checked at each call.
+                    let units: Vec<String> = self
+                        .program
+                        .types
+                        .unit_groups
+                        .get(usize::from(group))
+                        .map(|found| found.members.iter().map(|member| format!("`{}`", member.name)).collect())
+                        .unwrap_or_default();
+                    (
+                        format!(
+                            "`{}`'s `{name}` must be a unit of `{wanted}`, but this call fills it in with {found}",
+                            generic.name
+                        ),
+                        format!("`<{name}: {wanted}>` takes only `{wanted}`'s units: {}.", units.join(", ")),
+                    )
+                } else if requirement == super::types::NUMBER {
                     (
                         format!(
                             "`{}`'s `{name}` must be a `Number`, but this call fills it in with {found}",
                             generic.name
                         ),
-                        "a `Number` is an `Int`, `Float`, `HugeInt`, `Decimal` or `HugeDecimal`, with no unit.",
+                        "a `Number` is an `Int`, `Float`, `HugeInt`, `Decimal` or `HugeDecimal`, with no unit."
+                            .to_owned(),
                     )
                 } else {
                     (
@@ -416,7 +497,7 @@ impl Visit for Unsettled<'_> {
                             "`{}`'s `{name}` must meet `{wanted}`, but this call fills it in with {found}",
                             generic.name
                         ),
-                        "a type meets a requirement by saying so, with `meets [ … ]` as its first line.",
+                        "a type meets a requirement by saying so, with `meets { … }` as its first line.".to_owned(),
                     )
                 };
                 self.found.push(Message::refused(expression.place, what).with_why(why));
@@ -448,6 +529,7 @@ pub fn make_instances(program: &mut Program) -> Result<(), Vec<Message>> {
     if program.procedures.iter().all(|procedure| procedure.type_parameters.is_empty()) {
         return Ok(());
     }
+    settle_units(program);
     // Every body is looked through for calls whose types are still open, generic ones too.
     let mut top_level = std::mem::take(&mut program.top_level);
     let mut bodies: Vec<Block> =

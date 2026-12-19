@@ -962,13 +962,25 @@ session.
   are written as calls" rule (D22) counts only slides with no method in them. After `.` the dropdown offers fields and
   facts; after `|>` the left value's methods first, then the procedures that can take it.
 
-**Not built yet:** D218 to D227 (C66 on). `d135_mut_is_changed` expects `["Gem"]` for a list, where D100 and the
+- [x] **C66. Units to be filled in** (D218 to D221). `?U` in a type's `unit:` slot, alone, in a rate (`?U per secs`)
+  or as a point (`?U.point`); `<?U: any.unit>` or `<?U: time>` (a unit group) says what it takes, a bare `<?U>` or
+  `<?Item>` refused with the fix. Inside, `?U` is a unit of its own: D120's and D121's rules work through it, checked
+  once in the body. Each call works its units out from the arguments (a unit variable, bound as the types match), a
+  group's limit is checked at the call, and each instance has the real unit in place of `?U`. `value to ?U` gives the
+  plain number; `value to secs` under `<?U: time>` gets its factor in each instance. **Chosen here:** a rate never
+  fills in `?U` ("stands for one unit", refused at the call); measuring a filled-in unit in a named one gives a
+  `Float` whatever the unit, since the body is checked once; adding or comparing `?U` with a named unit is refused, as
+  different units are, since which is finer isn't known in the body. **Not designed yet:** `<?U: time>` filled in
+  with `frames`, measured `to secs`, which has no fixed size (D221 lets the body do it): stops at the call.
+
+**Not built yet:** D222 to D227 (C67 on). `d135_mut_is_changed` expects `["Gem"]` for a list, where D100 and the
 standard (chapter 6, "Filling in text") show `{"Gem", "Key"}`: built as the standard says, the test sent to the
 design session.
 
 **For the design session's message:** D232's example `for_each i in range(from: 1, to: 3)` is refused by D172 (kept,
 as the standard's chapter 5 has it); `goblin |> hit(5) |> heal(2);` in D233 calls `heal` on what `hit` gives, so a
-`mut` method that gives nothing can't be chained (built as written).
+`mut` method that gives nothing can't be chained (built as written); `frames` filling a `<?U: time>` measured `to
+secs` (above).
 
 ## Questions for the design session
 

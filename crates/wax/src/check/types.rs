@@ -78,9 +78,38 @@ pub enum Type {
     },
 }
 
-/// One unit: a member of a unit group, by their numbers in [`TypeTable::unit_groups`] (D111, D113, D123).
 /// The built-in requirement `Number` (D166), beside the script's own, which are numbered from 0 (D168).
 pub const NUMBER: u32 = u32::MAX;
+
+/// trace: D218, D219. What `<?U: any.unit>` takes: any unit. A unit group's name takes only its units, as
+/// [`unit_group_requirement`] numbers them, below this.
+pub const ANY_UNIT: u32 = u32::MAX - 1;
+
+/// trace: D219. The requirement `<?U: time>` writes: only the units of that group.
+#[must_use]
+pub fn unit_group_requirement(group: u16) -> u32 {
+    ANY_UNIT - 1 - u32::from(group)
+}
+
+/// trace: D218, D219. What a unit parameter's requirement allows: `Some(None)` for `any.unit`, `Some(Some(group))`
+/// for a group's units, and `None` for a requirement that isn't about units.
+#[must_use]
+pub fn unit_limit(requirement: u32) -> Option<Option<u16>> {
+    if requirement == ANY_UNIT {
+        return Some(None);
+    }
+    let group = (ANY_UNIT - 1).checked_sub(requirement)?;
+    u16::try_from(group).ok().map(Some)
+}
+
+/// trace: D218. The group number a [`UnitRef`] has when it's a unit parameter, `?U`, its member the parameter's number.
+pub const UNIT_PARAMETER: u16 = u16::MAX;
+
+/// The group number a [`UnitRef`] has when it's a unit a call works out, its member the unit variable's number.
+pub const UNIT_VARIABLE: u16 = u16::MAX - 1;
+
+/// One unit: a member of a unit group, by their numbers in [`TypeTable::unit_groups`] (D111, D113, D123), or a unit
+/// parameter or a unit a call works out (D218).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UnitRef {
@@ -287,6 +316,8 @@ pub struct TypeTable {
     pub requirement_names: Vec<String>,
     /// Which of the script's types meets which requirement (D167).
     pub meets: Vec<(TypeId, u32)>,
+    /// trace: D218. What each unit a call works out is bound to, once it is.
+    unit_bindings: Vec<Option<UnitRef>>,
 }
 
 impl Default for TypeTable {
@@ -305,6 +336,7 @@ impl Default for TypeTable {
             required: Vec::new(),
             requirement_names: Vec::new(),
             meets: Vec::new(),
+            unit_bindings: Vec::new(),
         }
     }
 }
@@ -459,6 +491,16 @@ impl TypeTable {
         if self.requirement_of(id) == Some(requirement) {
             return true;
         }
+        // trace: D219. A unit fills in a unit parameter: any, or one of the group it's limited to.
+        if let Some(limit) = unit_limit(requirement) {
+            return match self.get(id) {
+                Type::Measured { unit, .. } => {
+                    let unit = self.resolved_unit(*unit);
+                    limit.is_none_or(|group| unit.top.group == group)
+                }
+                _ => false,
+            };
+        }
         if requirement == NUMBER {
             return matches!(self.get(id), Type::Int | Type::Float | Type::HugeInt | Type::Decimal | Type::HugeDecimal);
         }
@@ -471,6 +513,13 @@ impl TypeTable {
     pub fn requirement_name(&self, requirement: u32) -> &str {
         if requirement == NUMBER {
             return "Number";
+        }
+        match unit_limit(requirement) {
+            Some(None) => return "any.unit",
+            Some(Some(group)) => {
+                return self.unit_groups.get(usize::from(group)).map_or("?", |found| found.name.as_str());
+            }
+            None => {}
         }
         self.requirement_names.get(requirement as usize).map_or("?", String::as_str)
     }
@@ -496,7 +545,103 @@ impl TypeTable {
                 let inner = self.substitute(inner, map);
                 self.intern(Type::Maybe(inner))
             }
+            // trace: D218. A unit parameter in a unit is put in place of what fills it in.
+            Type::Measured { base, unit } => {
+                let base = self.substitute(base, map);
+                let unit = self.substitute_unit(unit, map);
+                self.intern(Type::Measured { base, unit })
+            }
             _ => id,
+        }
+    }
+
+    /// trace: D218. A unit with each unit parameter in `map` put in place of the unit that fills it in.
+    #[must_use]
+    pub fn substitute_unit(&self, unit: Unit, map: &[(u32, TypeId)]) -> Unit {
+        let filled = |unit_ref: UnitRef| -> UnitRef {
+            if unit_ref.group != UNIT_PARAMETER {
+                return self.resolved_unit_ref(unit_ref);
+            }
+            map.iter()
+                .find(|(from, _)| *from == u32::from(unit_ref.member))
+                .and_then(|(_, to)| match self.get(*to) {
+                    Type::Measured { unit, .. } => Some(self.resolved_unit(*unit).top),
+                    _ => None,
+                })
+                .unwrap_or(unit_ref)
+        };
+        Unit { top: filled(unit.top), per: unit.per.map(filled), ..unit }
+    }
+
+    /// trace: D219. What a unit parameter, by its number, is limited to: `Some(None)` for any unit, `Some(Some(group))`
+    /// for one group's.
+    #[must_use]
+    pub fn unit_parameter_limit(&self, number: u16) -> Option<Option<u16>> {
+        self.required.get(usize::from(number)).copied().flatten().and_then(unit_limit)
+    }
+
+    /// Whether any call has a unit to work out (D218).
+    #[must_use]
+    pub fn works_out_units(&self) -> bool {
+        !self.unit_bindings.is_empty()
+    }
+
+    /// trace: D218. A unit a call works out, to be bound as its arguments are matched with its parameters.
+    pub fn fresh_unit(&mut self) -> Option<UnitRef> {
+        let member = u16::try_from(self.unit_bindings.len()).ok().filter(|&member| member < u16::MAX)?;
+        self.unit_bindings.push(None);
+        Some(UnitRef { group: UNIT_VARIABLE, member })
+    }
+
+    /// A unit with each unit a call works out that's bound followed to what it's bound to.
+    #[must_use]
+    pub fn resolved_unit(&self, unit: Unit) -> Unit {
+        Unit { top: self.resolved_unit_ref(unit.top), per: unit.per.map(|per| self.resolved_unit_ref(per)), ..unit }
+    }
+
+    fn resolved_unit_ref(&self, mut unit_ref: UnitRef) -> UnitRef {
+        for _ in 0..=self.unit_bindings.len() {
+            if unit_ref.group != UNIT_VARIABLE {
+                return unit_ref;
+            }
+            match self.unit_bindings.get(usize::from(unit_ref.member)) {
+                Some(Some(bound)) => unit_ref = *bound,
+                _ => return unit_ref,
+            }
+        }
+        unit_ref
+    }
+
+    /// trace: D218. Makes two units the same, binding a unit a call works out to the other; points and rates must
+    /// match as they're written (D120, D220).
+    fn unify_units(&mut self, left: Unit, right: Unit) -> bool {
+        if left.point != right.point {
+            return false;
+        }
+        let per = match (left.per, right.per) {
+            (None, None) => true,
+            (Some(left), Some(right)) => self.unify_unit_refs(left, right),
+            _ => false,
+        };
+        per && self.unify_unit_refs(left.top, right.top)
+    }
+
+    fn unify_unit_refs(&mut self, left: UnitRef, right: UnitRef) -> bool {
+        let (left, right) = (self.resolved_unit_ref(left), self.resolved_unit_ref(right));
+        if left == right {
+            return true;
+        }
+        let (variable, to) = match (left.group, right.group) {
+            (UNIT_VARIABLE, _) => (left, right),
+            (_, UNIT_VARIABLE) => (right, left),
+            _ => return false,
+        };
+        match self.unit_bindings.get_mut(usize::from(variable.member)) {
+            Some(slot) => {
+                *slot = Some(to);
+                true
+            }
+            None => false,
         }
     }
 
@@ -535,6 +680,15 @@ impl TypeTable {
             Type::Dict { key, value } => {
                 self.mentions_parameter(*key, parameter) || self.mentions_parameter(*value, parameter)
             }
+            // trace: D218. A unit parameter is mentioned in a unit's slot.
+            Type::Measured { base, unit } => {
+                let Type::Parameter(number) = self.get(parameter) else {
+                    return self.mentions_parameter(*base, parameter);
+                };
+                let named =
+                    |unit_ref: UnitRef| unit_ref.group == UNIT_PARAMETER && u32::from(unit_ref.member) == *number;
+                named(unit.top) || unit.per.is_some_and(named) || self.mentions_parameter(*base, parameter)
+            }
             _ => false,
         }
     }
@@ -555,6 +709,9 @@ impl TypeTable {
     pub fn has_parameter(&self, id: TypeId) -> bool {
         match self.get(id) {
             Type::Parameter(_) => true,
+            Type::Measured { unit, .. } => {
+                unit.top.group == UNIT_PARAMETER || unit.per.is_some_and(|per| per.group == UNIT_PARAMETER)
+            }
             Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => self.has_parameter(*item),
             Type::Dict { key, value } => self.has_parameter(*key) || self.has_parameter(*value),
             _ => false,
@@ -581,6 +738,12 @@ impl TypeTable {
             Type::Maybe(inner) => {
                 let inner = self.settled_copy(inner);
                 self.intern(Type::Maybe(inner))
+            }
+            // trace: D218. A unit a call worked out, put in place.
+            Type::Measured { base, unit } => {
+                let base = self.settled_copy(base);
+                let unit = self.resolved_unit(unit);
+                self.intern(Type::Measured { base, unit })
             }
             _ => id,
         }
@@ -668,6 +831,12 @@ impl TypeTable {
             Type::Variable(_) => false,
             Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => self.is_settled(*item),
             Type::Dict { key, value } => self.is_settled(*key) && self.is_settled(*value),
+            Type::Measured { base, unit } => {
+                let unit = self.resolved_unit(*unit);
+                self.is_settled(*base)
+                    && unit.top.group != UNIT_VARIABLE
+                    && unit.per.is_none_or(|per| per.group != UNIT_VARIABLE)
+            }
             _ => true,
         }
     }
@@ -703,6 +872,10 @@ impl TypeTable {
                 self.unify(key_a, key_b) && self.unify(value_a, value_b)
             }
             (Type::Maybe(a), Type::Maybe(b)) => self.unify(a, b),
+            // trace: D218. Units a call works out are bound as the rest of the type matches.
+            (Type::Measured { base: a, unit: unit_a }, Type::Measured { base: b, unit: unit_b }) => {
+                self.unify(a, b) && self.unify_units(unit_a, unit_b)
+            }
             _ => false,
         }
     }
@@ -723,6 +896,15 @@ impl TypeTable {
     /// A unit's name as it's written, with its group when another group has a unit of the same name (D112).
     #[must_use]
     pub fn unit_name(&self, unit: UnitRef) -> String {
+        let unit = self.resolved_unit_ref(unit);
+        match unit.group {
+            // trace: D218. A unit parameter is written as declared, `?` and all.
+            UNIT_PARAMETER => {
+                return self.parameters.get(usize::from(unit.member)).cloned().unwrap_or_else(|| "?".to_owned());
+            }
+            UNIT_VARIABLE => return "?".to_owned(),
+            _ => {}
+        }
         let name = self
             .unit_groups
             .get(usize::from(unit.group))
@@ -762,7 +944,7 @@ impl TypeTable {
     #[must_use]
     pub fn measured(&self, id: TypeId) -> Option<(TypeId, Unit)> {
         match self.get(id) {
-            Type::Measured { base, unit } => Some((*base, *unit)),
+            Type::Measured { base, unit } => Some((*base, self.resolved_unit(*unit))),
             _ => None,
         }
     }
@@ -835,6 +1017,8 @@ impl TypeTable {
             Type::Maybe(inner) => format!("Maybe<{}>", self.written(*inner)),
             Type::Parameter(parameter) => self.parameters.get(*parameter as usize).cloned().unwrap_or_default(),
             Type::Ranged { base, .. } => self.written(*base),
+            // trace: D218. What fills in a unit parameter is a unit alone.
+            Type::Measured { base, unit } if *base == NOTHING => self.unit_text(*unit),
             Type::Measured { base, unit } => format!("{}[unit: {}]", self.written(*base), self.unit_text(*unit)),
         }
     }
@@ -1172,6 +1356,7 @@ impl TypeTable {
             required,
             requirement_names,
             meets,
+            unit_bindings: Vec::new(),
         }))
     }
 
@@ -1205,10 +1390,15 @@ impl TypeTable {
         walking.clear();
         let count = self.types.len();
         let in_table = |id: TypeId| (id.0 as usize) < count;
-        let unit_known = |unit: UnitRef| {
-            self.unit_groups
-                .get(usize::from(unit.group))
-                .is_some_and(|group| usize::from(unit.member) < group.members.len())
+        // A generic procedure's own types, kept in the table though only its instances are compiled, hold its unit
+        // parameters and the units its calls worked out (D218); either shows as written, or as `?`, and never runs.
+        let unit_known = |unit: UnitRef| match unit.group {
+            UNIT_PARAMETER => usize::from(unit.member) < self.parameters.len(),
+            UNIT_VARIABLE => true,
+            group => self
+                .unit_groups
+                .get(usize::from(group))
+                .is_some_and(|found| usize::from(unit.member) < found.members.len()),
         };
         // Wax's own plain types have fixed numbers (D140), so a table always starts with them.
         let fixed = [

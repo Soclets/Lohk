@@ -2838,6 +2838,13 @@ impl<'p> Compiler<'p> {
                         self.emit(Instruction::FloatToInt { to, from, rounding });
                         false
                     }
+                    // trace: D221. Only a generic procedure's body has one, and only its instances are compiled.
+                    Conversion::ScaleLater { .. } => {
+                        self.problem.get_or_insert_with(|| {
+                            crate::message::Message::internal("a unit not filled in was compiled")
+                        });
+                        false
+                    }
                     // trace: D115, D116, D126
                     Conversion::Number(conversion) => {
                         let failure = conversion.failure().map_or(0, |name| {

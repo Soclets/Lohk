@@ -2,7 +2,7 @@
 
 use super::expressions::{is_name_path, name_path};
 use super::tree::{Conversion, Expression, ExpressionKind, NumberType, ProcedureId, Rounding};
-use super::types::{BOOL, ERROR, FLOAT, INT, NOTHING, TEXT, Type, TypeId};
+use super::types::{BOOL, ERROR, FLOAT, INT, NOTHING, TEXT, Type, TypeId, Unit};
 use super::{Checker, DeferredArgument, Requirement};
 use crate::message::Place;
 use crate::syntax::tree as syntax;
@@ -778,16 +778,16 @@ impl<'a> Checker<'a> {
         let result = procedure.result;
         // trace: D161. Each of a generic procedure's type parameters stands for a type this call works out, from its
         // arguments or from where its result goes; it's never written.
-        let numbers: Vec<u32> = procedure
+        let numbers: Vec<(u32, TypeId)> = procedure
             .type_parameters
             .iter()
             .filter_map(|&parameter| match self.program.types.get(parameter) {
-                Type::Parameter(number) => Some(*number),
+                Type::Parameter(number) => Some((*number, parameter)),
                 _ => None,
             })
             .collect();
         let filled: Vec<(u32, TypeId)> =
-            numbers.into_iter().map(|number| (number, self.program.types.fresh())).collect();
+            numbers.into_iter().map(|(number, parameter)| (number, self.filled_in_later(parameter))).collect();
         let generic = !filled.is_empty();
         let result = if generic { self.program.types.substitute(result, &filled) } else { result };
         let has_default: Vec<bool> = defaults.iter().map(Option::is_some).collect();
@@ -844,6 +844,16 @@ impl<'a> Checker<'a> {
         }
         let types = filled.into_iter().map(|(_, filled)| filled).collect();
         Expression { kind: ExpressionKind::Call { procedure: id, arguments: checked, types }, type_id: result, place }
+    }
+
+    /// trace: D161, D218. What a call fills a type parameter in with, to be worked out: a type, or for a unit to be
+    /// filled in, a unit, carried as a number type with nothing but that unit.
+    fn filled_in_later(&mut self, parameter: TypeId) -> TypeId {
+        let is_unit = self.program.types.requirement_of(parameter).and_then(super::types::unit_limit).is_some();
+        match self.program.types.fresh_unit() {
+            Some(top) if is_unit => self.measured_type(NOTHING, Unit { top, per: None, point: false }),
+            _ => self.program.types.fresh(),
+        }
     }
 
     fn door_call(

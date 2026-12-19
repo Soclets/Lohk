@@ -803,3 +803,36 @@ fn d208_a_type_note_gives_the_name_type_and_is_checked() {
     let on_a_change = refusal("mut hp : _ = 1\nhp = 2 \\\\ Int\nshow_msg(\"{hp}\")\n");
     assert!(on_a_change.contains("after a line that makes a name"), "{on_a_change}");
 }
+
+// trace: D218, D219, D220, D221. Units to be filled in: limited to a group at each call, a span with its point
+// written `?U.point`, never a rate, and measured in a named unit only where the group is known.
+#[test]
+fn d218_to_d221_units_to_be_filled_in() {
+    let cooldown = "proc cooldown<?U: time>(left : Float[unit: ?U], dt : Float[unit: ?U]) -> Float[unit: ?U]\n    return left - dt\nend\n";
+    assert_eq!(shows(&format!("{cooldown}x : _ = cooldown(2.0 secs, 500.0 ms)\nshow_msg(\"{{x}}\")\n")).len(), 1);
+    let outside = refusal(&format!("{cooldown}x : _ = cooldown(2.0 px, 1.0 px)\nshow_msg(\"{{x}}\")\n"));
+    assert!(
+        outside.contains("`cooldown`'s `?U` must be a unit of `time`, but this call fills it in with `px`"),
+        "{outside}"
+    );
+    let midpoint = "proc midpoint<?Dist: distance>(a : Float[unit: ?Dist.point], b : Float[unit: ?Dist.point]) -> Float[unit: ?Dist.point]\n    return a + (b - a) / 2.0\nend\nm : _ = midpoint(2.0 px.point, 6.0 px.point)\nshow_msg(\"{m}\")\n";
+    assert_eq!(shows(midpoint), ["4.0 px.point"]);
+    let biggest = "proc biggest<?U: any.unit>(a : Float[unit: ?U], b : Float[unit: ?U]) -> Float[unit: ?U]\n    if a > b\n        return a\n    else\n        return b\n    end\nend\n";
+    let point = refusal(&format!("{biggest}x : _ = biggest(2.0 px.point, 3.0 px.point)\nshow_msg(\"{{x}}\")\n"));
+    assert!(point.contains("a point, but a unit to be filled in here is a span"), "{point}");
+    let rate = refusal(&format!("{biggest}x : _ = biggest(2.0 px per secs, 3.0 px per secs)\nshow_msg(\"{{x}}\")\n"));
+    assert!(rate.contains("a rate, but a unit to be filled in here is one unit"), "{rate}");
+    let any = refusal(
+        "proc shown<?U: any.unit>(left : Float[unit: ?U])\n    show_msg(\"{left to secs}\")\nend\nshown(2.0 secs)\n",
+    );
+    assert!(any.contains("a value in `?U` isn't measured in `secs`") && any.contains("takes any unit"), "{any}");
+    let other_group =
+        refusal("proc shown<?U: time>(left : Float[unit: ?U])\n    show_msg(\"{left to px}\")\nend\nshown(2.0 secs)\n");
+    assert!(other_group.contains("`?U` is a unit of `time`"), "{other_group}");
+    let bare = refusal("proc biggest<?U>(a : Float[unit: ?U]) -> Float[unit: ?U]\n    return a\nend\n");
+    assert!(bare.contains("proc biggest<?U: any.unit>(a : Float[unit: ?U]) -> Float[unit: ?U]"), "{bare}");
+    let as_type = refusal("proc odd<?U: any.unit>(a : ?U)\n    show_msg(\"x\")\nend\n");
+    assert!(as_type.contains("`?U` stands for a unit"), "{as_type}");
+    let as_unit = refusal("proc odd<?Item: any.type>(a : Float[unit: ?Item])\n    show_msg(\"x\")\nend\n");
+    assert!(as_unit.contains("`?Item` stands for a type, so it can't be a unit"), "{as_unit}");
+}
