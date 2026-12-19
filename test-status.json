@@ -1,6 +1,6 @@
 {
-  "passed": 36,
-  "failed": 8,
+  "passed": 43,
+  "failed": 1,
   "tests": {
     "d002_mut_and_unused": { "status": "pass" },
     "d004_guessing_game": { "status": "pass" },
@@ -39,12 +39,12 @@
     "d182_jump_mark_caret": { "status": "pass" },
     "d208_type_notes": { "status": "pass" },
     "d209_making_needs_a_type": { "status": "pass" },
-    "d218_unit_generics": { "status": "fail", "why": "exit status 1, expected 0" },
-    "d219_type_and_unit_parameters": { "status": "fail", "why": "exit status 1, expected 0" },
-    "d221_measuring_a_filled_in_unit": { "status": "fail", "why": "exit status 1, expected 0" },
-    "d222_generic_records": { "status": "fail", "why": "exit status 1, expected 0" },
-    "d223_mut_methods_on_places": { "status": "fail", "why": "exit status 1, expected 0" },
-    "d224_failed_method_changes_nothing": { "status": "fail", "why": "exit status 3, expected 0" },
-    "d225_mut_parameters": { "status": "fail", "why": "exit status 1, expected 0" }
+    "d218_unit_generics": { "status": "pass" },
+    "d219_type_and_unit_parameters": { "status": "pass" },
+    "d221_measuring_a_filled_in_unit": { "status": "pass" },
+    "d222_generic_records": { "status": "pass" },
+    "d223_mut_methods_on_places": { "status": "pass" },
+    "d224_failed_method_changes_nothing": { "status": "pass" },
+    "d225_mut_parameters": { "status": "pass" }
   }
 }
