@@ -38,7 +38,8 @@ examples in Wax's syntax (README).
 - **Text counts graphemes by default,** what a person sees as one character: `.len` counts them, and `[pos:]`,
   `[offset:]` and `for_each` each give one grapheme as a `Text`. `.len.ucp` counts Unicode code points and `.len.bytes`
   UTF-8 bytes. Each Wax version pins one Unicode version (D65, D66).
-- **`.split(by: t)` gives a `List<Text>`,** keeping empty pieces, and `.split.no_empty(by: t)` drops them (D65).
+- **`|> split(by: t)` gives a `List<Text>`,** keeping empty pieces, and `|> split.no_empty(by: t)` drops them (D65,
+  D233).
 - **Splitting by empty text is refused while loading** wherever the empty text can be seen, as `split(by: "")`; one
   that only turns out empty while running is a failed check, as dividing by zero is (D89).
 - **`eq` and `not_eq` compare two texts exactly,** character by character, with nothing normalised:
@@ -56,7 +57,7 @@ examples in Wax's syntax (README).
   `-2 ** 2` is `-(2 ** 2)`, and `(-2) ** 2` is 4 (D132). `Int ** Int` gives an `Int`, stopping with the overflow
   check when it's too big, and a negative power of an `Int` is refused; `Float ** Float` gives a `Float`, correctly
   rounded (D50). The two don't mix.
-- **Lists:** `{ }` literals (D228), `pos:` and `offset:`, `.add`, `.remove`, `.len`, `len.max` with its failure `full`, and
+- **Lists:** `{ }` literals (D228), `pos:` and `offset:`, the methods `add` and `remove` (D233), `.len`, `len.max` with its failure `full`, and
   `{all: value}` (D22, Unio D75 to D80, D167 to D169).
 - **A list's `len.max` is part of its type:** moving a list into a limit at least as big, or none, is allowed, and into
   a smaller one it can fail with `full`, as `big_bag ?? {}`; a literal longer than its `len.max` is refused (D73).
@@ -182,7 +183,7 @@ goblin.hp = goblin.hp - 5
 - **A field is read with `.field`,** and changed only through a `mut` name. A record is a value: `b : _ = a` gives `b`
   its own copy (D15, D27).
 - **A change can reach through any depth of fields and positions** of a `mut` name, as `bodies[pos: 1].vx = 2.0`, with
-  a method allowed at the end, as `goblin.items.add("Gem")`; a `Dict` key partway along is refused, since a
+  a method allowed at the end, as `goblin.items |> add("Gem")`; a `Dict` key partway along is refused, since a
   missing key would have nowhere to be dealt with: the value is taken out, changed and put back (D62, D90).
 - **At the doors a record is a Rust struct** (D27).
 
@@ -192,7 +193,7 @@ goblin.hp = goblin.hp - 5
 ### Methods
 
 A record or a `one_of` can have methods: `proc`s written inside its block, after its fields or cases, each taking a
-value of the type as its first parameter, and called only with a dot on such a value (D163, D164):
+value of the type as its first parameter, and called only with `|>` after such a value (D163, D164, D233):
 
 ```
 record Enemy
@@ -205,17 +206,19 @@ record Enemy
 end
 
 goblin : _ = Enemy{name: "Goblin", hp: 30}
-alive : _ = goblin.is_alive()
+alive : _ = goblin |> is_alive
 ```
 
-- **The value before the dot is the first parameter,** and the rest are given in `( )` as any call's are.
+- **The value before `|>` is the first parameter,** and the rest are given in `( )` as any call's are; a method with
+  nothing else to give is written bare, as a slide's steps are (D233).
+- **`.` never calls a method:** it reads a field, a fact such as `.len`, a family member or a narrowing (D110, D233).
 - **Two types can each have a method of the same name,** as `size` on `Enemy` and on `Tree`, since a method is only
   ever reached through a value of its type.
 - **A method that changes its value marks its first parameter `mut`,** as `proc take_damage(mut enemy : Enemy, amount :
   Int)`. Inside, it's a mutable variable; when the method ends, its value goes back into the variable it was called
-  on, which must be mutable, as for `bag.add` (D165, Unio D77). A top-level variable can't be lent this way to a
+  on, which must be mutable, as for `bag |> add("Gem")` (D165, Unio D77). A top-level variable can't be lent this way to a
   method that also reaches it directly (D165, as D69).
-- **It also works on a field or a list item of a mutable variable,** as `enemies[pos: 1].take_damage(12)`, wherever a
+- **It also works on a field or a list item of a mutable variable,** as `enemies[pos: 1] |> take_damage(12)`, wherever a
   change can reach, the value going back into that place (D223, D62).
 - **If such a method fails, what it was lent holds what it held before the call:** all or nothing (D224).
 - **Any procedure's parameters can be `mut`,** under the same rules, with nothing written at the call; the editor
@@ -252,8 +255,8 @@ for_each count at key item in stock
 end
 ```
 
-- **`.remove(key: k)`** takes a key out, failing with `missing` if it isn't there; **`.has(key: k)`** gives a `Bool`;
-  **`.len`** is the number of keys (D34).
+- **`|> remove(key: k)`** takes a key out, failing with `missing` if it isn't there; **`|> has(key: k)`** gives a
+  `Bool`; **`.len`** is the number of keys (D34, D233).
 - **Keys can be `Int`, `Text` or `Bool`;** a `Float` key is refused (D34).
 
 **Not decided:** lists and records as keys; other methods.
@@ -333,7 +336,7 @@ show_msg("Correct! You got it in {tries} tries")
   `be.Text` gives the same (D100, Unio D155).
 - **`{newln}` and `{tab}` give a line break and a tab,** built-in names filled in like any other, as
   `"Game over{newln}Score: {score}"`; no name can be `newln` or `tab` (D71, D118). They exist only in braces, so the
-  text holding just a line break is `"{newln}"`, as in `save.split(by: "{newln}")` (D129).
+  text holding just a line break is `"{newln}"`, as in `save |> split(by: "{newln}")` (D129).
 - **Empty braces, as `"{}"`, are refused,** with `"\{}"` as the fix (D93).
 - **A brace to show as it is is written `\{`,** as in `"Type \{help}"`, which shows `Type {help}` (D63, D75, Unio
   D30).

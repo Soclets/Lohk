@@ -1,1 +1,1 @@
-A Dict is reached with key:, a missing key is handled with ??, it keeps insertion order, and has .remove, .has and .len. D32, D33, D34.
+A Dict is reached with key:, a missing key is handled with ??, it keeps insertion order, has the methods remove and has, called with |>, and the fact .len. D32, D33, D34, D233.

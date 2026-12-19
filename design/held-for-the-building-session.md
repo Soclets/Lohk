@@ -10,6 +10,16 @@ message once the open questions are settled. Removed once sent.
   `range(...)`, and `( )` grouping and text's `{…}` as the two unmarked exceptions. Every test and the standard were
   rewritten on 2026-12-15; undoing the rewrite mechanically gives back each test as it was, so nothing else changed.
 
+## Methods with `|>` (2026-12-19)
+
+- D233: a method is called only with `|>`, the value on its left being the first argument, as `goblin |> take_damage(12)`,
+  and one with nothing else to give is written bare, `goblin |> is_alive`; `.` never calls a method. A statement with
+  two or more `|>` ends with `;` (widening D180); one `|>` needs none. Eight tests were rewritten: `d032_dict`,
+  `d135_mut_is_changed`, `d164_methods`, `d165_mut_methods`, `d168_requirements`, `d222_generic_records`,
+  `d223_mut_methods_on_places` and `d224_failed_method_changes_nothing`. The suggested refusal for calling a method as
+  a plain procedure (below, under D164) now gives `goblin |> is_alive` as its fix, and a dot call on a method needs
+  its own refusal, with the `|>` form as the fix.
+
 ## Since the editor-support prompt (2026-12-01)
 
 - D218: generics over units, `?U` in a type's `unit:` slot, with the new test `d218_unit_generics` failing until

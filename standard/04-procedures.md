@@ -155,16 +155,20 @@ A call writes the procedure's name and `( )`, with its arguments inside (Unio D3
 
 - **Labels:** a procedure's writer can give its arguments labels, and every call writes them, as in
   `heal(50, by: 10)` (D22, Unio D24). By convention the first argument has none.
-- **Slides:** a chain of three or more calls, each the first argument of the next, is written as a slide with `|>`,
-  and one or two as calls (D22, Unio D5, D128):
+- **`|>` gives the value on its left as the first argument of the call on its right** (D233). A method is called only
+  this way, as `goblin |> take_damage(12)`, and one with nothing else to give is written bare, as `goblin |> is_alive`
+  (chapter 6).
+- **Slides:** a chain of three or more calls to plain procedures, each the first argument of the next, is written as a
+  slide with `|>`, and one or two as calls (D22, Unio D5, D128):
 
 ```
 points |> double |> be.Text |> show_msg;
 show_msg(be.Text(n))
 ```
 
-- **A statement holding a slide ends with `;`,** on one line or split, and a slide inside brackets counts too (D180).
-- **A split slide carries on until its `;`,** each carried line starting with `|>`; a line ending in `|>` is refused
+- **A statement with two or more `|>` ends with `;`,** a slide or a chain of methods, on one line or split, and one
+  inside brackets counts too (D180, D233): `goblin |> hit(5) |> heal(2);`. A single `|>` needs none.
+- **A split statement carries on until its `;`,** each carried line starting with `|>`; a line ending in `|>` is refused
   (D8). A missing `;` is refused at the slide's last step, with the `;` in the fix (D180). A comment on a line of its
   own may stand between steps; a blank line may not (D181):
 

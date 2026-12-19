@@ -22,7 +22,7 @@ proc describe(r : Result<Int>) -> Text
 end
 
 p : _ = Pair{first: 1, second: "Ann"}
-q : _ = p.swapped()
+q : _ = p |> swapped
 lost : Result<Int> = Result.failed{reason: "lost"}
 good : _ = Result.ok{value: 7}
 show_msg("{p.first} {p.second} {q.first} {q.second}")

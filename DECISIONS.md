@@ -5026,6 +5026,8 @@ How a method that changes its value is written, and methods on types a script di
 **Tankun's words.** Asked "Should methods be written as `proc`s inside their record or `one_of`, after its fields or
 cases, and called only with a dot?", the owner chose: "yea"
 
+(Changed by D233: a method is called with `|>`, as `goblin |> is_alive`, never with a dot.)
+
 ## D165. A method that changes its value marks its first parameter `mut`
 
 2026-11-26.
@@ -5587,6 +5589,8 @@ line ver", "`;` reads better", then, asked "every statement holding a slide ends
 with carried lines starting with `|>`", the owner chose: "yea"
 
 (Changed by D181: a comment on a line of its own may stand between a split slide's steps.)
+
+(Widened by D233: any statement with two or more `|>` ends with `;`, method chains included.)
 
 ## D181. A split slide can hold whole-line comments between its steps
 
@@ -7065,3 +7069,45 @@ end
 **Why this won.** `{}` lists parts, `()` calls, and `[]` only describes, with nothing left over.
 
 **Tankun's words.** On the forms left over from D228, asked "Go with that?", the owner chose: "Y"
+
+## D233. Methods are called with `|>`, which always gives the value on its left as the first argument
+
+2026-12-19.
+
+**Chosen.** Wax takes Flint's `|>` for methods (Flint D37), replacing D164's dot:
+- **`|>` has one meaning: the value on its left is the first argument of the call on its right,** for a method and a
+  plain procedure alike, so a method call and a slide (D22) are the same thing.
+- **A method is called only with `|>`,** never with a dot. One with nothing else to give is written bare, as a slide's
+  steps are:
+
+```
+goblin |> take_damage(12)
+bag |> add("Gem")
+stock |> remove(key: "sword") ?? ignore
+alive : _ = goblin |> is_alive
+enemies[pos: 1] |> take_damage(12)
+```
+
+- **`.` only goes into a word** (D110): fields, as `goblin.hp`; families and narrowings, as `spawn.boss("dragon")` and
+  `be.Text`; units, as `.point`; and facts read with no call, as `.len`. None of these is a method call.
+- **Plain procedures stay as D22 has them:** one or two calls are written as calls, and three or more as a slide.
+- **A statement with two or more `|>` ends with `;`,** widening D180 from slides to method chains:
+  `goblin |> hit(5) |> heal(2);`. A statement with a single `|>`, as `goblin |> take_damage(12)`, needs none. D180's
+  and D181's rules for splitting stay as they are.
+
+Everything else about methods stands: they're `proc`s inside their record or `one_of` (D164), a method that changes its
+value marks its first parameter `mut` (D165), works on any place a change can reach (D223), and changes nothing if it
+fails (D224). A host still calls one by its type and name (D226).
+
+**Weighed.**
+- Keeping the dot for methods and `|>` only for slides, which the design session recommended. Flint needed `|>` to
+  drop its `.#` exception (Flint D13), while Wax's `.` going into a word (D110) already covered a method, and `|>`
+  already meant a slide.
+- A `;` after every statement holding a `|>`, as D180 has it for slides. Every method call would end in one.
+
+**Why this won.** Tankun's choice: the house languages look alike (as Cyborg's D489 took Flint's brackets), a method's
+value comes first and reads left to right, and `.` is left with one job.
+
+**Tankun's words.** Tankun: "Good afternoon. Send it, also we should take Flint's `|>`?" On whether to keep the dot
+instead, as the design session recommended, Tankun: "No, change to Flint. Also, message Cyborg Design Claude about that
+too as a suggestion from me. Oh, you message though." Asked "Go with that?", the owner chose: "Y"

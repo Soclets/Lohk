@@ -20,7 +20,7 @@ one_of Tree
             case leaf
                 return 1
             case node{left, right}
-                return 1 + left.size() + right.size()
+                return 1 + (left |> size) + (right |> size);
         end
     end
 end
@@ -28,8 +28,8 @@ end
 goblin : _ = Enemy{name: "Goblin", hp: 30}
 ghost : _ = Enemy{name: "Ghost", hp: 0}
 small : _ = Tree.node{left: Tree.leaf, right: Tree.leaf}
-a : _ = goblin.is_alive()
-b : _ = ghost.is_alive()
-c : _ = goblin.size()
-d : _ = small.size()
+a : _ = goblin |> is_alive
+b : _ = ghost |> is_alive
+c : _ = goblin |> size
+d : _ = small |> size
 show_msg("{a} {b} {c} {d}")

@@ -11,7 +11,7 @@ best : _ = load_best() otherwise
     case not_found
         instead 0
 end
-bag.add("Gem") otherwise
+bag |> add("Gem") otherwise
     case full
         show_msg("Your bag is full!")
 end

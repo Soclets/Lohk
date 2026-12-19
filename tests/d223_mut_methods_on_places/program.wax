@@ -14,9 +14,9 @@ end
 
 mut enemies : _ = {Enemy{name: "Gob", hp: 30}, Enemy{name: "Orc", hp: 50}}
 mut party : _ = Party{leader: Enemy{name: "Boss", hp: 90}, size: 3}
-enemies[pos: 1].take_damage(12)
-enemies[pos: 2].take_damage(60)
-party.leader.take_damage(5)
+enemies[pos: 1] |> take_damage(12)
+enemies[pos: 2] |> take_damage(60)
+party.leader |> take_damage(5)
 first : _ = enemies[pos: 1]
 second : _ = enemies[pos: 2]
 show_msg("{first.hp} {second.hp} {party.leader.hp}")

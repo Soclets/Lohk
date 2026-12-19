@@ -4,11 +4,11 @@ stock[key: "shield"] = 2
 potions : _ = stock[key: "potion"] ?? 0
 axes : _ = stock[key: "axe"] ?? 0
 show_msg("{potions} potions, {axes} axes")
-stock.remove(key: "sword") ?? ignore
+stock |> remove(key: "sword") ?? ignore
 for_each count at key item in stock
     show_msg("{item}: {count}")
 end
-if stock.has(key: "sword")
+if stock |> has(key: "sword")
     show_msg("still a sword")
 else
     show_msg("no sword")

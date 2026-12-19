@@ -12,8 +12,8 @@ record Enemy
 end
 
 mut goblin : _ = Enemy{name: "Goblin", hp: 30}
-goblin.take_damage(12)
-first : _ = goblin.health()
-goblin.take_damage(50)
-second : _ = goblin.health()
+goblin |> take_damage(12)
+first : _ = goblin |> health
+goblin |> take_damage(50)
+second : _ = goblin |> health
 show_msg("{first} {second}")

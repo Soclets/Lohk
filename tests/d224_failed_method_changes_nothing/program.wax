@@ -11,7 +11,7 @@ record Enemy
 end
 
 mut goblin : _ = Enemy{name: "Gob", hp: 30}
-goblin.hit_hard(50) ?? ignore
+goblin |> hit_hard(50) ?? ignore
 show_msg("{goblin.hp}")
-goblin.hit_hard(10) ?? ignore
+goblin |> hit_hard(10) ?? ignore
 show_msg("{goblin.hp}")
