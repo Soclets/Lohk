@@ -280,6 +280,16 @@ pub struct Edge {
 pub struct RecordType {
     pub name: String,
     pub fields: Vec<(String, TypeId)>,
+    /// trace: D222. A generic record: the one declared, with its own type parameters, or one filled in from it.
+    pub generic: Option<Generic>,
+}
+
+/// trace: D222. A generic record's or `one_of`'s link to the one declared, by its number, and the types it's filled
+/// in with, which for the one declared are its own type parameters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Generic {
+    pub template: u32,
+    pub args: Vec<TypeId>,
 }
 
 /// One case of a `one_of` (D35).
@@ -294,6 +304,8 @@ pub struct CaseType {
 pub struct OneOfType {
     pub name: String,
     pub cases: Vec<CaseType>,
+    /// trace: D222. A generic `one_of`: the one declared, or one filled in from it.
+    pub generic: Option<Generic>,
 }
 
 #[derive(Clone, Debug)]
@@ -318,6 +330,9 @@ pub struct TypeTable {
     pub meets: Vec<(TypeId, u32)>,
     /// trace: D218. What each unit a call works out is bound to, once it is.
     unit_bindings: Vec<Option<UnitRef>>,
+    /// trace: D222. Each generic record and `one_of` filled in, by whether it's a `one_of`, the one declared and the
+    /// types filled in, so the same types make the same type.
+    filled_in: HashMap<(bool, u32, Vec<TypeId>), u32>,
 }
 
 impl Default for TypeTable {
@@ -337,6 +352,7 @@ impl Default for TypeTable {
             requirement_names: Vec::new(),
             meets: Vec::new(),
             unit_bindings: Vec::new(),
+            filled_in: HashMap::new(),
         }
     }
 }
@@ -551,6 +567,16 @@ impl TypeTable {
                 let unit = self.substitute_unit(unit, map);
                 self.intern(Type::Measured { base, unit })
             }
+            // trace: D222. A generic record or `one_of` is filled in with what its types are filled in with.
+            Type::Record(_) | Type::OneOf(_) => {
+                match self.generic_of(id).map(|(one_of, found)| (one_of, found.clone())) {
+                    Some((one_of, generic)) => {
+                        let args = generic.args.iter().map(|&arg| self.substitute(arg, map)).collect::<Vec<_>>();
+                        if args == generic.args { id } else { self.filled_in(one_of, generic.template, args) }
+                    }
+                    None => id,
+                }
+            }
             _ => id,
         }
     }
@@ -578,6 +604,102 @@ impl TypeTable {
     #[must_use]
     pub fn unit_parameter_limit(&self, number: u16) -> Option<Option<u16>> {
         self.required.get(usize::from(number)).copied().flatten().and_then(unit_limit)
+    }
+
+    /// trace: D222. A record's or `one_of`'s generic link, when it has one.
+    #[must_use]
+    pub fn generic_of(&self, id: TypeId) -> Option<(bool, &Generic)> {
+        match self.get(id) {
+            Type::Record(index) => self.records.get(*index as usize)?.generic.as_ref().map(|found| (false, found)),
+            Type::OneOf(index) => self.one_ofs.get(*index as usize)?.generic.as_ref().map(|found| (true, found)),
+            _ => None,
+        }
+    }
+
+    /// trace: D222. The record or `one_of` declared that a filled-in one comes from, as a type, or the type itself.
+    #[must_use]
+    pub fn template_of(&self, id: TypeId) -> TypeId {
+        let Some((one_of, generic)) = self.generic_of(id) else { return self.resolve(id) };
+        let declared = if one_of { Type::OneOf(generic.template) } else { Type::Record(generic.template) };
+        self.interned.get(&declared).copied().unwrap_or_else(|| self.resolve(id))
+    }
+
+    /// trace: D222. A generic record (or, with `one_of`, a `one_of`) filled in with `args`: its fields' (or cases')
+    /// types with the args in place of its type parameters. The same args always give the same type.
+    pub fn filled_in(&mut self, one_of: bool, template: u32, args: Vec<TypeId>) -> TypeId {
+        let declared = if one_of {
+            self.one_ofs.get(template as usize).map(|found| (found.name.clone(), found.generic.clone()))
+        } else {
+            self.records.get(template as usize).map(|found| (found.name.clone(), found.generic.clone()))
+        };
+        let Some((name, Some(generic))) = declared else {
+            return self.intern(if one_of { Type::OneOf(template) } else { Type::Record(template) });
+        };
+        if generic.args == args {
+            return self.intern(if one_of { Type::OneOf(template) } else { Type::Record(template) });
+        }
+        let key = (one_of, template, args.clone());
+        if let Some(&known) = self.filled_in.get(&key) {
+            return self.intern(if one_of { Type::OneOf(known) } else { Type::Record(known) });
+        }
+        let map: Vec<(u32, TypeId)> = generic
+            .args
+            .iter()
+            .zip(&args)
+            .filter_map(|(&parameter, &filled)| match self.get(parameter) {
+                Type::Parameter(number) => Some((*number, filled)),
+                _ => None,
+            })
+            .collect();
+        // Made and remembered before its fields, so a field holding the same type finds it.
+        let index = if one_of {
+            let index = u32::try_from(self.one_ofs.len()).unwrap_or(u32::MAX);
+            self.one_ofs.push(OneOfType { name, cases: Vec::new(), generic: Some(Generic { template, args }) });
+            index
+        } else {
+            let index = u32::try_from(self.records.len()).unwrap_or(u32::MAX);
+            self.records.push(RecordType { name, fields: Vec::new(), generic: Some(Generic { template, args }) });
+            index
+        };
+        self.filled_in.insert(key, index);
+        if one_of {
+            let cases = self.one_ofs.get(template as usize).map(|found| found.cases.clone()).unwrap_or_default();
+            let cases: Vec<CaseType> = cases
+                .into_iter()
+                .map(|case| CaseType {
+                    name: case.name,
+                    fields: case
+                        .fields
+                        .into_iter()
+                        .map(|(field, type_id)| (field, self.substitute(type_id, &map)))
+                        .collect(),
+                })
+                .collect();
+            if let Some(slot) = self.one_ofs.get_mut(index as usize) {
+                slot.cases = cases;
+            }
+            self.intern(Type::OneOf(index))
+        } else {
+            let fields = self.records.get(template as usize).map(|found| found.fields.clone()).unwrap_or_default();
+            let fields: Vec<(String, TypeId)> =
+                fields.into_iter().map(|(field, type_id)| (field, self.substitute(type_id, &map))).collect();
+            if let Some(slot) = self.records.get_mut(index as usize) {
+                slot.fields = fields;
+            }
+            self.intern(Type::Record(index))
+        }
+    }
+
+    /// The types a generic record or `one_of` is filled in with, when it's one.
+    fn generic_args(&self, id: TypeId) -> Option<Vec<TypeId>> {
+        self.generic_of(id).map(|(_, generic)| generic.args.clone())
+    }
+
+    /// Whether the script declares a generic record or `one_of` (D222).
+    #[must_use]
+    pub fn has_generic_types(&self) -> bool {
+        self.records.iter().any(|record| record.generic.is_some())
+            || self.one_ofs.iter().any(|one_of| one_of.generic.is_some())
     }
 
     /// Whether any call has a unit to work out (D218).
@@ -660,6 +782,11 @@ impl TypeTable {
                     waiting.push((*key, depth + 1));
                     waiting.push((*value, depth + 1));
                 }
+                Type::Record(_) | Type::OneOf(_) => {
+                    for arg in self.generic_args(id).unwrap_or_default() {
+                        waiting.push((arg, depth + 1));
+                    }
+                }
                 _ => {}
             }
         }
@@ -680,6 +807,9 @@ impl TypeTable {
             Type::Dict { key, value } => {
                 self.mentions_parameter(*key, parameter) || self.mentions_parameter(*value, parameter)
             }
+            Type::Record(_) | Type::OneOf(_) => self
+                .generic_args(id)
+                .is_some_and(|args| args.iter().any(|&arg| self.mentions_parameter(arg, parameter))),
             // trace: D218. A unit parameter is mentioned in a unit's slot.
             Type::Measured { base, unit } => {
                 let Type::Parameter(number) = self.get(parameter) else {
@@ -700,6 +830,9 @@ impl TypeTable {
             Type::Parameter(_) => Some(id),
             Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => self.first_parameter(*item),
             Type::Dict { key, value } => self.first_parameter(*key).or_else(|| self.first_parameter(*value)),
+            Type::Record(_) | Type::OneOf(_) => {
+                self.generic_args(id).unwrap_or_default().into_iter().find_map(|arg| self.first_parameter(arg))
+            }
             _ => None,
         }
     }
@@ -711,6 +844,9 @@ impl TypeTable {
             Type::Parameter(_) => true,
             Type::Measured { unit, .. } => {
                 unit.top.group == UNIT_PARAMETER || unit.per.is_some_and(|per| per.group == UNIT_PARAMETER)
+            }
+            Type::Record(_) | Type::OneOf(_) => {
+                self.generic_args(id).is_some_and(|args| args.iter().any(|&arg| self.has_parameter(arg)))
             }
             Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => self.has_parameter(*item),
             Type::Dict { key, value } => self.has_parameter(*key) || self.has_parameter(*value),
@@ -744,6 +880,17 @@ impl TypeTable {
                 let base = self.settled_copy(base);
                 let unit = self.resolved_unit(unit);
                 self.intern(Type::Measured { base, unit })
+            }
+            // trace: D222. A generic record or `one_of` with what it's filled in with worked out is the one type for
+            // those types.
+            Type::Record(_) | Type::OneOf(_) => {
+                match self.generic_of(id).map(|(one_of, found)| (one_of, found.clone())) {
+                    Some((one_of, generic)) => {
+                        let args = generic.args.iter().map(|&arg| self.settled_copy(arg)).collect::<Vec<_>>();
+                        self.filled_in(one_of, generic.template, args)
+                    }
+                    None => id,
+                }
             }
             _ => id,
         }
@@ -837,6 +984,9 @@ impl TypeTable {
                     && unit.top.group != UNIT_VARIABLE
                     && unit.per.is_none_or(|per| per.group != UNIT_VARIABLE)
             }
+            Type::Record(_) | Type::OneOf(_) => {
+                self.generic_args(id).is_none_or(|args| args.iter().all(|&arg| self.is_settled(arg)))
+            }
             _ => true,
         }
     }
@@ -846,6 +996,9 @@ impl TypeTable {
             Type::Variable(other) => *other == variable,
             Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => self.occurs(variable, *item),
             Type::Dict { key, value } => self.occurs(variable, *key) || self.occurs(variable, *value),
+            Type::Record(_) | Type::OneOf(_) => {
+                self.generic_args(inside).is_some_and(|args| args.iter().any(|&arg| self.occurs(variable, arg)))
+            }
             _ => false,
         }
     }
@@ -872,6 +1025,17 @@ impl TypeTable {
                 self.unify(key_a, key_b) && self.unify(value_a, value_b)
             }
             (Type::Maybe(a), Type::Maybe(b)) => self.unify(a, b),
+            // trace: D222. Two of a generic record or `one_of` are the same type when they're filled in alike.
+            (Type::Record(_), Type::Record(_)) | (Type::OneOf(_), Type::OneOf(_)) => {
+                let (Some((_, a)), Some((_, b))) = (self.generic_of(left), self.generic_of(right)) else {
+                    return false;
+                };
+                if a.template != b.template || a.args.len() != b.args.len() {
+                    return false;
+                }
+                let pairs: Vec<(TypeId, TypeId)> = a.args.iter().copied().zip(b.args.iter().copied()).collect();
+                pairs.into_iter().all(|(a, b)| self.unify(a, b))
+            }
             // trace: D218. Units a call works out are bound as the rest of the type matches.
             (Type::Measured { base: a, unit: unit_a }, Type::Measured { base: b, unit: unit_b }) => {
                 self.unify(a, b) && self.unify_units(unit_a, unit_b)
@@ -987,6 +1151,17 @@ impl TypeTable {
         }
     }
 
+    /// trace: D222. A generic record's or `one_of`'s name with the types it's filled in with, as `Pair<Int, Text>`.
+    fn with_args(&self, name: String, id: TypeId) -> String {
+        match self.generic_args(id) {
+            Some(args) if !args.is_empty() => {
+                let args: Vec<String> = args.iter().map(|&arg| self.written(arg)).collect();
+                format!("{name}<{}>", args.join(", "))
+            }
+            _ => name,
+        }
+    }
+
     /// The type as written, without quotes.
     #[must_use]
     pub fn written(&self, id: TypeId) -> String {
@@ -1009,10 +1184,14 @@ impl TypeTable {
                 format!("Dict<key: {}, value: {}>", self.written(*key), self.written(*value))
             }
             Type::Record(record) => {
-                self.records.get(*record as usize).map_or_else(|| "?".to_owned(), |record| record.name.clone())
+                let name =
+                    self.records.get(*record as usize).map_or_else(|| "?".to_owned(), |record| record.name.clone());
+                self.with_args(name, id)
             }
             Type::OneOf(one_of) => {
-                self.one_ofs.get(*one_of as usize).map_or_else(|| "?".to_owned(), |one_of| one_of.name.clone())
+                let name =
+                    self.one_ofs.get(*one_of as usize).map_or_else(|| "?".to_owned(), |one_of| one_of.name.clone());
+                self.with_args(name, id)
             }
             Type::Maybe(inner) => format!("Maybe<{}>", self.written(*inner)),
             Type::Parameter(parameter) => self.parameters.get(*parameter as usize).cloned().unwrap_or_default(),
@@ -1286,7 +1465,7 @@ impl TypeTable {
         let count = input.count(8)?;
         let mut records = Vec::with_capacity(count);
         for _ in 0..count {
-            records.push(RecordType { name: input.text()?, fields: fields(input)? });
+            records.push(RecordType { name: input.text()?, fields: fields(input)?, generic: None });
         }
         let count = input.count(8)?;
         let mut one_ofs = Vec::with_capacity(count);
@@ -1297,7 +1476,7 @@ impl TypeTable {
             for _ in 0..cases {
                 list.push(CaseType { name: input.text()?, fields: fields(input)? });
             }
-            one_ofs.push(OneOfType { name, cases: list });
+            one_ofs.push(OneOfType { name, cases: list, generic: None });
         }
         let starts_with_own = input.flag()?;
         let count = input.count(8)?;
@@ -1357,6 +1536,7 @@ impl TypeTable {
             requirement_names,
             meets,
             unit_bindings: Vec::new(),
+            filled_in: HashMap::new(),
         }))
     }
 

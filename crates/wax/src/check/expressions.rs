@@ -876,9 +876,11 @@ impl<'a> Checker<'a> {
                 self.refuse(extra.place, format!("`{type_name}` is a record, which has no cases"));
                 return Self::error(place);
             }
+            let type_id = self.generic_built(false, record, wanted);
+            let Type::Record(index) = *self.program.types.get(type_id) else { return Self::error(place) };
             let fields =
-                self.program.types.records.get(record as usize).map(|record| record.fields.clone()).unwrap_or_default();
-            (self.program.types.intern(Type::Record(record)), fields, None)
+                self.program.types.records.get(index as usize).map(|record| record.fields.clone()).unwrap_or_default();
+            (type_id, fields, None)
         } else if let Some(&one_of) = self.one_of_names.get(type_name) {
             let (Some(case_word), 2) = (path.get(1), path.len()) else {
                 // trace: D35
@@ -889,8 +891,10 @@ impl<'a> Checker<'a> {
                 );
                 return Self::error(place);
             };
+            let type_id = self.generic_built(true, one_of, wanted);
+            let Type::OneOf(filled) = *self.program.types.get(type_id) else { return Self::error(place) };
             let cases =
-                self.program.types.one_ofs.get(one_of as usize).map(|one_of| one_of.cases.clone()).unwrap_or_default();
+                self.program.types.one_ofs.get(filled as usize).map(|one_of| one_of.cases.clone()).unwrap_or_default();
             let Some(index) = cases.iter().position(|case| case.name == case_word.text) else {
                 let real: Vec<String> = cases.iter().map(|case| format!("`{}`", case.name)).collect();
                 self.refuse_why(
@@ -901,7 +905,7 @@ impl<'a> Checker<'a> {
                 return Self::error(place);
             };
             let fields = cases.get(index).map(|case| case.fields.clone()).unwrap_or_default();
-            (self.program.types.intern(Type::OneOf(one_of)), fields, Some(u32::try_from(index).unwrap_or(0)))
+            (type_id, fields, Some(u32::try_from(index).unwrap_or(0)))
         } else {
             if super::BUILT_IN_TYPES.contains(&type_name) {
                 self.refuse(type_word.place, format!("`{type_name}` is a type, not a value"));
@@ -1437,7 +1441,25 @@ impl<'a> Checker<'a> {
             Type::Text => first == "split",
             _ => false,
         };
+        let owner = self.program.types.template_of(owner);
         own || self.methods.iter().any(|((type_id, method), _)| *type_id == owner && method == first)
+    }
+
+    /// trace: D222. The type a record or a case is built as: a plain one is itself; a generic one is filled in as
+    /// the wanted type says, when it's the same type, and otherwise with types its values work out.
+    fn generic_built(&mut self, one_of: bool, index: u32, wanted: Option<TypeId>) -> TypeId {
+        let declared = self.program.types.intern(if one_of { Type::OneOf(index) } else { Type::Record(index) });
+        let Some((_, generic)) = self.program.types.generic_of(declared) else { return declared };
+        let parameters = generic.args.clone();
+        if let Some(wanted) = wanted
+            && let Some((_, wanted_generic)) = self.program.types.generic_of(wanted)
+            && wanted_generic.template == index
+            && !parameters.iter().any(|&parameter| self.program.types.mentions_parameter(wanted, parameter))
+        {
+            return self.program.types.resolve(wanted);
+        }
+        let args = parameters.iter().map(|&parameter| self.filled_in_later(parameter)).collect();
+        self.program.types.filled_in(one_of, index, args)
     }
 
     /// Whether a call's callee is a method on a value, as opposed to a procedure's name.

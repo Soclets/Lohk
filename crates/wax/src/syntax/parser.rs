@@ -1463,6 +1463,8 @@ impl<'a> Parser<'a> {
         self.expect_keyword(Keyword::Record)?;
         let name = self.expect_type_name()?;
         opener.note = Note::new("record ", name.text);
+        // trace: D222. A generic record's type parameters, as a procedure's.
+        let type_parameters = self.type_parameters()?;
         self.end_line()?;
         let mut fields = Vec::new();
         let mut methods = Vec::new();
@@ -1480,7 +1482,7 @@ impl<'a> Parser<'a> {
             self.end_line()?;
         }
         self.end_of(&opener)?;
-        Ok(RecordDeclaration { name, fields, methods, meets })
+        Ok(RecordDeclaration { name, type_parameters, fields, methods, meets })
     }
 
     /// trace: D35, D36
@@ -1489,6 +1491,8 @@ impl<'a> Parser<'a> {
         self.expect_keyword(Keyword::OneOf)?;
         let name = self.expect_type_name()?;
         opener.note = Note::new("one_of ", name.text);
+        // trace: D222. A generic `one_of`'s type parameters, as a procedure's.
+        let type_parameters = self.type_parameters()?;
         self.end_line()?;
         let mut cases = Vec::new();
         let mut methods = Vec::new();
@@ -1524,7 +1528,7 @@ impl<'a> Parser<'a> {
             cases.push(CaseDeclaration { name: case_name, fields });
         }
         self.end_of(&opener)?;
-        Ok(OneOfDeclaration { name, cases, methods, meets })
+        Ok(OneOfDeclaration { name, type_parameters, cases, methods, meets })
     }
 
     /// trace: D167, D232. A record's or `one_of`'s first line, `meets { … }`, naming the requirements it meets.

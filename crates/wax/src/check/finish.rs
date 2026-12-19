@@ -20,7 +20,7 @@ trait Visitor {
 }
 
 /// Why a type that can't be worked out is written (D30).
-const TYPE_WRITTEN: &str = "a type is written where nothing says it, as `name: Type = …`.";
+const TYPE_WRITTEN: &str = "a type is written where nothing says it, as `name : Type = …`.";
 
 /// Two visitors looking at a block in one walk, each seeing everything in the order it would alone. Walks are
 /// generic over their visitor, so each visitor's checks are compiled into its walk rather than called through a

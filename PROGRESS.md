@@ -973,7 +973,17 @@ session.
   different units are, since which is finer isn't known in the body. **Not designed yet:** `<?U: time>` filled in
   with `frames`, measured `to secs`, which has no fixed size (D221 lets the body do it): stops at the call.
 
-**Not built yet:** D222 to D227 (C67 on). `d135_mut_is_changed` expects `["Gem"]` for a list, where D100 and the
+- [x] **C67. Generic records and `one_of`s** (D222). Their type parameters in `< >` after the name, as a
+  procedure's; each filled in becomes a record or `one_of` of its own, made once for the same types
+  (`TypeTable::filled_in`), from the one declared, whose own types are its parameters. Building one works its types
+  out from its values, or takes the name's written type; `Pair<Int, Text>` is written with its types unlabelled, as
+  `List<Text>`; two filled in match when their types do; once checked, every type is settled into one type for the
+  same types, so the compiler and the VM see plain records. A method of a generic type has the type's parameters as
+  its own, and is found through the one declared. A requirement on a type parameter is checked where a value is
+  made. **Chosen here:** `Timer<?U>` in `Timer`'s own methods writes its unit parameter in `< >`. **Not designed
+  yet:** a named unit there, as `Timer<secs>`, since nothing says how a filled-in unit is written in `< >`.
+
+**Not built yet:** D223 to D227 (C68 on). `d135_mut_is_changed` expects `["Gem"]` for a list, where D100 and the
 standard (chapter 6, "Filling in text") show `{"Gem", "Key"}`: built as the standard says, the test sent to the
 design session.
 

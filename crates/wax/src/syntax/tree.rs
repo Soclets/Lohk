@@ -216,6 +216,8 @@ pub struct Family<'a> {
 #[derive(Clone, Debug)]
 pub struct RecordDeclaration<'a> {
     pub name: Word<'a>,
+    /// trace: D222. Its type parameters, in `< >` after its name, when it's generic.
+    pub type_parameters: Vec<TypeParameter<'a>>,
     pub fields: Vec<FieldDeclaration<'a>>,
     /// Its methods, each a procedure whose first parameter is a value of the record (D164).
     pub methods: Vec<Procedure<'a>>,
@@ -233,6 +235,8 @@ pub struct FieldDeclaration<'a> {
 #[derive(Clone, Debug)]
 pub struct OneOfDeclaration<'a> {
     pub name: Word<'a>,
+    /// trace: D222. Its type parameters, in `< >` after its name, when it's generic.
+    pub type_parameters: Vec<TypeParameter<'a>>,
     pub cases: Vec<CaseDeclaration<'a>>,
     /// Its methods, each a procedure whose first parameter is a value of the `one_of` (D164).
     pub methods: Vec<Procedure<'a>>,

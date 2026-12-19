@@ -524,7 +524,7 @@ impl Analysis {
             }
             let found = lines.iter().position(|line| {
                 line.strip_prefix("record ")
-                    .is_some_and(|rest| rest.split([' ', '\n']).next() == Some(record.name.as_str()))
+                    .is_some_and(|rest| rest.split([' ', '\n', '<']).next() == Some(record.name.as_str()))
             });
             let Some(line) = found.and_then(|line| u32::try_from(line).ok()) else { continue };
             self.push_declared_type(&lines, line, &record.name, Kind::Record);
@@ -563,7 +563,8 @@ impl Analysis {
                 continue;
             }
             let found = lines.iter().position(|line| {
-                line.strip_prefix("one_of ").is_some_and(|rest| rest.split(' ').next() == Some(one_of.name.as_str()))
+                line.strip_prefix("one_of ")
+                    .is_some_and(|rest| rest.split([' ', '<']).next() == Some(one_of.name.as_str()))
             });
             let Some(line) = found.and_then(|line| u32::try_from(line).ok()) else { continue };
             self.push_declared_type(&lines, line, &one_of.name, Kind::OneOf);

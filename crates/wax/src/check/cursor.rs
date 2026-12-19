@@ -291,9 +291,10 @@ impl<'a> Checker<'a> {
             _ => {}
         }
         if !in_text {
-            let owner = types.written(type_id);
+            // trace: D222. A filled-in generic type has the methods of the one declared.
+            let owner = types.template_of(type_id);
             for ((method_owner, name), procedure) in &self.methods {
-                if types.written(*method_owner) != owner || members.iter().any(|known| known.name == *name) {
+                if types.resolve(*method_owner) != owner || members.iter().any(|known| known.name == *name) {
                     continue;
                 }
                 let takes_values = self.program.procedure(*procedure).is_some_and(|found| found.parameters.len() > 1);

@@ -836,3 +836,29 @@ fn d218_to_d221_units_to_be_filled_in() {
     let as_unit = refusal("proc odd<?Item: any.type>(a : Float[unit: ?Item])\n    show_msg(\"x\")\nend\n");
     assert!(as_unit.contains("`?Item` stands for a type, so it can't be a unit"), "{as_unit}");
 }
+
+// trace: D222. Generic records and `one_of`s: their types worked out from their values or written, a requirement
+// checked where one is made, one holding itself, one over a unit with a method, compared and kept in a list.
+#[test]
+fn d222_generic_records_and_one_ofs() {
+    let tree = "one_of Tree<?T: any.type>\n    leaf\n    node{left : Tree<?T>, value : ?T, right : Tree<?T>}\n\n    proc size(tree : Tree<?T>) -> Int\n        match tree\n            case leaf\n                return 0\n            case node{left, right}\n                return 1 + (left |> size) + (right |> size);\n        end\n    end\nend\n";
+    let pair = "record Pair<?A: any.type, ?B: any.type>\n    first : ?A\n    second : ?B\nend\n";
+    let uses = "small : _ = Tree.node{left: Tree.leaf, value: \"x\", right: Tree.node{left: Tree.leaf, value: \"y\", right: Tree.leaf}}\nn : _ = small |> size\npairs : List<Pair<Int, Text>> = {Pair{first: 1, second: \"a\"}, Pair{first: 2, second: \"b\"}}\nsame : _ = (pairs[pos: 1]) eq Pair{first: 1, second: \"a\"}\nshow_msg(\"{n} {pairs} {same}\")\n";
+    assert_eq!(
+        shows(&format!("{tree}\n{pair}\n{uses}")),
+        ["2 {Pair{first: 1, second: \"a\"}, Pair{first: 2, second: \"b\"}} true"]
+    );
+    let timer = "record Timer<?U: time>\n    left : Float[unit: ?U]\n\n    proc tick(mut timer : Timer<?U>, dt : Float[unit: ?U])\n        timer.left = _ - dt\n    end\nend\n\nmut t : _ = Timer{left: 2.0 secs}\nt |> tick(0.5 secs)\nshow_msg(\"{t} {t.left}\")\n";
+    assert_eq!(shows(timer), ["Timer{left: 1.5 secs} 1.5 secs"]);
+    let boxed = "record Box<?N: Number>\n    value : ?N\nend\n\nb : _ = Box{value: \"x\"}\nshow_msg(\"{b.value}\")\n";
+    assert!(
+        refusal(boxed).contains("`Box`'s `?N` takes `Number`, but the record is filled in with `Text`"),
+        "{}",
+        refusal(boxed)
+    );
+    let unsaid = "one_of Result<?Value: any.type>\n    ok{value : ?Value}\n    failed{reason : Text}\nend\n\nlost : _ = Result.failed{reason: \"lost\"}\nshow_msg(\"{lost}\")\n";
+    assert!(refusal(unsaid).contains("`lost`'s type can't be worked out"), "{}", refusal(unsaid));
+    let counted =
+        refusal(&format!("{pair}\nbad : Pair<Int> = Pair{{first: 1, second: 2}}\nshow_msg(\"{{bad.first}}\")\n"));
+    assert!(counted.contains("`Pair` takes 2 types in `< >`, as `Pair<Int, Int>`"), "{counted}");
+}

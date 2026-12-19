@@ -413,7 +413,7 @@ fn make_instance(program: &mut Program, generic: ProcedureId, filled: &[TypeId])
     Ok(id)
 }
 
-/// Puts each unit a call worked out in place of the variable that stood for it, in every type (D218).
+/// Puts each unit and type worked out in place of the variable that stood for it, in every type (D218, D222).
 struct SettleUnits<'t> {
     types: &'t mut super::types::TypeTable,
 }
@@ -424,9 +424,10 @@ impl Visit for SettleUnits<'_> {
     }
 }
 
-/// trace: D218. Once every call has worked out its units, each type that held one still to be worked out holds it.
-fn settle_units(program: &mut Program) {
-    if !program.types.works_out_units() {
+/// trace: D218, D222. Once everything is checked, each type that held a unit or a type still to be worked out holds
+/// what was worked out, and each generic record or `one_of` filled in with the same types is the one type.
+fn settle_types(program: &mut Program) {
+    if !program.types.works_out_units() && !program.types.has_generic_types() {
         return;
     }
     let mut top_level = std::mem::take(&mut program.top_level);
@@ -451,10 +452,49 @@ fn settle_units(program: &mut Program) {
 struct Unsettled<'p> {
     program: &'p Program,
     found: Vec<Message>,
+    /// The filled-in generic types already refused, each refused once.
+    reported: Vec<TypeId>,
+}
+
+impl Unsettled<'_> {
+    /// trace: D219, D222. A generic record or `one_of` filled in with a type its type parameter doesn't take,
+    /// refused once, where it's first made.
+    fn filled_in_type(&mut self, type_id: TypeId, place: crate::message::Place) {
+        let types = &self.program.types;
+        let Some((one_of, generic)) = types.generic_of(type_id) else { return };
+        let declared_type = types.template_of(type_id);
+        let Some((_, declared)) = types.generic_of(declared_type) else { return };
+        if self.reported.contains(&types.resolve(type_id)) {
+            return;
+        }
+        for (&filled, &parameter) in generic.args.iter().zip(&declared.args) {
+            let Some(requirement) = types.requirement_of(parameter) else { continue };
+            if !types.is_settled(filled) || types.meets_requirement(filled, requirement) {
+                continue;
+            }
+            let name = if one_of { "the `one_of`" } else { "the record" };
+            let what = format!(
+                "`{}`'s `{}` takes {}, but {name} is filled in with {}",
+                types.written(declared_type).split('<').next().unwrap_or_default(),
+                types.written(parameter),
+                match super::types::unit_limit(requirement) {
+                    Some(Some(_)) => format!("a unit of `{}`", types.requirement_name(requirement)),
+                    _ => format!("`{}`", types.requirement_name(requirement)),
+                },
+                types.describe(filled)
+            );
+            self.reported.push(types.resolve(type_id));
+            self.found.push(Message::refused(place, what).with_why(
+                "a generic record or `one_of` is filled in only with what each of its type parameters takes.",
+            ));
+            return;
+        }
+    }
 }
 
 impl Visit for Unsettled<'_> {
     fn expression(&mut self, expression: &mut Expression) {
+        self.filled_in_type(expression.type_id, expression.place);
         let ExpressionKind::Call { procedure, types, .. } = &expression.kind else { return };
         let Some(generic) = self.program.procedure(*procedure) else { return };
         for (&filled, &parameter) in types.iter().zip(&generic.type_parameters) {
@@ -526,15 +566,16 @@ impl Visit for Unsettled<'_> {
 ///
 /// The refusals, or a stop when there would be too many instances.
 pub fn make_instances(program: &mut Program) -> Result<(), Vec<Message>> {
-    if program.procedures.iter().all(|procedure| procedure.type_parameters.is_empty()) {
+    settle_types(program);
+    let generic_procedures = program.procedures.iter().any(|procedure| !procedure.type_parameters.is_empty());
+    if !generic_procedures && !program.types.has_generic_types() {
         return Ok(());
     }
-    settle_units(program);
     // Every body is looked through for calls whose types are still open, generic ones too.
     let mut top_level = std::mem::take(&mut program.top_level);
     let mut bodies: Vec<Block> =
         program.procedures.iter_mut().map(|procedure| std::mem::take(&mut procedure.body)).collect();
-    let mut unsettled = Unsettled { program, found: Vec::new() };
+    let mut unsettled = Unsettled { program, found: Vec::new(), reported: Vec::new() };
     block(&mut unsettled, &mut top_level);
     for body in &mut bodies {
         block(&mut unsettled, body);
@@ -543,9 +584,9 @@ pub fn make_instances(program: &mut Program) -> Result<(), Vec<Message>> {
     for (procedure, body) in program.procedures.iter_mut().zip(bodies) {
         procedure.body = body;
     }
-    if !found.is_empty() {
+    if !found.is_empty() || !generic_procedures {
         program.top_level = top_level;
-        return Err(found);
+        return if found.is_empty() { Ok(()) } else { Err(found) };
     }
     let mut instances = HashMap::new();
     let mut waiting: Vec<ProcedureId> = (0u32..)

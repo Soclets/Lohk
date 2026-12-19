@@ -848,7 +848,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D161, D218. What a call fills a type parameter in with, to be worked out: a type, or for a unit to be
     /// filled in, a unit, carried as a number type with nothing but that unit.
-    fn filled_in_later(&mut self, parameter: TypeId) -> TypeId {
+    pub(super) fn filled_in_later(&mut self, parameter: TypeId) -> TypeId {
         let is_unit = self.program.types.requirement_of(parameter).and_then(super::types::unit_limit).is_some();
         match self.program.types.fresh_unit() {
             Some(top) if is_unit => self.measured_type(NOTHING, Unit { top, per: None, point: false }),
@@ -1091,7 +1091,11 @@ impl<'a> Checker<'a> {
             Some(requirement) if requirement != super::types::NUMBER => {
                 self.requirement_methods.iter().find(|((of, name), _)| *of == requirement && name == method.text)?.1
             }
-            _ => self.methods.iter().find(|((type_id, name), _)| *type_id == owner && name == method.text)?.1,
+            _ => {
+                // trace: D222. A filled-in generic type has the methods of the one declared.
+                let owner = self.program.types.template_of(owner);
+                self.methods.iter().find(|((type_id, name), _)| *type_id == owner && name == method.text)?.1
+            }
         };
         // trace: D165. A method that changes its value is called on a mutable variable, which it's lent for the call.
         let changes = self.program.procedure(procedure).is_some_and(|found| {
@@ -1152,6 +1156,7 @@ impl<'a> Checker<'a> {
                 let procedure = match &callee.kind {
                     syntax::ExpressionKind::Member { receiver: inner, name } if self.is_value(inner) => {
                         let owner = self.receiver_type(inner)?;
+                        let owner = self.program.types.template_of(owner);
                         self.methods.iter().find(|((type_id, method), _)| *type_id == owner && method == name.text)?.1
                     }
                     _ => {

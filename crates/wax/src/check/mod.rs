@@ -478,12 +478,16 @@ impl<'a> Checker<'a> {
             match host {
                 HostType::Record { name, .. } => {
                     let index = u32::try_from(self.program.types.records.len()).unwrap_or(u32::MAX);
-                    self.program.types.records.push(RecordType { name: name.clone(), fields: Vec::new() });
+                    self.program.types.records.push(RecordType {
+                        name: name.clone(),
+                        fields: Vec::new(),
+                        generic: None,
+                    });
                     self.record_names.insert(name.as_str(), index);
                 }
                 HostType::OneOf { name, .. } => {
                     let index = u32::try_from(self.program.types.one_ofs.len()).unwrap_or(u32::MAX);
-                    self.program.types.one_ofs.push(OneOfType { name: name.clone(), cases: Vec::new() });
+                    self.program.types.one_ofs.push(OneOfType { name: name.clone(), cases: Vec::new(), generic: None });
                     self.one_of_names.insert(name.as_str(), index);
                 }
                 _ => continue,
@@ -563,27 +567,39 @@ impl<'a> Checker<'a> {
             match item {
                 syntax::Item::Record(record) => {
                     let index = u32::try_from(self.program.types.records.len()).unwrap_or(u32::MAX);
-                    self.program.types.records.push(RecordType { name: name.text.to_owned(), fields: Vec::new() });
+                    self.program.types.records.push(RecordType {
+                        name: name.text.to_owned(),
+                        fields: Vec::new(),
+                        generic: None,
+                    });
                     self.record_names.insert(name.text, index);
                     records.push((index, record));
                 }
                 syntax::Item::OneOf(one_of) => {
                     let index = u32::try_from(self.program.types.one_ofs.len()).unwrap_or(u32::MAX);
-                    self.program.types.one_ofs.push(OneOfType { name: name.text.to_owned(), cases: Vec::new() });
+                    self.program.types.one_ofs.push(OneOfType {
+                        name: name.text.to_owned(),
+                        cases: Vec::new(),
+                        generic: None,
+                    });
                     self.one_of_names.insert(name.text, index);
                     one_ofs.push((index, one_of));
                 }
                 _ => {}
             }
         }
+        let parameters_of = self.declare_generic_types(&records, &one_ofs);
         for (index, record) in records {
             // trace: D72. A record can hold a record: it's one bigger value.
+            self.header_parameters = parameters_of.get(&(false, index)).cloned().unwrap_or_default();
             let fields = self.declare_fields(&record.fields);
+            self.header_parameters.clear();
             if let Some(slot) = self.program.types.records.get_mut(index as usize) {
                 slot.fields = fields;
             }
         }
         for (index, one_of) in one_ofs {
+            self.header_parameters = parameters_of.get(&(true, index)).cloned().unwrap_or_default();
             let mut cases: Vec<CaseType> = Vec::new();
             for case in &one_of.cases {
                 if cases.iter().any(|earlier| earlier.name == case.name.text) {
@@ -605,11 +621,43 @@ impl<'a> Checker<'a> {
                     "a `one_of`'s value is exactly one of its cases, listed one per line.",
                 );
             }
+            self.header_parameters.clear();
             if let Some(slot) = self.program.types.one_ofs.get_mut(index as usize) {
                 slot.cases = cases;
             }
         }
         self.refuse_types_holding_themselves(script);
+    }
+
+    /// trace: D222. Each generic type's type parameters, declared before any type's fields, which may fill it in.
+    #[allow(clippy::type_complexity)] // each record's and `one_of`s number with its declaration, as `declare_types` lists them
+    fn declare_generic_types(
+        &mut self,
+        records: &[(u32, &'a syntax::RecordDeclaration<'a>)],
+        one_ofs: &[(u32, &'a syntax::OneOfDeclaration<'a>)],
+    ) -> HashMap<(bool, u32), Vec<TypeId>> {
+        let mut parameters_of: HashMap<(bool, u32), Vec<TypeId>> = HashMap::new();
+        for (one_of, index, declared) in records
+            .iter()
+            .map(|(index, record)| (false, *index, &record.type_parameters))
+            .chain(one_ofs.iter().map(|(index, one_of)| (true, *index, &one_of.type_parameters)))
+        {
+            if declared.is_empty() {
+                continue;
+            }
+            let mut parameters = Vec::new();
+            self.declare_type_parameters(declared, &mut parameters);
+            let generic = Some(types::Generic { template: index, args: parameters.clone() });
+            if one_of {
+                if let Some(slot) = self.program.types.one_ofs.get_mut(index as usize) {
+                    slot.generic = generic;
+                }
+            } else if let Some(slot) = self.program.types.records.get_mut(index as usize) {
+                slot.generic = generic;
+            }
+            parameters_of.insert((one_of, index), parameters);
+        }
+        parameters_of
     }
 
     fn declare_fields(&mut self, declarations: &[syntax::FieldDeclaration<'a>]) -> Vec<(String, TypeId)> {
@@ -997,6 +1045,55 @@ impl<'a> Checker<'a> {
         found
     }
 
+    /// trace: D161, D166, D168, D219, D222. Type parameters as written, each a type of its own taking what its
+    /// requirement says: `any.type`, `Number`, a script's requirement, `any.unit` or a unit group.
+    fn declare_type_parameters(&mut self, declared: &[syntax::TypeParameter<'a>], type_parameters: &mut Vec<TypeId>) {
+        for written in declared {
+            let name = &written.name;
+            if type_parameters.iter().any(|&earlier| self.program.types.written(earlier) == name.text) {
+                self.refuse_why(
+                    name.place,
+                    format!("two type parameters are named `{}`", name.text),
+                    "each type parameter has a name of its own.",
+                );
+                continue;
+            }
+            // trace: D166, D168, D219. `any.type`, `Number`, Wax's own, or one of the script's requirements.
+            let required = match &written.requirement {
+                None => None,
+                Some(requirement) if requirement.text == "any.type" => None,
+                Some(requirement) if requirement.text == "Number" => Some(types::NUMBER),
+                // trace: D218, D219. A unit to be filled in: any, or one of a group's.
+                Some(requirement) if requirement.text == "any.unit" => Some(types::ANY_UNIT),
+                Some(requirement) if !requirement.text.starts_with(char::is_uppercase) => {
+                    let group = self.program.types.unit_groups.iter().position(|group| group.name == requirement.text);
+                    if let Some(group) = group.and_then(|group| u16::try_from(group).ok()) {
+                        Some(types::unit_group_requirement(group))
+                    } else {
+                        self.refuse_why(
+                            requirement.place,
+                            format!("there's no unit group named `{}`", requirement.text),
+                            "a unit to be filled in takes `any.unit`, or a unit group's name, as `time`, for only its units.",
+                        );
+                        None
+                    }
+                }
+                Some(requirement) => {
+                    let found = self.program.types.requirement_names.iter().position(|known| known == requirement.text);
+                    if found.is_none() {
+                        self.refuse_why(
+                            requirement.place,
+                            format!("there's no requirement named `{}`", requirement.text),
+                            "a type parameter takes `any.type`, `any.unit`, `Number`, a requirement the script declares with `requirement`, or a unit group.",
+                        );
+                    }
+                    found.and_then(|found| u32::try_from(found).ok())
+                }
+            };
+            type_parameters.push(self.program.types.new_parameter(name.text, required));
+        }
+    }
+
     /// A type as written, in the script's terms (D30, D31).
     #[allow(clippy::too_many_lines)] // one case per type
     fn written_type(&mut self, written: &syntax::TypeExpression<'a>) -> TypeId {
@@ -1025,6 +1122,9 @@ impl<'a> Checker<'a> {
         // trace: D161. `?Item` is one of the procedure's own type parameters.
         if name.starts_with('?') {
             return self.type_parameter(written);
+        }
+        if let Some((one_of, index, parameters)) = self.generic_type_named(name) {
+            return self.generic_written(written, (one_of, index), &parameters);
         }
         let blank_count = match name {
             "List" | "Array" | "Maybe" => 1,
@@ -1176,6 +1276,87 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+
+    /// trace: D222. A generic record or `one_of` by its name: whether it's a `one_of`, its number and its own type
+    /// parameters.
+    pub(super) fn generic_type_named(&self, name: &str) -> Option<(bool, u32, Vec<TypeId>)> {
+        if let Some(&record) = self.record_names.get(name) {
+            let generic = self.program.types.records.get(record as usize)?.generic.as_ref()?;
+            return Some((false, record, generic.args.clone()));
+        }
+        let &one_of = self.one_of_names.get(name)?;
+        let generic = self.program.types.one_ofs.get(one_of as usize)?.generic.as_ref()?;
+        Some((true, one_of, generic.args.clone()))
+    }
+
+    /// trace: D222. A generic record or `one_of` written with its types in `< >`, as `Pair<Int, Text>`, each type
+    /// unlabelled, as `List<Text>`'s is; where a name is made, its types may be left out for the value to show (D82).
+    fn generic_written(
+        &mut self,
+        written: &syntax::TypeExpression<'a>,
+        (one_of, index): (bool, u32),
+        parameters: &[TypeId],
+    ) -> TypeId {
+        let name = written.name.text;
+        if !written.settings.is_empty() {
+            self.refuse(written.place, format!("`{name}` has no `[ ]`"));
+            return ERROR;
+        }
+        let example: Vec<&str> = parameters.iter().map(|_| "Int").collect();
+        let args = if written.blanks.is_empty() && self.partial_types {
+            parameters.iter().map(|&parameter| self.filled_in_later(parameter)).collect()
+        } else if written.blanks.len() == parameters.len() && written.blanks.iter().all(|(label, _)| label.is_none()) {
+            let blanks: Vec<_> = written.blanks.iter().map(|(_, blank)| blank).collect();
+            let mut args = Vec::with_capacity(blanks.len());
+            for (blank, &parameter) in blanks.into_iter().zip(parameters) {
+                let is_unit = self.program.types.requirement_of(parameter).and_then(types::unit_limit).is_some();
+                args.push(if is_unit { self.unit_blank(blank) } else { self.written_type(blank) });
+            }
+            args
+        } else {
+            let count = parameters.len();
+            self.refuse_why(
+                written.place,
+                format!(
+                    "`{name}` takes {count} type{} in `< >`, as `{name}<{}>`",
+                    if count == 1 { "" } else { "s" },
+                    example.join(", ")
+                ),
+                "a generic record or `one_of` is written with the types it's filled in with, in the order it declares them.",
+            );
+            return ERROR;
+        };
+        self.program.types.filled_in(one_of, index, args)
+    }
+
+    /// trace: D218, D222. A unit parameter's place in a generic type's `< >`, as `Timer<?U>` in `Timer`'s own
+    /// methods: a unit to be filled in, carried as a number type with nothing but that unit.
+    fn unit_blank(&mut self, blank: &syntax::TypeExpression<'a>) -> TypeId {
+        if !blank.name.text.starts_with('?') {
+            self.not_designed(blank.place, "a named unit filling in a generic type's unit in `< >`");
+            return ERROR;
+        }
+        // The unit parameter itself, as the generic type's own type parameters are, so `Timer<?U>` in `Timer`'s
+        // methods is the `Timer` declared.
+        let declared = match self.context.procedure {
+            Some(id) if self.header_parameters.is_empty() => {
+                self.program.procedure(id).map(|procedure| procedure.type_parameters.clone()).unwrap_or_default()
+            }
+            _ => self.header_parameters.clone(),
+        };
+        let found = declared.into_iter().find(|&parameter| {
+            self.program.types.written(parameter) == blank.name.text
+                && self.program.types.requirement_of(parameter).and_then(types::unit_limit).is_some()
+        });
+        found.unwrap_or_else(|| {
+            self.refuse_why(
+                blank.name.place,
+                format!("`{}` isn't one of this procedure's units to be filled in", blank.name.text),
+                "a unit to be filled in is declared in `< >`, as `<?U: time>`, and fills in a generic type's unit, as `Timer<?U>`.",
+            );
+            ERROR
+        })
     }
 
     /// trace: D34
@@ -1528,50 +1709,13 @@ impl<'a> Checker<'a> {
         if let Some((requirement, _)) = self.requirement_owner {
             type_parameters.push(self.program.types.new_parameter("?Self", Some(requirement)));
         }
-        for written in &procedure.type_parameters {
-            let name = &written.name;
-            if type_parameters.iter().any(|&earlier| self.program.types.written(earlier) == name.text) {
-                self.refuse_why(
-                    name.place,
-                    format!("two type parameters are named `{}`", name.text),
-                    "each type parameter has a name of its own.",
-                );
-                continue;
-            }
-            // trace: D166, D168, D219. `any.type`, `Number`, Wax's own, or one of the script's requirements.
-            let required = match &written.requirement {
-                None => None,
-                Some(requirement) if requirement.text == "any.type" => None,
-                Some(requirement) if requirement.text == "Number" => Some(types::NUMBER),
-                // trace: D218, D219. A unit to be filled in: any, or one of a group's.
-                Some(requirement) if requirement.text == "any.unit" => Some(types::ANY_UNIT),
-                Some(requirement) if !requirement.text.starts_with(char::is_uppercase) => {
-                    let group = self.program.types.unit_groups.iter().position(|group| group.name == requirement.text);
-                    if let Some(group) = group.and_then(|group| u16::try_from(group).ok()) {
-                        Some(types::unit_group_requirement(group))
-                    } else {
-                        self.refuse_why(
-                            requirement.place,
-                            format!("there's no unit group named `{}`", requirement.text),
-                            "a unit to be filled in takes `any.unit`, or a unit group's name, as `time`, for only its units.",
-                        );
-                        None
-                    }
-                }
-                Some(requirement) => {
-                    let found = self.program.types.requirement_names.iter().position(|known| known == requirement.text);
-                    if found.is_none() {
-                        self.refuse_why(
-                            requirement.place,
-                            format!("there's no requirement named `{}`", requirement.text),
-                            "a type parameter takes `any.type`, `any.unit`, `Number`, a requirement the script declares with `requirement`, or a unit group.",
-                        );
-                    }
-                    found.and_then(|found| u32::try_from(found).ok())
-                }
-            };
-            type_parameters.push(self.program.types.new_parameter(name.text, required));
+        // trace: D222. A method of a generic record or `one_of` has its type's type parameters too.
+        if let Some((owner, _)) = self.method_owner
+            && let Some((_, generic)) = self.program.types.generic_of(owner)
+        {
+            type_parameters.extend(generic.args.iter().copied());
         }
+        self.declare_type_parameters(&procedure.type_parameters, &mut type_parameters);
         self.header_parameters.clone_from(&type_parameters);
         let mut parameters: Vec<VariableId> = Vec::new();
         for parameter in &procedure.parameters {
