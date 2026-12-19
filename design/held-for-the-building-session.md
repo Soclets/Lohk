@@ -3,6 +3,9 @@
 What the design session owes Seal Opus Claude, held by Tankun's choice ("No, later", 2026-11-25) to be sent in one
 message once the open questions are settled. Removed once sent.
 
+All of the sections below down to "Since the commit checker" are in `design/wax-update-prompt.md` (2026-12-19), for
+Tankun to paste.
+
 ## The bracket change (2026-12-15)
 
 - D228 to D232: `()` for a procedure's parameters, `{}` for listed parts (lists, records, cases, pairs, failures),
