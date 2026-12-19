@@ -309,6 +309,10 @@ impl<'a> Checker<'a> {
         if from_base == HUGE_INT || to_base == HUGE_INT {
             return self.converted_huge(value, (from_base, from), to, target);
         }
+        // trace: D227. A unit never changes which number types mix: an `Int` goes into a `Float` only written out.
+        if from_base == INT && to_base == FLOAT {
+            return Err("an `Int` doesn't become a `Float` by itself, unit or not".to_owned());
+        }
         let Some(size) = self.factor(from, to) else {
             let (from_text, to_text) = (self.program.types.unit_text(from), self.program.types.unit_text(to));
             return Err(format!("`{from_text}` doesn't convert to `{to_text}` by itself"));
@@ -448,12 +452,7 @@ impl<'a> Checker<'a> {
                 Ok(converted) => converted,
                 Err(why) => {
                     if self.program.types.resolve(value.type_id) != self.program.types.resolve(wanted) {
-                        let (found, wanted_text) = (self.describe(value.type_id), self.describe(wanted));
-                        self.refuse_why(
-                            value.place,
-                            format!("this is {found}, but {wanted_text} goes here, and {why}"),
-                            "units of one group convert by themselves only where nothing is lost: into an `Int`, a finer unit; into a `Float`, any unit with a fixed size.",
-                        );
+                        self.refuse_landing(&value, wanted, base, &why);
                         return Self::error(value.place);
                     }
                     value
@@ -504,6 +503,39 @@ impl<'a> Checker<'a> {
             }
             (None, None) => value,
         }
+    }
+
+    /// A value with a unit that doesn't land where another is wanted, and `why`.
+    fn refuse_landing(&mut self, value: &Expression, wanted: TypeId, base: TypeId, why: &str) {
+        let (found, wanted_text) = (self.describe(value.type_id), self.describe(wanted));
+        let found_base = self.program.types.measured(value.type_id).map(|(found_base, _)| found_base);
+        let mut message =
+            Message::refused(value.place, format!("this is {found}, but {wanted_text} goes here, and {why}"));
+        if found_base == Some(INT) && base == FLOAT {
+            // trace: D227. An `Int` with a unit is written as a `Float` where one goes: the number
+            // written out gets its `.0`.
+            message = message.with_why("`Int` and `Float` don't mix quietly, units or not: a number with a point, as `2.0 secs`, is a `Float`, and `be.Float(…)` turns an `Int` into one.");
+            if let ExpressionKind::Int(_) = value.kind
+                && let Some(fixed) = self.with_point(value.place)
+            {
+                message = message.with_fix(fixed);
+            }
+        } else {
+            message = message.with_why("units of one group convert by themselves only where nothing is lost: into an `Int`, a finer unit; into a `Float`, any unit with a fixed size.");
+        }
+        self.messages.push(message);
+    }
+
+    /// trace: D227. The line with the whole number written at `place` given a point, as `2 secs` becoming `2.0 secs`.
+    fn with_point(&self, place: Place) -> Option<String> {
+        let line: Vec<char> = self.source_line(place.line).chars().collect();
+        let start = place.column.checked_sub(1)? as usize;
+        let digits = line.get(start..)?.iter().take_while(|character| character.is_ascii_digit()).count();
+        if digits == 0 {
+            return None;
+        }
+        let end = start + digits;
+        Some(line.get(..end)?.iter().collect::<String>() + ".0" + &line.get(end..)?.iter().collect::<String>())
     }
 
     /// trace: D112. A number written with its unit, as `2 secs` or `120.0 px per secs`.

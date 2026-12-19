@@ -1030,6 +1030,9 @@ pub struct CompiledParameter {
     pub type_id: crate::check::types::TypeId,
     /// The default's value, when the parameter has one (D42).
     pub default: Option<crate::host::Value>,
+    /// trace: D165, D225, D226. A `mut` parameter: the procedure leaves its changed value where it came in, for its
+    /// caller to take back, a host's call included.
+    pub lent: bool,
 }
 
 /// What a call needs of the procedure it calls, kept small and side by side so calls stay fast.

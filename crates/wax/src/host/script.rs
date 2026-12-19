@@ -183,6 +183,8 @@ pub struct Script {
     stopped: Option<Message>,
     /// A finished task's room, kept for the next call to run in.
     spare_task: Option<Task>,
+    /// trace: D226. The values the last call that finished left in its `mut` parameters, in order.
+    changed: Vec<Value>,
     /// The numbers of the built-in failures `missing`, `not_an_int` and `full`.
     failures: [u32; 3],
     /// Loaded from a `.waxc` file (D141).
@@ -244,6 +246,43 @@ fn same_name(known: &str, wanted: &str) -> bool {
 }
 
 /// Whether a Rust type's Wax type is the one a script's value has.
+/// trace: D226. Whether a host's value fits how a parameter crosses, to pick a generic procedure's instance by its
+/// types; a type met again inside itself is checked as the value crosses.
+fn value_fits(value: &Value, crossing: &Crossing, depth: usize) -> bool {
+    if depth > DEEPEST {
+        return false;
+    }
+    match (value, crossing) {
+        (Value::Nothing, Crossing::Nothing)
+        | (Value::Int(_), Crossing::Int)
+        | (Value::Float(_), Crossing::Float)
+        | (Value::Bool(_), Crossing::Bool)
+        | (Value::Text(_), Crossing::Text)
+        | (Value::HugeInt(_), Crossing::HugeInt)
+        | (Value::Decimal(_), Crossing::Decimal)
+        | (Value::HugeDecimal(_), Crossing::HugeDecimal)
+        | (_, Crossing::Itself { .. }) => true,
+        (Value::List(items), Crossing::List(item)) => items.iter().all(|found| value_fits(found, item, depth + 1)),
+        (Value::Dict(pairs), Crossing::Dict(key, value)) => pairs.iter().all(|(found_key, found_value)| {
+            value_fits(found_key, key, depth + 1) && value_fits(found_value, value, depth + 1)
+        }),
+        (Value::Maybe(found), Crossing::Maybe { inner, .. }) => {
+            found.as_ref().is_none_or(|found| value_fits(found, inner, depth + 1))
+        }
+        (Value::Record(found), Crossing::Record { fields, .. }) => {
+            found.len() == fields.len()
+                && found.iter().zip(fields).all(|(found, (_, field))| value_fits(found, field, depth + 1))
+        }
+        (Value::Case { case, fields: found }, Crossing::OneOf { cases, .. }) => {
+            cases.get(*case as usize).is_some_and(|crossing| {
+                found.len() == crossing.fields.len()
+                    && found.iter().zip(&crossing.fields).all(|(found, (_, field))| value_fits(found, field, depth + 1))
+            })
+        }
+        _ => false,
+    }
+}
+
 fn fits(host: &HostType, crossing: &Crossing) -> bool {
     match (host, crossing) {
         (HostType::Nothing, Crossing::Nothing)
@@ -466,6 +505,7 @@ impl Script {
             limits,
             stopped: None,
             spare_task: None,
+            changed: Vec::new(),
             failures,
             from_file,
             debugger: None,
@@ -525,6 +565,7 @@ impl Script {
             limits,
             stopped: None,
             spare_task: None,
+            changed: Vec::new(),
             failures,
             from_file: false,
             debugger: Some(debugger.clone()),
@@ -838,31 +879,38 @@ impl Script {
         self.check_running()?;
         // Borrowed where it lies, with no hold taken on it, which would cost two atomic operations a call (D140).
         let compiled = &self.compiled;
+        // trace: D226. A method is called by its type and name, as `Enemy.take_damage`, with the value first.
         let Some((index, found)) =
             compiled.procedures.iter().enumerate().find(|(_, found)| same_name(&found.name, procedure))
         else {
             return Err(refusal(&self.name, format!("`{}` has no procedure named `{procedure}`", self.name)));
         };
-        // trace: D164. Whether a host calls a script's methods, and how, isn't decided.
-        if found.method {
-            let mut message = Message::not_designed_yet(
-                Place::default(),
-                format!("a host calling `{procedure}`, a method, which a script calls only with a dot"),
-            );
-            message.file = self.name.to_string();
-            return Err(Error::Refused(Messages::one(message)));
-        }
-        // trace: D161. What a host's call to a generic procedure fills its types in with isn't decided.
-        if found.generic {
-            let mut message = Message::not_designed_yet(
-                Place::default(),
-                format!(
-                    "a host calling `{procedure}`, a generic procedure, which needs its types worked out from the host's values"
-                ),
-            );
-            message.file = self.name.to_string();
-            return Err(Error::Refused(Messages::one(message)));
-        }
+        // trace: D161, D226. A generic procedure's types are filled in by the host's arguments, as a script's call
+        // fills them in: the instance they fit.
+        let (index, found) = if found.generic {
+            let fitting = compiled.procedures.iter().enumerate().find(|(_, instance)| {
+                !instance.generic
+                    && same_name(&instance.name, procedure)
+                    && instance.parameters.len() == arguments.len()
+                    && arguments
+                        .iter()
+                        .zip(&instance.parameters)
+                        .all(|(argument, parameter)| value_fits(&argument.value, &parameter.crossing, 0))
+            });
+            let Some(fitting) = fitting else {
+                let mut message = Message::not_built_yet(
+                    Place::default(),
+                    format!(
+                        "a host calling `{procedure}`, a generic procedure, with types no call in the script fills it in with, isn't"
+                    ),
+                );
+                message.file = self.name.to_string();
+                return Err(Error::Refused(Messages::one(message)));
+            };
+            fitting
+        } else {
+            (index, found)
+        };
         // The usual call gives every argument in order with no labels; anything else is matched up by label.
         let plain = arguments.len() == found.parameters.len()
             && arguments
@@ -1026,6 +1074,23 @@ impl Script {
                 Ok(Called::Paused(id))
             }
             Ok(Outcome::Finished) => {
+                // trace: D226. Each `mut` parameter's value goes back to the host with the result.
+                let mut changed = Vec::new();
+                for (position, parameter) in procedure.parameters.iter().enumerate().filter(|(_, found)| found.lent) {
+                    let slot = running.task.stack.get(position + 1).copied().unwrap_or(0);
+                    let value = match plain_value(slot, &parameter.crossing) {
+                        Some(value) => Ok(value),
+                        None => to_value(slot, &parameter.crossing, &self.machine.heap, &self.compiled.layouts),
+                    };
+                    if parameter.crossing.is_reference() {
+                        self.machine.heap.release(slot, &self.compiled.layouts);
+                    }
+                    match value {
+                        Ok(value) => changed.push(value),
+                        Err(error) => return Err(self.stop(Stop::from(error), 0)),
+                    }
+                }
+                self.changed = changed;
                 let slot = running.task.stack.first().copied().unwrap_or(0);
                 // A plain number, a `Bool` or nothing is read straight from its bits; anything else is copied out.
                 let value = if let Some(value) = plain_value(slot, &procedure.result) {
@@ -1044,6 +1109,9 @@ impl Script {
                 }
             }
             Ok(Outcome::Failed(failure)) => {
+                // trace: D224, D226. A call that fails changes nothing: what its `mut` parameters held is let go.
+                self.release_lent(&running);
+                self.changed.clear();
                 self.end_task(&mut running, reuse);
                 Err(Error::Failed(self.compiled.failure_name(failure).to_owned()))
             }
@@ -1072,6 +1140,25 @@ impl Script {
 
     /// Ends a task that ran to its end or failed. The procedure took its arguments over and freed them itself (D15),
     /// so only the stack is left to give back.
+    /// trace: D225, D226. Lets go of what a host's call lent its `mut` parameters, which the procedure leaves for its
+    /// caller rather than letting go itself.
+    fn release_lent(&mut self, running: &Running) {
+        let Some(procedure) = self.compiled.procedures.get(running.procedure) else { return };
+        for (position, parameter) in procedure.parameters.iter().enumerate() {
+            if parameter.lent && parameter.crossing.is_reference() {
+                let slot = running.task.stack.get(position + 1).copied().unwrap_or(0);
+                self.machine.heap.release(slot, &self.compiled.layouts);
+            }
+        }
+    }
+
+    /// trace: D226. The values the last call that finished left in its `mut` parameters, in the order the procedure
+    /// declares them: each is the changed value of what the host gave, as a host only ever holds copies (D15).
+    #[must_use]
+    pub fn changed_values(&self) -> &[Value] {
+        &self.changed
+    }
+
     fn end_task(&mut self, running: &mut Running, reuse: Option<TaskId>) {
         running.task.finish(&mut self.machine.heap);
         // Its room is kept for the next call, unless one is kept already.
@@ -1207,6 +1294,7 @@ impl Script {
         for slot in running.task.held_slots(&self.compiled) {
             self.machine.heap.release(slot, &self.compiled.layouts);
         }
+        self.release_lent(&running);
         running.task.finish(&mut self.machine.heap);
         self.retire(task);
         if running.debug.is_some()
@@ -1479,8 +1567,12 @@ impl Script {
     /// purpose, and [`Error::Stopped`] when the script stops.
     pub fn call<R: FromWax>(&mut self, procedure: &str, arguments: impl Arguments) -> Result<Called<R>, Error> {
         self.check_running()?;
-        let (index, _) = self.procedure(procedure)?;
-        self.check_result::<R>(index)?;
+        let (index, found) = self.procedure(procedure)?;
+        // trace: D226. A generic procedure's result type comes with the instance its arguments pick, checked as the
+        // result comes back.
+        if !found.generic {
+            self.check_result::<R>(index)?;
+        }
         let called = arguments.with_arguments(|arguments| self.call_values(procedure, arguments))?;
         self.typed(called)
     }

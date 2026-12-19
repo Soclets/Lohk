@@ -115,6 +115,12 @@ static const char *SCRIPT =
     "\n"
     "proc names -> List<Text>\n"
     "    return {\"Ann\", \"Bo\"}\n"
+    "end\n"
+    "\n"
+    "proc swap(mut a : Int, mut b : Int)\n"
+    "    old : _ = a\n"
+    "    a = b\n"
+    "    b = old\n"
     "end\n";
 
 static void test_calls(void) {
@@ -129,6 +135,15 @@ static void test_calls(void) {
     CHECK(wax_script_call(script, "fight", NULL, &four, 1, &result, &task) == WAX_OK);
     CHECK(result.kind == WAX_INT && result.as.integer == 10);
     CHECK(the_game.hurt_total == 30 && the_game.calls == 4);
+
+    /* D226: each `mut` parameter's changed value comes back after the call, in order. */
+    wax_arg pair[2] = {{WAX_INT, {.integer = 1}}, {WAX_INT, {.integer = 2}}};
+    CHECK(wax_script_call(script, "swap", NULL, pair, 2, &result, &task) == WAX_OK && result.kind == WAX_NOTHING);
+    CHECK(wax_script_changed_count(script) == 2);
+    wax_arg changed;
+    CHECK(wax_script_changed(script, 0, &changed) == WAX_OK && changed.kind == WAX_INT && changed.as.integer == 2);
+    CHECK(wax_script_changed(script, 1, &changed) == WAX_OK && changed.kind == WAX_INT && changed.as.integer == 1);
+    CHECK(wax_script_changed(script, 2, &changed) == WAX_HOST_MISTAKE);
 
     /* Text through a door both ways. */
     wax_arg name = {WAX_TEXT, {.value = wax_value_text("Ann", 3)}};

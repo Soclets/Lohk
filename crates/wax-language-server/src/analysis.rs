@@ -214,6 +214,9 @@ pub struct Analysis {
     pub read: bool,
     /// Each block's first line and its `end`'s, counting from 0, as the parser read them, for the outline and folding.
     pub blocks: Vec<(u32, u32)>,
+    /// trace: D225. Each argument a call lends a `mut` parameter, so can change: its line and first character,
+    /// counting from 0, and its length.
+    pub changes: Vec<(u32, u32, u32)>,
 }
 
 /// A line with a message's fix written into it: the fix line itself, or the line indented as it says (D63).
@@ -225,6 +228,15 @@ fn fixed_line(message: &Message, line: &str) -> Option<String> {
 }
 
 /// A script's blocks, each its first line and its `end`'s, counting from 0.
+/// trace: D225. Where each argument lent to a `mut` parameter is, counting lines and characters from 0.
+fn changes_of(program: &Program) -> Vec<(u32, u32, u32)> {
+    wax::check::lent_places(program)
+        .into_iter()
+        .filter(|place| place.line > 0)
+        .map(|place| (place.line - 1, place.column.saturating_sub(1), place.width))
+        .collect()
+}
+
 fn blocks_of(script: &wax::syntax::tree::Script) -> Vec<(u32, u32)> {
     script.block_lines.iter().map(|&(start, end)| (start.saturating_sub(1), end.saturating_sub(1))).collect()
 }
@@ -325,6 +337,7 @@ impl Analysis {
                                 &description.unit_groups,
                             );
                             analysis.add_program(&inspection.program);
+                            analysis.changes = changes_of(&inspection.program);
                             break;
                         }
                         Err(next) => line = next.place.line,
@@ -344,6 +357,7 @@ impl Analysis {
         analysis.messages.extend(inspection.messages);
         analysis.add_doors_and_built_ins(doorset);
         analysis.add_program(&inspection.program);
+        analysis.changes = changes_of(&inspection.program);
         analysis.find_uses();
         analysis
     }

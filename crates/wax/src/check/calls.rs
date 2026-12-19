@@ -107,6 +107,14 @@ fn chain_length(expression: &syntax::Expression) -> usize {
     }
 }
 
+/// What a call lends its `mut` parameters (D165, D223, D225): each lent variable's root, by the argument's place and
+/// with its name, and the one part of a variable lent, with the way to it.
+#[derive(Default)]
+struct Lending {
+    roots: Vec<(usize, super::tree::VariableId, String)>,
+    place: Option<(usize, super::tree::Inside)>,
+}
+
 impl<'a> Checker<'a> {
     pub(super) fn call(
         &mut self,
@@ -803,16 +811,29 @@ impl<'a> Checker<'a> {
             return Expression { kind: ExpressionKind::Error, type_id: result, place };
         };
         let mut checked = Vec::new();
+        let mut lending = Lending::default();
         for (position, argument) in bound.iter().enumerate() {
             let parameter_type = parameters.get(position).map_or(ERROR, |&parameter| self.variable_type(parameter));
             let parameter_type =
                 if generic { self.program.types.substitute(parameter_type, &filled) } else { parameter_type };
+            let lent = parameters.get(position).and_then(|&parameter| self.program.variable(parameter));
+            let lent = lent.filter(|parameter| parameter.mutable).map(|parameter| parameter.name.clone());
             match argument.and_then(|index| arguments.get(index)) {
                 Some(entry) => {
                     // A generic procedure's parameter is settled once its type parameters are filled in, so the
                     // argument decides them here (D161).
                     let settled = generic || self.program.types.is_settled(parameter_type);
-                    let value = self.expression(&entry.value, settled.then_some(parameter_type));
+                    let value = match lent {
+                        Some(parameter) => {
+                            let Some(value) = self.lent_argument(name, &parameter, entry, position, &mut lending)
+                            else {
+                                checked.push(Self::error(place));
+                                continue;
+                            };
+                            value
+                        }
+                        None => self.expression(&entry.value, settled.then_some(parameter_type)),
+                    };
                     // trace: D128. An argument Wax can see past a ranged parameter's hard edge is refused while
                     // loading; any other is checked as the procedure starts, where the host's arguments land too.
                     if self.program.types.limits(parameter_type).is_some()
@@ -842,8 +863,115 @@ impl<'a> Checker<'a> {
                 },
             }
         }
-        let types = filled.into_iter().map(|(_, filled)| filled).collect();
-        Expression { kind: ExpressionKind::Call { procedure: id, arguments: checked, types }, type_id: result, place }
+        let types: Vec<TypeId> = filled.into_iter().map(|(_, filled)| filled).collect();
+        self.lend(name, (id, checked, types), lending, result, place)
+    }
+
+    /// trace: D165, D223, D225. An argument a `mut` parameter is lent: a mutable variable, or a part of one a change
+    /// can reach, as `party.leader` or `enemies[pos: 1]`, taken out for the call and put back after it.
+    fn lent_argument(
+        &mut self,
+        name: &str,
+        parameter: &str,
+        entry: &syntax::Entry<'a>,
+        position: usize,
+        lending: &mut Lending,
+    ) -> Option<Expression> {
+        let value = &entry.value;
+        match &value.kind {
+            syntax::ExpressionKind::Name(word) => {
+                let variable = self.lookup(word, value.place)?;
+                if !self.check_changeable(variable, word, value.place) {
+                    return None;
+                }
+                lending.roots.push((position, variable, (*word).to_owned()));
+                Some(Expression {
+                    kind: ExpressionKind::Variable(variable),
+                    type_id: self.variable_type(variable),
+                    place: value.place,
+                })
+            }
+            syntax::ExpressionKind::Member { .. } | syntax::ExpressionKind::Bracketed { .. }
+                if self.is_value(value)
+                    && !matches!(&value.kind, syntax::ExpressionKind::Bracketed { receiver, .. }
+                        if super::expressions::type_path(receiver).is_some()) =>
+            {
+                let (way, root_name, changeable) = self.way_in(value)?;
+                if !changeable {
+                    return None;
+                }
+                if lending.place.is_some() {
+                    self.not_built(value.place, "two parts of variables lent to one call (D225) aren't");
+                    return None;
+                }
+                let part = way.part;
+                lending.roots.push((position, way.root, root_name));
+                lending.place = Some((position, way));
+                Some(Expression {
+                    kind: ExpressionKind::Variable(part),
+                    type_id: self.variable_type(part),
+                    place: value.place,
+                })
+            }
+            _ => {
+                self.refuse_why(
+                    value.place,
+                    format!("`{name}` changes its `{parameter}`, so it's given a mutable variable or a part of one"),
+                    "a `mut` parameter changes what it's given, which then holds the change: a variable made with `mut`, or a field or an item of one, as `party.leader`.",
+                );
+                None
+            }
+        }
+    }
+
+    /// trace: D165, D223, D225. A call that lends: nothing else in it can reach what's lent, and a part lent is
+    /// taken out before the call and put back after it, its other arguments worked out first.
+    fn lend(
+        &mut self,
+        name: &str,
+        (id, mut checked, types): (ProcedureId, Vec<Expression>, Vec<TypeId>),
+        lending: Lending,
+        result: TypeId,
+        place: Place,
+    ) -> Expression {
+        for (position, root, root_name) in &lending.roots {
+            let reached = checked
+                .iter()
+                .enumerate()
+                .any(|(other, argument)| other != *position && super::generics::reads_variable(argument, *root))
+                || lending.roots.iter().any(|(other, other_root, _)| other != position && other_root == root);
+            if reached {
+                self.refuse_why(
+                    place,
+                    format!("`{root_name}` is lent to `{name}`, so nothing else in this call can reach it"),
+                    "while a variable is lent to a `mut` parameter, the call works on it alone, so nothing else in the call reads or changes it.",
+                );
+                return Self::error(place);
+            }
+        }
+        let Some((position, mut way)) = lending.place else {
+            return Expression {
+                kind: ExpressionKind::Call { procedure: id, arguments: checked, types },
+                type_id: result,
+                place,
+            };
+        };
+        for (other, argument) in checked.iter_mut().enumerate() {
+            if other != position {
+                let value = std::mem::replace(argument, Self::error(place));
+                *argument = self.hoist(value, &mut way.lets);
+            }
+        }
+        let call = Expression {
+            kind: ExpressionKind::Call { procedure: id, arguments: checked, types },
+            type_id: result,
+            place,
+        };
+        Expression {
+            kind: ExpressionKind::Inside { path: Box::new(way), change: Box::new(call) },
+            type_id: result,
+            place,
+        }
     }
 
     /// trace: D161, D218. What a call fills a type parameter in with, to be worked out: a type, or for a unit to be
@@ -1097,32 +1225,8 @@ impl<'a> Checker<'a> {
                 self.methods.iter().find(|((type_id, name), _)| *type_id == owner && name == method.text)?.1
             }
         };
-        // trace: D165. A method that changes its value is called on a mutable variable, which it's lent for the call.
-        let changes = self.program.procedure(procedure).is_some_and(|found| {
-            found.parameters.first().and_then(|&first| self.program.variable(first)).is_some_and(|first| first.mutable)
-        });
-        if changes {
-            let syntax::ExpressionKind::Name(name) = &receiver.kind else {
-                self.not_designed(
-                    receiver.place,
-                    format!("calling `{}`, which changes its value, on something other than a variable", method.text),
-                );
-                return Some(Self::error(place));
-            };
-            let Some(variable) = self.lookup(name, receiver.place) else { return Some(Self::error(place)) };
-            if !self.check_changeable(variable, name, receiver.place) {
-                return Some(Self::error(place));
-            }
-            if self.program.procedure(procedure).is_some_and(|found| found.can_fail) {
-                self.not_designed(
-                    place,
-                    format!(
-                        "`{}` changing its value and able to fail, which leaves the variable it's lent undecided",
-                        method.text
-                    ),
-                );
-            }
-        }
+        // trace: D165, D223, D224. What a method that changes its value is called on is lent to it, as any `mut`
+        // parameter's argument is (D225).
         let mut entries = Vec::with_capacity(arguments.len() + 1);
         entries.push(syntax::Entry { label: None, value: receiver.clone() });
         entries.extend(arguments.iter().cloned());
@@ -1136,6 +1240,17 @@ impl<'a> Checker<'a> {
     pub(super) fn receiver_type(&mut self, receiver: &syntax::Expression<'a>) -> Option<TypeId> {
         match &receiver.kind {
             syntax::ExpressionKind::Name(_) | syntax::ExpressionKind::Group(_) => self.peek_type(receiver),
+            // trace: D223. An item of a list or an array, or a `Dict`'s value, as `enemies[pos: 1]`.
+            syntax::ExpressionKind::Bracketed { receiver: held, .. }
+                if super::expressions::type_path(held).is_none() =>
+            {
+                let holder = self.receiver_type(held)?;
+                match self.program.types.get(holder) {
+                    Type::List { item, .. } | Type::Array { item, .. } => Some(*item),
+                    Type::Dict { value, .. } => Some(*value),
+                    _ => None,
+                }
+            }
             syntax::ExpressionKind::Bracketed { receiver: built, .. } => {
                 let path = super::expressions::type_path(built)?;
                 let name = path.first()?.text;

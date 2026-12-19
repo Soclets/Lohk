@@ -805,6 +805,8 @@ fn check_kept(
             if input.flag()? {
                 read_value(input, 0)?;
             }
+            // Whether it's a `mut` parameter (D225).
+            input.flag()?;
         }
         check_crossing(input, 0)?;
         if !in_table(input.u32()?) {
@@ -949,6 +951,7 @@ fn write_procedure(procedure: &CompiledProcedure, out: &mut Writer) {
             }
             None => out.flag(false),
         }
+        out.flag(parameter.lent);
     }
     write_crossing(&procedure.result, out);
     out.u32(procedure.result_type.0);
@@ -972,7 +975,8 @@ fn read_procedure(input: &mut Reader) -> Result<CompiledProcedure, FileError> {
         let crossing = read_crossing(input, 0)?;
         let type_id = crate::check::types::TypeId(input.u32()?);
         let default = if input.flag()? { Some(read_value(input, 0)?) } else { None };
-        parameters.push(CompiledParameter { name, label, crossing, type_id, default });
+        let lent = input.flag()?;
+        parameters.push(CompiledParameter { name, label, crossing, type_id, default, lent });
     }
     let result = read_crossing(input, 0)?;
     let result_type = crate::check::types::TypeId(input.u32()?);

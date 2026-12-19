@@ -445,8 +445,8 @@ impl Visitor for WriteCollector {
     }
 }
 
-/// trace: D165. Finds a method that changes its value called on a top-level variable it also reaches itself, or
-/// through what it calls: while the variable is lent, nothing else touches it.
+/// trace: D165, D223, D225. Finds a top-level variable lent to a `mut` parameter of a procedure that also reaches it
+/// itself, or through what it calls: while the variable is lent, nothing else touches it.
 struct LendChecker<'p> {
     program: &'p super::tree::Program,
     may_reach: &'p [BTreeSet<VariableId>],
@@ -455,28 +455,40 @@ struct LendChecker<'p> {
 
 impl Visitor for LendChecker<'_> {
     fn expression(&mut self, expression: &Expression, _handled: bool) {
-        let ExpressionKind::Call { procedure, arguments, .. } = &expression.kind else { return };
+        // trace: D223. A part lent to a call stands for the variable it's a part of.
+        let (call, part) = match &expression.kind {
+            ExpressionKind::Inside { path, change } => (change.as_ref(), Some((path.part, path.root))),
+            ExpressionKind::Call { .. } => (expression, None),
+            _ => return,
+        };
+        let ExpressionKind::Call { procedure, arguments, .. } = &call.kind else { return };
         let Some(callee) = self.program.procedure(*procedure) else { return };
-        let lends = callee.method
-            && callee
-                .parameters
-                .first()
-                .and_then(|&first| self.program.variable(first))
-                .is_some_and(|first| first.mutable);
-        let Some(ExpressionKind::Variable(lent)) = arguments.first().map(|argument| &argument.kind) else { return };
-        let Some(variable) = self.program.variable(*lent) else { return };
-        if lends
-            && variable.top_level
-            && self.may_reach.get(procedure.0 as usize).is_some_and(|reached| reached.contains(lent))
-        {
-            let method = callee.name.rsplit('.').next().unwrap_or(&callee.name);
-            self.messages.push(
-                Message::refused(
-                    expression.place,
-                    format!("`{method}` reaches `{}` itself, so it can't be called on it", variable.name),
-                )
-                .with_why("while a variable is lent to a method that changes it, nothing else touches it; the method works on the value it's given."),
-            );
+        // trace: D165, D225. Each `mut` parameter's argument is lent.
+        for (argument, &parameter) in arguments.iter().zip(&callee.parameters) {
+            if !self.program.variable(parameter).is_some_and(|parameter| parameter.mutable) {
+                continue;
+            }
+            let ExpressionKind::Variable(lent) = argument.kind else { continue };
+            let lent = match part {
+                Some((part, root)) if part == lent => root,
+                Some(_) => continue,
+                None => lent,
+            };
+            let Some(variable) = self.program.variable(lent) else { continue };
+            if !variable.top_level
+                || !self.may_reach.get(procedure.0 as usize).is_some_and(|reached| reached.contains(&lent))
+            {
+                continue;
+            }
+            let short = callee.name.rsplit('.').next().unwrap_or(&callee.name);
+            let what = if callee.method && callee.parameters.first() == Some(&parameter) {
+                format!("`{short}` reaches `{}` itself, so it can't be called on it", variable.name)
+            } else {
+                format!("`{short}` reaches `{}` itself, so it can't be lent it", variable.name)
+            };
+            self.messages.push(Message::refused(expression.place, what).with_why(
+                "while a variable is lent to a `mut` parameter, nothing else touches it; the procedure works on the value it's given.",
+            ));
         }
     }
 }
@@ -992,13 +1004,12 @@ impl Checker<'_> {
         let mut first = true;
         let mut concerns = Concerns { doors: self.doors, may_fail: false, loops: false };
         // Whether any method changes its value, lent the variable it's called on (D165).
+        // trace: D165, D225. Any procedure with a `mut` parameter lends.
         let lends = self.program.procedures.iter().any(|procedure| {
-            procedure.method
-                && procedure
-                    .parameters
-                    .first()
-                    .and_then(|&first| self.program.variable(first))
-                    .is_some_and(|first| first.mutable)
+            procedure
+                .parameters
+                .iter()
+                .any(|&parameter| self.program.variable(parameter).is_some_and(|found| found.mutable))
         });
         loop {
             let mut changed = false;

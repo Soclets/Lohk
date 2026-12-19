@@ -6,6 +6,7 @@ pub mod cursor;
 mod expressions;
 mod finish;
 mod generics;
+pub use generics::lent_places;
 mod handlers;
 mod names;
 mod numbers;
@@ -1735,14 +1736,8 @@ impl<'a> Checker<'a> {
                 Some(written) => self.written_type(written),
                 None => ERROR,
             };
-            // trace: D165. Only a method's first parameter can be `mut`; others wait on Unio D130's parameter words.
-            let mutable = parameter.mutable && method_of.is_some() && parameters.is_empty();
-            if parameter.mutable && !mutable {
-                self.not_designed(
-                    parameter.name.place,
-                    "a `mut` parameter other than a method's first, whose words Unio D130 leaves open",
-                );
-            }
+            // trace: D165, D225. Any parameter can be `mut`, lent what its call gives it.
+            let mutable = parameter.mutable;
             parameters.push(self.new_variable(Variable {
                 name: parameter.name.text.to_owned(),
                 type_id,

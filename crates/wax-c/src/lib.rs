@@ -1135,6 +1135,59 @@ pub extern "C" fn wax_script_cancel(script: *mut wax_script, task: u64) -> wax_s
     })
 }
 
+/// trace: D226. `wax_script_changed_count`: how many `mut` parameters the last call that finished changed, 0 for a
+/// handle that isn't one.
+#[unsafe(no_mangle)]
+pub extern "C" fn wax_script_changed_count(script: *const wax_script) -> usize {
+    catch_unwind(|| {
+        SCRIPTS.with(|table| {
+            table.borrow().get(number_of(script)).and_then(Option::as_ref).map_or(0, |held| held.changed_values().len())
+        })
+    })
+    .unwrap_or(0)
+}
+
+/// trace: D226. `wax_script_changed`: the value the last call that finished left in its `mut` parameter number
+/// `index`, counted from 0 among them, as a value the host holds, as a result is.
+///
+/// # Safety
+///
+/// `value` is null or points at room for an argument.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wax_script_changed(
+    script: *const wax_script,
+    index: usize,
+    value: *mut wax_arg,
+) -> wax_status {
+    guarded(|| {
+        const CHANGED: &str = "wax_script_changed";
+        let found = SCRIPTS.with(|table| {
+            table
+                .borrow()
+                .get(number_of(script))
+                .and_then(Option::as_ref)
+                .map(|held| held.changed_values().get(index).cloned())
+        });
+        let changed = match found {
+            None => return mistake(&format!("`{CHANGED}`: a script handle that's freed, or was never one")),
+            Some(None) => {
+                return mistake(&format!("`{CHANGED}`: `index` is {index}, but the last call changed fewer values"));
+            }
+            Some(Some(changed)) => changed,
+        };
+        let given = give(changed, false);
+        // SAFETY: the caller promises `value` is null or room for an argument.
+        if unsafe { write(value, given) } {
+            WAX_OK
+        } else {
+            if !matches!(given.kind, INT | FLOAT | BOOL | NOTHING) {
+                VALUES.with(|values| values.borrow_mut().remove(usize::try_from(given.bits).unwrap_or(0)));
+            }
+            nowhere(CHANGED, "value", "the changed value")
+        }
+    })
+}
+
 /// `wax_script_memory_in_use`: 0 for a handle that isn't one.
 #[unsafe(no_mangle)]
 pub extern "C" fn wax_script_memory_in_use(script: *const wax_script) -> usize {

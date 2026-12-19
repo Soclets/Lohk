@@ -70,6 +70,16 @@ struct Function {
     /// Names holding a list or record that are never read again from a statement on, by that statement's address:
     /// the name lets its value go just before it, so a value changed there isn't copied for a name that's done.
     early_releases: HashMap<usize, Vec<VariableId>>,
+    /// trace: D223, D225. Where each part being changed sits in what holds it: the holder's register and the field or
+    /// item, so a part lent to a call takes its new value back there.
+    part_homes: HashMap<VariableId, (Register, PartAt)>,
+}
+
+/// A part's place in what holds it (D62, D223).
+#[derive(Clone, Copy, Debug)]
+enum PartAt {
+    Field(u16),
+    Item { index: Register, zero_based: bool },
 }
 
 /// How float operations are joined into one instruction: the shape, the operations in the order they run, the sides
@@ -857,7 +867,7 @@ impl<'p> Compiler<'p> {
             self.function.locations.insert(parameter, Location::Register(register));
             // A procedure takes its arguments over, so it frees them when it's done (D15). A `mut` first parameter
             // stands for the caller's variable, so its value is left for the caller to take back (D165).
-            let lent = position == 0 && self.changes_first(procedure);
+            let lent = self.is_lent(parameter);
             if !lent && self.program.variable(parameter).is_some_and(|variable| self.is_reference(variable.type_id)) {
                 self.hold(register);
             }
@@ -878,6 +888,7 @@ impl<'p> Compiler<'p> {
                 crossing: self.crossing(variable.type_id),
                 type_id: variable.type_id,
                 default,
+                lent: variable.mutable,
             });
         }
         // `mut copy = parameter` where the parameter is never used again takes the parameter's value over, with
@@ -886,7 +897,7 @@ impl<'p> Compiler<'p> {
             if let StatementKind::Make { variable, value } = &statement.kind
                 && let ExpressionKind::Variable(parameter) = &value.kind
                 && procedure.parameters.contains(parameter)
-                && !(self.changes_first(procedure) && procedure.parameters.first() == Some(parameter))
+                && !self.is_lent(*parameter)
                 && self.is_reference(value.type_id)
                 && self.keeps_in_registers(*variable).is_none()
                 && !self.globals.contains_key(variable)
@@ -1551,17 +1562,21 @@ impl<'p> Compiler<'p> {
             compiler.place = place;
             compiler.emit(Instruction::Own { register: root });
             let mut reached = root;
+            let mut home = None;
             for (item, field) in places.iter().zip(&fields) {
                 let to = compiler.allocate();
                 match (item, field) {
                     (Some((index, true)), _) => {
                         compiler.emit(Instruction::OwnItemAtOffset { to, list: reached, index: *index });
+                        home = Some((reached, PartAt::Item { index: *index, zero_based: true }));
                     }
                     (Some((index, false)), _) => {
                         compiler.emit(Instruction::OwnItemAtPosition { to, list: reached, index: *index });
+                        home = Some((reached, PartAt::Item { index: *index, zero_based: false }));
                     }
                     (None, Some(field)) => {
                         compiler.emit(Instruction::OwnField { to, record: reached, field: *field });
+                        home = Some((reached, PartAt::Field(*field)));
                     }
                     (None, None) => compiler.internal("a step into a part that's neither a field nor a place"),
                 }
@@ -1569,7 +1584,11 @@ impl<'p> Compiler<'p> {
             }
             // The part is read where it sits: its holder is the value it's a part of.
             compiler.function.locations.insert(part, Location::Register(reached));
+            if let Some(home) = home {
+                compiler.function.part_homes.insert(part, home);
+            }
             change(compiler);
+            compiler.function.part_homes.remove(&part);
         });
     }
 
@@ -2733,13 +2752,44 @@ impl<'p> Compiler<'p> {
                 if can_pause || self.debug.is_some() {
                     self.pause_map();
                 }
-                // trace: D165. A method that changes its value leaves it where its first argument went, and the
-                // variable it was called on takes it back.
-                if let Some(callee) = self.program.procedure(*procedure)
-                    && self.changes_first(callee)
-                    && let Some(ExpressionKind::Variable(lent)) = arguments.first().map(|argument| &argument.kind)
-                {
-                    self.take_back(*lent, base.saturating_add(1));
+                // trace: D165, D224, D225. A procedure leaves each `mut` parameter's value where its argument went, and
+                // the variable lent takes it back; after a failure the variable keeps what it had, and the value
+                // left is freed (all or nothing).
+                if let Some(callee) = self.program.procedure(*procedure) {
+                    let lent: Vec<(VariableId, Register)> = (0u32..)
+                        .zip(arguments)
+                        .zip(&callee.parameters)
+                        .filter(|(_, parameter)| self.is_lent(**parameter))
+                        .filter_map(|((position, argument), _)| match argument.kind {
+                            ExpressionKind::Variable(variable) => Some((
+                                variable,
+                                base.saturating_add(Register::try_from(position + 1).unwrap_or(Register::MAX)),
+                            )),
+                            _ => None,
+                        })
+                        .collect();
+                    if !lent.is_empty() {
+                        let can_fail = callee.can_fail;
+                        let fine = can_fail.then(|| self.emit(Instruction::JumpUnlessFailed { offset: 0 }));
+                        let mut done = None;
+                        if let Some(fine) = fine {
+                            for &(variable, register) in &lent {
+                                if self.is_reference(self.variable_type(variable)) {
+                                    self.emit(Instruction::Release { register });
+                                }
+                            }
+                            done = Some(self.emit(Instruction::Jump { offset: 0 }));
+                            let here = self.here();
+                            self.patch(fine, here);
+                        }
+                        for (variable, register) in lent {
+                            self.take_back(variable, register);
+                        }
+                        if let Some(done) = done {
+                            let here = self.here();
+                            self.patch(done, here);
+                        }
+                    }
                 }
                 if !matches!(self.kind(expression.type_id), Type::Nothing) && base != to {
                     self.emit(Instruction::Move { to, from: base });
@@ -3351,18 +3401,34 @@ impl<'p> Compiler<'p> {
     /// The one value a procedure gives back, when the procedure is small enough to be written out in place of a
     /// call to it: its whole body is `return value`, it can't fail or pause, and it isn't already being written
     /// out, as a procedure that calls itself would be.
-    /// trace: D165. Whether a procedure is a method whose `mut` first parameter stands for the variable it's called on.
-    fn changes_first(&self, procedure: &Procedure) -> bool {
-        procedure.method
-            && procedure
-                .parameters
-                .first()
-                .and_then(|&first| self.program.variable(first))
-                .is_some_and(|first| first.mutable)
+    /// trace: D165, D225. Whether a parameter is `mut`, standing for what its call lends it.
+    fn is_lent(&self, parameter: VariableId) -> bool {
+        self.program.variable(parameter).is_some_and(|variable| variable.mutable)
     }
 
     /// trace: D165. Gives a variable lent to a method the value the method left in `from`, freeing the one it had.
     fn take_back(&mut self, variable: VariableId, from: Register) {
+        // trace: D223. A part goes back where it sits in what holds it, which frees the value it replaces.
+        if let Some(&(holder, at)) = self.function.part_homes.get(&variable) {
+            let reference = self.is_reference(self.variable_type(variable));
+            let instruction = match at {
+                PartAt::Field(field) if reference => {
+                    Instruction::SetReferenceField { record: holder, field, value: from }
+                }
+                PartAt::Field(field) => Instruction::SetField { record: holder, field, value: from },
+                PartAt::Item { index, zero_based: true } => {
+                    Instruction::SetItemAtOffset { list: holder, index, value: from }
+                }
+                PartAt::Item { index, zero_based: false } => {
+                    Instruction::SetItemAtPosition { list: holder, index, value: from }
+                }
+            };
+            self.emit(instruction);
+            if let Location::Register(register) = self.location(variable) {
+                self.emit(Instruction::Move { to: register, from });
+            }
+            return;
+        }
         match self.location(variable) {
             Location::Register(register) => {
                 if self.is_reference(self.variable_type(variable)) {
@@ -3393,7 +3459,7 @@ impl<'p> Compiler<'p> {
             || found.can_pause
             || self.current == Some(procedure)
             || self.inlining.contains(&procedure)
-            || self.changes_first(found)
+            || found.parameters.iter().any(|&parameter| self.is_lent(parameter))
         {
             return None;
         }

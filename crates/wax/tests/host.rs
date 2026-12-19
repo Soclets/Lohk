@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use wax::{Called, Doors, Error, Limits, MessageKind, Pause, Script, Wax, labelled};
+use wax::{Argument, Called, Doors, Error, Limits, MessageKind, Pause, Script, Value, Wax, labelled};
 
 /// A record that crosses the doors as a Rust struct (D27).
 #[derive(Wax, Clone, Debug, PartialEq)]
@@ -416,5 +416,40 @@ fn d72_a_type_that_holds_itself_crosses_both_ways() -> Result<(), Box<dyn std::e
     let Called::Finished(back) = compiled.call::<Tree>("mirror", (mirrored,))? else { panic!("paused") };
     assert_eq!(back, tree);
     assert!(compiled.call::<i64>("lines", (deep,)).is_err());
+    Ok(())
+}
+
+// trace: D226. A host calls a method by its type and name, with the value first; gets each `mut` parameter's changed
+// value back with the result; and calls a generic procedure, whose types its arguments fill in.
+#[test]
+fn d226_a_host_calls_methods_and_generic_procedures() -> Result<(), Box<dyn std::error::Error>> {
+    let source = "record Enemy\n    name : Text\n    hp : Int\n\n    proc take_damage(mut enemy : Enemy, amount : Int)\n        enemy.hp = max(_ - amount, 0)\n    end\n\n    proc is_alive(enemy : Enemy) -> Bool\n        return enemy.hp > 0\n    end\n\n    proc hit_hard(mut enemy : Enemy, amount : Int) ! {too_much}\n        enemy.hp = _ - amount\n        if enemy.hp < 0\n            fail too_much\n        end\n    end\nend\n\nproc first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>\n    for_each item in items\n        return Maybe.some{value: item}\n    end\n    return Maybe.none\nend\n\nproc swap(mut a : Int, mut b : Int)\n    old : _ = a\n    a = b\n    b = old\nend\n\nunused ints : _ = first({1, 2})\nunused texts : _ = first({\"x\"})\n";
+    let mut script = Script::load("d226.wax", source, &Doors::new(), LIMITS)?;
+    let goblin = Value::Record(vec![Value::Text("Gob".to_owned()), Value::Int(5)]);
+    let alive = script.call_values("Enemy.is_alive", &[Argument { label: None, value: goblin.clone() }])?;
+    assert!(matches!(alive, Called::Finished(Value::Bool(true))), "{alive:?}");
+    let hit = [Argument { label: None, value: goblin.clone() }, Argument { label: None, value: Value::Int(3) }];
+    assert!(matches!(script.call_values("Enemy.take_damage", &hit)?, Called::Finished(Value::Nothing)));
+    assert_eq!(script.changed_values(), [Value::Record(vec![Value::Text("Gob".to_owned()), Value::Int(2)])]);
+    // trace: D224. A call that fails changes nothing.
+    let hard = [Argument { label: None, value: goblin }, Argument { label: None, value: Value::Int(50) }];
+    assert!(
+        matches!(script.call_values("Enemy.hit_hard", &hard), Err(Error::Failed(failure)) if failure == "too_much")
+    );
+    assert!(script.changed_values().is_empty());
+    let pair = [Argument { label: None, value: Value::Int(1) }, Argument { label: None, value: Value::Int(2) }];
+    assert!(matches!(script.call_values("swap", &pair)?, Called::Finished(Value::Nothing)));
+    assert_eq!(script.changed_values(), [Value::Int(2), Value::Int(1)]);
+    let ints = [Argument { label: None, value: Value::List(vec![Value::Int(7)]) }];
+    let found = script.call_values("first", &ints)?;
+    assert!(matches!(&found, Called::Finished(Value::Maybe(Some(inner))) if **inner == Value::Int(7)), "{found:?}");
+    let texts = [Argument { label: None, value: Value::List(vec![Value::Text("y".to_owned())]) }];
+    let found = script.call_values("first", &texts)?;
+    assert!(
+        matches!(&found, Called::Finished(Value::Maybe(Some(inner))) if **inner == Value::Text("y".to_owned())),
+        "{found:?}"
+    );
+    let typed: Called<Option<i64>> = script.call("first", (vec![4i64, 5],))?;
+    assert!(matches!(typed, Called::Finished(Some(4))));
     Ok(())
 }

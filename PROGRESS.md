@@ -983,14 +983,34 @@ session.
   made. **Chosen here:** `Timer<?U>` in `Timer`'s own methods writes its unit parameter in `< >`. **Not designed
   yet:** a named unit there, as `Timer<secs>`, since nothing says how a filled-in unit is written in `< >`.
 
-**Not built yet:** D223 to D227 (C68 on). `d135_mut_is_changed` expects `["Gem"]` for a list, where D100 and the
+- [x] **C68. Lending** (D223 to D225). Any procedure's parameter can be `mut`; a call lends it a mutable variable, or
+  a part of one a change can reach (a field or an item, any depth, no `Dict` key on the way): the part is taken out
+  before the call, its other arguments worked out first, and the new value set back where it sat (`part_homes` in
+  the compiler); a method on a place is the same lending. Nothing else in the call can reach what's lent (refused),
+  nor can the procedure reach a top-level variable it's lent (D165's check, now for every `mut` parameter and for a
+  part's variable). A procedure leaves each `mut` parameter's value where it came in; the caller takes it back after
+  the call, or, when the call failed, frees it and keeps what it had (D224: all or nothing, at the cost of the copy
+  a change makes anyway). D225's editor marks: the language server sends `wax/changes` with each lent argument's
+  place, which the extension underlines, dotted, with a note on hover. **Chosen here:** more than one part of a
+  variable lent to one call stops as not built yet; a `mut` handler parameter stays not designed (D225 is about
+  procedures).
+- [x] **C69. The host calls methods and generics** (D226). A method by its type and name, `Enemy.take_damage`, the
+  value first; each `mut` parameter's changed value comes back with `Script::changed_values()` after a call that
+  finishes (none after a failure), and from C with `wax_script_changed_count` and `wax_script_changed`; a generic
+  procedure's instance is picked by the host's arguments. **Not built yet:** a host calling a generic procedure with
+  types no call in the script fills it in with, which needs an instance made, and compiled, after loading.
+- [x] **C70. A unit never changes which number types mix** (D227): an `Int` with a unit goes into a `Float` with one
+  only written out, its own unit or another of its group, refused with the number's `.0` as the fix.
+
+**Not built yet:** nothing of D218 to D233 beyond what's named above. `d135_mut_is_changed` expects `["Gem"]` for a list, where D100 and the
 standard (chapter 6, "Filling in text") show `{"Gem", "Key"}`: built as the standard says, the test sent to the
 design session.
 
 **For the design session's message:** D232's example `for_each i in range(from: 1, to: 3)` is refused by D172 (kept,
 as the standard's chapter 5 has it); `goblin |> hit(5) |> heal(2);` in D233 calls `heal` on what `hit` gives, so a
 `mut` method that gives nothing can't be chained (built as written); `frames` filling a `<?U: time>` measured `to
-secs` (above).
+secs` (above); D227's example writes `Decimal[unit: secs]`, but units on a `Decimal` were still open (batch 3 of
+2026-11-25), so they still stop: is D227 deciding them?
 
 ## Questions for the design session
 

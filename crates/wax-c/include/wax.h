@@ -94,6 +94,10 @@ wax_status wax_script_call(wax_script *script, const char *procedure, const char
 wax_status wax_script_resume(wax_script *script, wax_task task, const wax_arg *value, wax_arg *result,
                                wax_task *paused_again);
 wax_status wax_script_cancel(wax_script *script, wax_task task);
+/* D226: the values the last call that finished left in its `mut` parameters, in order, each held by the host as a
+ * result is. A method is called by its type and name, as "Enemy.take_damage", with the value first. */
+size_t wax_script_changed_count(const wax_script *script);
+wax_status wax_script_changed(const wax_script *script, size_t index, wax_arg *value);
 size_t wax_script_memory_in_use(const wax_script *script);
 
 /* ---- compiled files (D141, D153) ---- */

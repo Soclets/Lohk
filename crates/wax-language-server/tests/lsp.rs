@@ -1055,3 +1055,27 @@ fn d201_a_name_is_found_in_every_script() {
     assert!(guards.contains(&("Guard".to_owned(), "records.wax".to_owned())), "{guards:?}");
     assert!(!found(&mut editor, "zzz").iter().any(|(name, _)| name == "patrol"));
 }
+
+// trace: D225. Each argument lent to a `mut` parameter is sent for the editor to mark: a variable, a method's value
+// before `|>`, and a part of a variable.
+#[test]
+fn d225_the_editor_marks_what_a_call_can_change() {
+    let mut editor = Editor::start();
+    let uri = "file:///tmp/wax-lsp-unsaved/changes.wax";
+    let text = "record Enemy\n    hp : Int\n\n    proc take_damage(mut enemy : Enemy, amount : Int)\n        enemy.hp = _ - amount\n    end\nend\n\nproc heal(mut target : Enemy, potion : Int)\n    labels {potion as with}\n    target.hp = _ + potion\nend\n\nmut goblin : _ = Enemy{hp: 3}\nmut party : _ = {Enemy{hp: 4}}\nheal(goblin, with: 5)\ngoblin |> take_damage(1)\nparty[pos: 1] |> take_damage(2)\n";
+    editor.open(uri, text);
+    let changes = editor.last("wax/changes", uri);
+    let spots: Vec<(u32, u32, u32)> = changes
+        .get("spots")
+        .list()
+        .iter()
+        .map(|spot| {
+            (
+                spot.get("line").count().unwrap_or(99),
+                spot.get("start").count().unwrap_or(99),
+                spot.get("end").count().unwrap_or(99),
+            )
+        })
+        .collect();
+    assert_eq!(spots, [(15, 5, 11), (16, 0, 6), (17, 0, 13)], "{}", changes.write());
+}

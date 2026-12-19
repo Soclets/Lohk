@@ -14,6 +14,8 @@ let client;
 const statuses = new Map();
 // The lines where each script can pause, counting from 0 (D52).
 const pauses = new Map();
+// The arguments each script lends a `mut` parameter, which the call can change (D225).
+const changes = new Map();
 // The line the cursor was last said to be on, for each script (D196, D206).
 const cursors = new Map();
 
@@ -86,6 +88,20 @@ function showPauses(decoration, editor) {
     lines.map((line) => ({
       range: new vscode.Range(line, 0, line, 0),
       hoverMessage: 'The script can pause on this line, and other tasks can change shared names meanwhile (D52).',
+    })),
+  );
+}
+
+function showChanges(decoration, editor) {
+  if (!editor || !isWax(editor.document)) {
+    return;
+  }
+  const spots = changes.get(editor.document.uri.toString()) || [];
+  editor.setDecorations(
+    decoration,
+    spots.map(({ line, start, end }) => ({
+      range: new vscode.Range(line, start, line, end),
+      hoverMessage: 'The call can change this: it goes to a `mut` parameter, and takes back what the procedure leaves in it (D225).',
     })),
   );
 }
@@ -221,7 +237,18 @@ async function activate(context) {
     gutterIconSize: 'contain',
   });
   const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  context.subscriptions.push(decoration, statusItem);
+  // trace: D225. An argument a call can change is underlined, dotted, in the text's own colour; it's never a mark in
+  // the problems list, which holds only refusals (D206).
+  const changing = vscode.window.createTextEditorDecorationType({
+    textDecoration: 'underline dotted',
+  });
+  context.subscriptions.push(decoration, statusItem, changing);
+  client.onNotification('wax/changes', ({ uri, spots }) => {
+    changes.set(uri, spots);
+    vscode.window.visibleTextEditors
+      .filter((editor) => editor.document.uri.toString() === uri)
+      .forEach((editor) => showChanges(changing, editor));
+  });
   client.onNotification('wax/pauses', ({ uri, lines }) => {
     pauses.set(uri, lines);
     vscode.window.visibleTextEditors
@@ -244,6 +271,7 @@ async function activate(context) {
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       sendCursor(editor);
       showPauses(decoration, editor);
+      showChanges(changing, editor);
       showStatus(statusItem, editor);
     }),
     vscode.commands.registerCommand('wax.run', () => run(context)),

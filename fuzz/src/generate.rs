@@ -357,6 +357,16 @@ impl Generator {
                 _ => {}
             }
         }
+        // trace: D222. A generic record's method, on a value its types are worked out from.
+        if matches!(kind, Kind::Int | Kind::Text) && self.random.chance(1, 4) {
+            return Some(format!("(Holder{{held: {}}} |> get)", self.value(kind, inner)));
+        }
+        // trace: D218, D221. A unit to be filled in, worked out from the arguments, measured back.
+        if kind == Kind::Float && self.random.chance(1, 4) {
+            let (a, b) = (self.float_literal(), self.float_literal());
+            let unit = *self.random.pick(&["secs", "px", "degs", "ms"]).unwrap_or(&"secs");
+            return Some(format!("(unit_max({a} {unit}, {b} {unit}) to {unit})"));
+        }
         // trace: D166. A generic whose type parameter requires a `Number`.
         if matches!(kind, Kind::Int | Kind::Float) && self.random.chance(1, 3) {
             return Some(format!("generic_bigger({}, {})", self.value(kind, inner), self.value(kind, inner)));
@@ -1139,6 +1149,37 @@ impl Generator {
         self.depth -= 1;
     }
 
+    /// trace: D223, D224, D225. Values lent to `mut` parameters: a method that can fail on a name, a procedure with
+    /// two `mut` parameters, and methods on a list's item and on a field.
+    fn lending(&mut self) {
+        let by = self.int_literal();
+        match self.random.below(4) {
+            0 => {
+                if let Some(hero) = self.changeable_name(Kind::Record) {
+                    self.line(&format!("{hero} |> strain({by}) ?? ignore"));
+                }
+            }
+            1 => {
+                if let (Some(first), Some(second)) =
+                    (self.changeable_name(Kind::Record), self.changeable_name(Kind::Record))
+                    && first != second
+                {
+                    self.line(&format!("hero_swap({first}, {second})"));
+                }
+            }
+            2 => {
+                if let Some(spots) = self.changeable_name(Kind::Spots) {
+                    self.line(&format!("{spots}[pos: 1] |> shift({by})"));
+                }
+            }
+            _ => {
+                if let Some(held) = self.changeable_name(Kind::Crate) {
+                    self.line(&format!("{held}.spot |> shift({by})"));
+                }
+            }
+        }
+    }
+
     fn match_event(&mut self, name: &str, with_bodies: bool) {
         self.line(&format!("match {name}"));
         self.depth += 1;
@@ -1188,7 +1229,7 @@ impl Generator {
         }
         self.budget -= 1;
         let nested = self.depth < 4 && self.budget > 2;
-        match self.random.below(22) {
+        match self.random.below(23) {
             0..=4 => {
                 let kind = self.any_kind();
                 let name = self.fresh();
@@ -1400,6 +1441,7 @@ impl Generator {
                     self.line(&format!("wait(seconds: {seconds})"));
                 }
             }
+            22 if self.wax() => self.lending(),
             18 if self.wax() && nested && !self.visible().any(|name| name.text == "amount") => {
                 if let Some(event) = self.read_name(Kind::Event) {
                     self.freeze(&event, true);
@@ -1665,9 +1707,9 @@ impl Generator {
     #[must_use]
     pub fn script(mut self) -> String {
         if self.wax() {
-            self.out.push_str("requirement Powered\n    proc power(of : ?Self) -> Int\nend\n\nrecord Hero\n    meets {Powered}\n    name : Text\n    hp : Int\n\n    proc power(of_hero : Hero) -> Int\n        return of_hero.hp div.floor 2 + 1\n    end\n\n    proc renamed(of_hero : Hero, new_name : Text) -> Hero\n        return Hero{name: new_name, hp: of_hero.hp}\n    end\n\n    proc heal(mut of_hero : Hero, by : Int)\n        of_hero.hp = _ + by\n    end\nend\n\nrecord Spot\n    x : Int\n    y : Float\n\n    proc size(of_spot : Spot) -> Int\n        return of_spot.x\n    end\nend\n\nrecord Pack\n    items : List<Int>\n    tags : List<Text>\n    stock : Dict<key: Text, value: Int>\nend\n\nrecord Crate\n    pack : Pack\n    spot : Spot\nend\n\none_of Tree\n    leaf\n    node{left : Tree, right : Tree}\n\n    proc size(of_tree : Tree) -> Int\n        match of_tree\n            case leaf\n                return 1\n            case node{left, right}\n                return 1 + (left |> size) + (right |> size);\n        end\n    end\nend\n\nproc tree_size(of : Tree) -> Int\n    match of\n        case leaf\n            return 1\n        case node{left, right}\n            return 1 + tree_size(left) + tree_size(right)\n    end\nend\n\none_of Event\n    idle\n    hurt{amount : Int}\n    healed{amount : Int, by : Text}\nend\n\n");
+            self.out.push_str("requirement Powered\n    proc power(of : ?Self) -> Int\nend\n\nrecord Hero\n    meets {Powered}\n    name : Text\n    hp : Int\n\n    proc power(of_hero : Hero) -> Int\n        return of_hero.hp div.floor 2 + 1\n    end\n\n    proc renamed(of_hero : Hero, new_name : Text) -> Hero\n        return Hero{name: new_name, hp: of_hero.hp}\n    end\n\n    proc heal(mut of_hero : Hero, by : Int)\n        of_hero.hp = _ + by\n    end\n\n    proc strain(mut of_hero : Hero, by : Int) ! {too_low}\n        of_hero.hp = _ - by\n        if of_hero.hp < 0\n            fail too_low\n        end\n    end\nend\n\nrecord Spot\n    x : Int\n    y : Float\n\n    proc size(of_spot : Spot) -> Int\n        return of_spot.x\n    end\n\n    proc shift(mut of_spot : Spot, by : Int)\n        of_spot.x = _ + by\n    end\nend\n\nrecord Pack\n    items : List<Int>\n    tags : List<Text>\n    stock : Dict<key: Text, value: Int>\nend\n\nrecord Crate\n    pack : Pack\n    spot : Spot\nend\n\none_of Tree\n    leaf\n    node{left : Tree, right : Tree}\n\n    proc size(of_tree : Tree) -> Int\n        match of_tree\n            case leaf\n                return 1\n            case node{left, right}\n                return 1 + (left |> size) + (right |> size);\n        end\n    end\nend\n\nproc tree_size(of : Tree) -> Int\n    match of\n        case leaf\n            return 1\n        case node{left, right}\n            return 1 + tree_size(left) + tree_size(right)\n    end\nend\n\none_of Event\n    idle\n    hurt{amount : Int}\n    healed{amount : Int, by : Text}\nend\n\n");
             // trace: D161. Generic procedures, one calling another, filled in with whatever their calls give.
-            self.out.push_str("proc generic_pick<?Item: any.type>(items : List<?Item>, fallback : ?Item) -> ?Item\n    for_each item in items\n        return item\n    end\n    return fallback\nend\n\nproc generic_pair<?Item: any.type>(value : ?Item) -> List<?Item>\n    return {value, value}\nend\n\nproc generic_first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>\n    for_each item in items\n        return Maybe.some{value: item}\n    end\n    return Maybe.none\nend\n\nproc generic_pairs<?Item: any.type>(value : ?Item) -> List<List<?Item>>\n    return generic_pair(generic_pair(value))\nend\n\nproc generic_bigger<?Item: Number>(a : ?Item, b : ?Item) -> ?Item\n    if a > b\n        return a\n    else\n        return b\n    end\nend\n\nproc generic_power<?Thing: Powered>(thing : ?Thing) -> Int\n    return thing |> power\nend\n\n");
+            self.out.push_str("proc generic_pick<?Item: any.type>(items : List<?Item>, fallback : ?Item) -> ?Item\n    for_each item in items\n        return item\n    end\n    return fallback\nend\n\nproc generic_pair<?Item: any.type>(value : ?Item) -> List<?Item>\n    return {value, value}\nend\n\nproc generic_first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>\n    for_each item in items\n        return Maybe.some{value: item}\n    end\n    return Maybe.none\nend\n\nproc generic_pairs<?Item: any.type>(value : ?Item) -> List<List<?Item>>\n    return generic_pair(generic_pair(value))\nend\n\nproc generic_bigger<?Item: Number>(a : ?Item, b : ?Item) -> ?Item\n    if a > b\n        return a\n    else\n        return b\n    end\nend\n\nproc generic_power<?Thing: Powered>(thing : ?Thing) -> Int\n    return thing |> power\nend\n\nproc hero_swap(mut swap_a : Hero, mut swap_b : Hero)\n    old : _ = swap_a.hp\n    swap_a.hp = swap_b.hp\n    swap_b.hp = old\nend\n\nrecord Holder<?T: any.type>\n    held : ?T\n\n    proc get(holder : Holder<?T>) -> ?T\n        return holder.held\n    end\nend\n\nproc unit_max<?U: any.unit>(a : Float[unit: ?U], b : Float[unit: ?U]) -> Float[unit: ?U]\n    if a > b\n        return a\n    else\n        return b\n    end\nend\n\n");
         }
         // trace: D123. Now and then a unit group of the script's own.
         if self.wax() && self.random.chance(1, 3) {

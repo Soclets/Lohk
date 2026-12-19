@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use wax::{Doors, Error, Limits, Script};
+use wax::{Called, Doors, Error, Limits, Script};
 
 const LIMITS: Limits = Limits { steps: 1_000_000, memory: 1 << 20 };
 
@@ -204,7 +204,8 @@ fn d108_d109_d114_maths() {
 
 #[test]
 fn d112_d120_d122_units_convert_where_exact_and_measure_with_in() {
-    let script = "total : _ = 2 secs + 500 ms\nseconds : _ = total to secs\nwait_for : Float[unit: secs] = total\nspeed : _ = 120.0 px per secs\nstep : _ = speed * 0.5 secs\nshow_msg(\"{total} {seconds} {total to ms} {wait_for} {step}\")\n";
+    // trace: D227. An `Int` with a unit goes into a `Float` with one only written out.
+    let script = "total : _ = 2 secs + 500 ms\nseconds : _ = total to secs\nwait_for : Float[unit: secs] = 2500.0 ms\nspeed : _ = 120.0 px per secs\nstep : _ = speed * 0.5 secs\nshow_msg(\"{total} {seconds} {total to ms} {wait_for} {step}\")\n";
     assert_eq!(shows(script), ["2500 ms 2.5 2500 2.5 secs 60.0 px"]);
     assert!(refusal("x : _ = 2 secs + 3 px\nshow_msg(\"{x}\")\n").contains("units of different groups"));
     assert!(refusal("x : _ = 2 secs\ny : _ = x to px\nshow_msg(\"{y}\")\n").contains("isn't measured in `px`"));
@@ -263,7 +264,7 @@ fn d111_a_host_gives_its_doors_and_groups_units() {
     };
     assert_eq!(
         run(
-            "wait(500 ms)\nstarted : _ = now()\nshow_msg(\"{started}\")\npaid : _ = pay(2 dollars)\nshow_msg(\"{paid}\")\n"
+            "wait(500.0 ms)\nstarted : _ = now()\nshow_msg(\"{started}\")\npaid : _ = pay(2 dollars)\nshow_msg(\"{paid}\")\n"
         ),
         Ok(vec!["waited 0.5".to_owned(), "1.5 secs".to_owned(), "200".to_owned()])
     );
@@ -496,8 +497,12 @@ fn d164_methods_are_procs_inside_their_type_called_with_a_dot() {
     let Ok(mut loaded) = Script::load("methods.wax", source, &Doors::new(), LIMITS) else {
         panic!("the script didn't load");
     };
-    let called = loaded.call_values("Enemy.size", &[]);
-    assert!(matches!(&called, Err(Error::Refused(messages)) if messages.text().contains("a method")), "{called:?}");
+    // trace: D226. A host calls a method by its type and name, the value first.
+    let called = loaded.call_values(
+        "Enemy.size",
+        &[wax::Argument { label: None, value: wax::Value::Record(vec![wax::Value::Int(9)]) }],
+    );
+    assert!(matches!(&called, Ok(Called::Finished(wax::Value::Int(9)))), "{called:?}");
 }
 
 // trace: D165. A method whose first parameter is `mut` changes the mutable variable it's called on, and only that.
@@ -513,8 +518,9 @@ fn d165_a_mut_first_parameter_changes_the_variable_it_is_called_on() {
     assert!(refusal(unchanged).contains("proc nudge(spot : Spot)"), "{}", refusal(unchanged));
     let reaching = "record Bag\n    items : List<Text>\n\n    proc put(mut bag : Bag, item : Text)\n        bag.items |> add(item)\n        peek()\n    end\nend\n\nmut bag1 : _ = Bag{items: {}}\nproc peek\n    show_msg(\"{bag1.items}\")\nend\nbag1 |> put(\"a\")\n";
     assert!(refusal(reaching).contains("`put` reaches `bag1` itself"), "{}", refusal(reaching));
-    let elsewhere = "proc bump(mut n : Int)\n    n = n + 1\nend\nmut x : _ = 1\nbump(x)\n";
-    assert!(refusal(elsewhere).contains("a `mut` parameter other than a method's first"), "{}", refusal(elsewhere));
+    // trace: D225. Any procedure's parameter can be `mut`.
+    let elsewhere = "proc bump(mut n : Int)\n    n = n + 1\nend\nmut x : _ = 1\nbump(x)\nshow_msg(\"{x}\")\n";
+    assert_eq!(shows(elsewhere), ["2"]);
 }
 
 // trace: D166, D167. Requirements: none lets any type in, to be kept, passed, compared and shown; `Number` adds maths
@@ -861,4 +867,51 @@ fn d222_generic_records_and_one_ofs() {
     let counted =
         refusal(&format!("{pair}\nbad : Pair<Int> = Pair{{first: 1, second: 2}}\nshow_msg(\"{{bad.first}}\")\n"));
     assert!(counted.contains("`Pair` takes 2 types in `< >`, as `Pair<Int, Int>`"), "{counted}");
+}
+
+// trace: D223, D224, D225. What a `mut` parameter is lent: a mutable variable or a part of one, taken out and put
+// back, left as it was when the call fails, never reached otherwise during the call, and never a value made there.
+#[test]
+fn d223_to_d225_lending() {
+    let enemy = "record Enemy\n    name : Text\n    hp : Int\n\n    proc hit_hard(mut enemy : Enemy, amount : Int) ! {too_much}\n        enemy.hp = _ - amount\n        if enemy.hp < 0\n            fail too_much\n        end\n    end\nend\n\n";
+    let places = format!(
+        "{enemy}mut party : _ = {{Enemy{{name: \"Gob\", hp: 30}}, Enemy{{name: \"Orc\", hp: 50}}}}\nparty[pos: 2] |> hit_hard(60) ?? ignore\nparty[pos: 1] |> hit_hard(10) ?? ignore\nshow_msg(\"{{party}}\")\n"
+    );
+    assert_eq!(shows(&places), ["{Enemy{name: \"Gob\", hp: 20}, Enemy{name: \"Orc\", hp: 50}}"]);
+    let fixed = format!(
+        "{enemy}party : _ = {{Enemy{{name: \"Gob\", hp: 30}}}}\nparty[pos: 1] |> hit_hard(1) ?? ignore\nshow_msg(\"{{party}}\")\n"
+    );
+    assert!(
+        refusal(&fixed).contains("`party` can't be given a new value") || refusal(&fixed).contains("mut party"),
+        "{}",
+        refusal(&fixed)
+    );
+    let swap = "record Enemy\n    hp : Int\nend\n\nproc swap_hp(mut a : Enemy, mut b : Enemy)\n    old : _ = a.hp\n    a.hp = b.hp\n    b.hp = old\nend\n\nmut goblin : _ = Enemy{hp: 3}\n";
+    let twice = refusal(&format!("{swap}swap_hp(goblin, goblin)\nshow_msg(\"{{goblin.hp}}\")\n"));
+    assert!(twice.contains("`goblin` is lent to `swap_hp`, so nothing else in this call can reach it"), "{twice}");
+    let made = refusal(&format!("{swap}swap_hp(goblin, Enemy{{hp: 4}})\nshow_msg(\"{{goblin.hp}}\")\n"));
+    assert!(made.contains("`swap_hp` changes its `b`, so it's given a mutable variable or a part of one"), "{made}");
+    let heal = "record Enemy\n    hp : Int\nend\n\nproc heal(mut target : Enemy, potion : Int)\n    target.hp = _ + potion\nend\n\nmut goblin : _ = Enemy{hp: 3}\n";
+    let reads = refusal(&format!("{heal}heal(goblin, goblin.hp)\nshow_msg(\"{{goblin.hp}}\")\n"));
+    assert!(reads.contains("`goblin` is lent to `heal`, so nothing else in this call can reach it"), "{reads}");
+    let reaching = format!(
+        "{heal}proc peek -> Int\n    return goblin.hp\nend\nproc heal_more(mut target : Enemy)\n    target.hp = _ + peek()\nend\nheal_more(goblin)\nshow_msg(\"{{goblin.hp}}\")\n"
+    );
+    assert!(
+        refusal(&reaching).contains("`heal_more` reaches `goblin` itself, so it can't be lent it"),
+        "{}",
+        refusal(&reaching)
+    );
+}
+
+// trace: D227. A unit never changes which number types mix: an `Int` with a unit goes into a `Float` with one only
+// written out, its own unit or another of its group, with the `.0` as the fix.
+#[test]
+fn d227_an_int_with_a_unit_goes_into_a_float_only_written_out() {
+    let pause = "proc pause(time : Float[unit: secs])\n    show_msg(\"{time}\")\nend\n\n";
+    let same = refusal(&format!("{pause}pause(2 secs)\n"));
+    assert!(same.contains("`pause(2.0 secs)`") && same.contains("don't mix quietly, units or not"), "{same}");
+    let other = refusal(&format!("{pause}pause(2000 ms)\n"));
+    assert!(other.contains("`pause(2000.0 ms)`"), "{other}");
+    assert_eq!(shows(&format!("{pause}pause(2.0 secs)\npause(be.Float(2) * 1.0 secs)\n")), ["2.0 secs", "2.0 secs"]);
 }

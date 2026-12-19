@@ -503,6 +503,31 @@ impl Server {
                     ("lines", Json::List(document.analysis.pause_lines().into_iter().map(Json::from).collect())),
                 ]),
             ),
+            // trace: D225. The arguments a call can change, each lent to a `mut` parameter, for the editor to mark.
+            notification(
+                "wax/changes",
+                object([
+                    ("uri", uri.into()),
+                    (
+                        "spots",
+                        Json::List(
+                            document
+                                .analysis
+                                .changes
+                                .iter()
+                                .map(|&(line, start, length)| {
+                                    let written = lines.get(line as usize).copied().unwrap_or("");
+                                    object([
+                                        ("line", line.into()),
+                                        ("start", text::utf16_of(written, start).into()),
+                                        ("end", text::utf16_of(written, start + length).into()),
+                                    ])
+                                })
+                                .collect(),
+                        ),
+                    ),
+                ]),
+            ),
             notification(
                 "wax/status",
                 object([

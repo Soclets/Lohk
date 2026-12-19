@@ -223,6 +223,53 @@ fn expression(visit: &mut dyn Visit, expression_: &mut Expression) {
     visit.expression(expression_);
 }
 
+/// trace: D225. Where each argument lent to a `mut` parameter is written, for an editor to mark what a call can
+/// change: every call's in the top level and in every procedure, instances aside.
+#[must_use]
+pub fn lent_places(program: &Program) -> Vec<crate::message::Place> {
+    struct Lent<'p> {
+        program: &'p Program,
+        places: Vec<crate::message::Place>,
+    }
+    impl Visit for Lent<'_> {
+        fn expression(&mut self, expression: &mut Expression) {
+            let ExpressionKind::Call { procedure, arguments, .. } = &expression.kind else { return };
+            let Some(callee) = self.program.procedure(*procedure) else { return };
+            for (argument, &parameter) in arguments.iter().zip(&callee.parameters) {
+                if self.program.variable(parameter).is_some_and(|found| found.mutable) {
+                    self.places.push(argument.place);
+                }
+            }
+        }
+    }
+    let mut lent = Lent { program, places: Vec::new() };
+    let mut top_level = program.top_level.clone();
+    block(&mut lent, &mut top_level);
+    for procedure in program.procedures.iter().filter(|procedure| procedure.instance_of.is_none()) {
+        let mut body = procedure.body.clone();
+        block(&mut lent, &mut body);
+    }
+    lent.places.sort_by_key(|place| (place.line, place.column));
+    lent.places.dedup();
+    lent.places
+}
+
+/// Whether an expression reads a variable anywhere in it.
+pub(super) fn reads_variable(expression_: &Expression, variable: VariableId) -> bool {
+    struct Finds {
+        variable: VariableId,
+        found: bool,
+    }
+    impl Visit for Finds {
+        fn variable(&mut self, read: &mut VariableId) {
+            self.found |= *read == self.variable;
+        }
+    }
+    let mut finds = Finds { variable, found: false };
+    expression(&mut finds, &mut expression_.clone());
+    finds.found
+}
+
 /// Puts concrete types in place of a generic procedure's type parameters, and gives each of its own names a new
 /// name of the instance's own, leaving the top level's names as they are.
 struct Fill<'p> {
