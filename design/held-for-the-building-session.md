@@ -3,6 +3,12 @@
 What the design session owes Seal Opus Claude, held by Tankun's choice ("No, later", 2026-11-25) to be sent in one
 message once the open questions are settled. Removed once sent.
 
+## Since the update prompt (2026-12-19)
+
+- D235: `name = value` where no `name` exists says "there's no variable `scroe` to change", with no `fix:`; `why:` shows
+  how a new variable is made. The editor offers no one-click fix for it either.
+- `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
+
 ## Since the commit checker (2026-11-30)
 
 All of these are in `design/wax-editor-prompt.md` (2026-11-30), for Tankun to paste:

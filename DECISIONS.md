@@ -6350,6 +6350,8 @@ memories, bro. That should be in the hook", "What does "and argue from them by n
 "Back to `x: _ = 19`: making a name needs a type or `_` (D179's "assumed"), and plain `x = 19` only ever changes a
 `mut` name.", the owner chose: "yup"
 
+(Changed by D235: `x = value` where no `x` exists says there's no variable `x` to change, with no `fix:`.)
+
 ## D210. A procedure is its description, which never runs, and its body, which does
 
 2026-11-30.
@@ -7130,3 +7132,33 @@ scripts run sealed off, touching only what the host opens to them (D11). Its fol
 
 **Tankun's words.** Tankun: "Kinda want to rename NginWax to NginSeal, since it's a sealed game engine" Asked "The
 engine is NginSeal again, changing D183?", the owner chose: "Y, and put prompt on clip"
+
+## D235. Changing a name that doesn't exist says so, with no `fix:`
+
+2026-12-21.
+
+**Chosen.** `name = value` where no variable `name` exists is still refused (D209), but its message says what's wrong
+instead of offering a fix, and the way to make a new variable moves to `why:`:
+
+```
+refused: game.wax:2:1, line 2 column 1
+ 2 | scroe = score + 5
+   | ^^^^^
+ what:    there's no variable `scroe` to change
+ why:     `name = value` changes a mutable variable. Making a new one writes its type, or `_`, as `scroe : _ = score + 5`.
+```
+
+A `fix:` stands in place of `what:` only when there's exactly one fix (Unio D54, taken by D26). Here there are two,
+correcting a misspelled name and making a new variable, and Wax can't know which was meant.
+
+**Weighed.**
+- `scroe : _ = score + 5` as the fix, as D209 had it. For a typo, following it keeps the typo and leads to a second
+  refusal, that `scroe` is never used. Mult's Claude found this, trying Wax with Mult.
+- "Did you mean `score`?", as Mult's Claude suggested. It's a guess, and a wrong guess is worse than none (Unio D54).
+- The cost: a writer who did want a new variable no longer gets it as a fix to click, only its form in `why:`.
+
+**Why this won.** The message points at the misspelled name, says only what's certain, and still shows how to make a
+new variable.
+
+**Tankun's words.** Asked "Change D209's message to say there's no variable `scroe`, with no `fix:`?", the owner chose:
+"Y"

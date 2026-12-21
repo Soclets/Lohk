@@ -25,10 +25,12 @@ Every message goes to the host two ways (D26):
 refused: goblin.wax:4:5, line 4 column 5
  4 |     tires = tries + 1
    |     ^^^^^
- what:    `tires` is never used
+ what:    there's no variable `tires` to change
+ why:     `name = value` changes a mutable variable. Making a new one writes its type, or `_`, as `tires : _ = tries + 1`.
 ```
 
 The wording follows Unio's rules: plain sentences, no error codes, no "did you mean" guesses (Unio D54).
+A `fix:` is given only when there's exactly one; otherwise `what:` says what's wrong (Unio D54, D235).
 
 **Not decided:** each message's wording; a kind for a script stopped by a limit; how `?? crash`'s message reads in a
 script.

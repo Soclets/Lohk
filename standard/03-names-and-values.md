@@ -20,7 +20,8 @@ as they are. The first three make a variable; the last changes one.
 - **`_` can stand for part of a type,** with the rest written, as `best : List<_> = {3, 12, 7}` (D209); a written type
   may leave out the parts the value shows, as `board : Array[len: 64] = {all: 0}` (D82).
 - **`name = value` only changes a variable,** which is allowed only if it's mutable, made with `mut` (D2). Where no
-  variable `name` exists, it's refused, with `name : _ = value` as the fix (D209).
+  variable `name` exists, it's refused, saying there's no variable `name` to change, with no fix offered, since a
+  misspelled name and a new variable are both possible; `why:` shows how a new one is made (D209, D235).
 - **A mutable variable must be changed somewhere,** by `=`, a method that changes it, or a change deep inside it, or
   it's refused, with removing `mut` as the fix (D135).
 - **A variable that's made and never read is refused,** saying plainly that it's never used, with no guess at what was
