@@ -1,6 +1,6 @@
-mut stock : Dict<key: Text, value: Int> = {"sword": 1, "potion": 3}
-stock[key: "potion"] = 4
-stock[key: "shield"] = 2
+mut stock : Dict<key: Text, value: Int> <- {"sword": 1, "potion": 3}
+stock[key: "potion"] <- 4
+stock[key: "shield"] <- 2
 potions : _ = stock[key: "potion"] ?? 0
 axes : _ = stock[key: "axe"] ?? 0
 show_msg("{potions} potions, {axes} axes")

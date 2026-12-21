@@ -26,9 +26,9 @@ Unio's standard, chapter 5, has the rules in full.
 ## `while` and `break`
 
 ```
-mut tries : _ = 0
+mut tries : _ <- 0
 while tries < 7 and not won
-    tries = tries + 1
+    tries <- tries + 1
 end
 ```
 

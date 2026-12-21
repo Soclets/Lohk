@@ -1,10 +1,10 @@
 # 2. Lines and blocks
 
 ```
-mut tries : _ = 0
+mut tries : _ <- 0
 while tries < 3
     show_msg("Try {tries}")
-    tries = tries + 1
+    tries <- tries + 1
 end
 ```
 

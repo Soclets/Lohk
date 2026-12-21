@@ -3,11 +3,11 @@ record Enemy
     hp : Int
 end
 
-mut goblin : _ = Enemy{name: "Goblin", hp: 30}
-goblin.hp = goblin.hp - 5
+mut goblin : _ <- Enemy{name: "Goblin", hp: 30}
+goblin.hp <- goblin.hp - 5
 show_msg("{goblin.name} has {goblin.hp} HP")
 
 orc : _ = Enemy{name: "Orc", hp: 50}
-mut copy : _ = orc
-copy.hp = 10
+mut copy : _ <- orc
+copy.hp <- 10
 show_msg("{orc.hp} {copy.hp}")

@@ -1,6 +1,6 @@
-mut total : _ = 0
+mut total : _ <- 0
 for round from 1 to 3
-    total = _ + round
+    total <- _ + round
 end
 names : _ = {"Ann", "Bo", "Cy"}
 for i from 0 before names.len

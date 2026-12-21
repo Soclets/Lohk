@@ -3,14 +3,14 @@ record Enemy
     hp : Int
 
     proc hit_hard(mut enemy : Enemy, amount : Int) ! {too_much}
-        enemy.hp = _ - amount
+        enemy.hp <- _ - amount
         if enemy.hp < 0
             fail too_much
         end
     end
 end
 
-mut goblin : _ = Enemy{name: "Gob", hp: 30}
+mut goblin : _ <- Enemy{name: "Gob", hp: 30}
 goblin |> hit_hard(50) ?? ignore
 show_msg("{goblin.hp}")
 goblin |> hit_hard(10) ?? ignore

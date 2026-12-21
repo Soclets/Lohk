@@ -6352,6 +6352,8 @@ memories, bro. That should be in the hook", "What does "and argue from them by n
 
 (Changed by D235: `x = value` where no `x` exists says there's no variable `x` to change, with no `fix:`.)
 
+(Changed by D237: a `mut` name is made and changed with `<-`, as `mut tries : _ <- 0` and `tries <- _ + 1`.)
+
 ## D210. A procedure is its description, which never runs, and its body, which does
 
 2026-11-30.
@@ -7186,3 +7188,43 @@ it is understood.
 
 **Tankun's words.** Tankun: "Still not unsafe?" Asked "When running a script, hold those two until everything else is
 fixed?", the owner chose: "Y"
+
+## D237. `=` is for good, and `<-` puts a value into a name that can change
+
+2026-12-21.
+
+**Chosen.** Making and changing names no longer share `=`, as in Cyborg (its D495):
+- **`=` says what a name is, for good:** `max_hp : _ = 30`, `unused saved : _ = save(game) ?? 0`. It's also what a
+  definition uses, as `_::dollars = 100 cents`.
+- **`<-` puts a value into a name that can change,** both where a `mut` name is made and wherever it, or any part of it,
+  is changed:
+
+```
+max_hp : _ = 30
+mut hp : _ <- 30
+hp <- 20
+hp <- _ - 1
+goblin.hp <- 10
+stock[key: "potion"] <- 4
+```
+
+- **A mismatch is refused:** `mut hp : _ = 30`, `hp : _ <- 30` with no `mut`, and `hp = 20` for a change. Where `hp`
+  exists and is `mut`, the last has exactly one fix, `hp <- 20`; the others get a `fix:` only where there's exactly one
+  (D235).
+- **`<-` has a space on each side,** as every operator has (D63), so `hp <-5` is refused, and `hp < -5` compares.
+- **D235's message** keeps its `what:`, and its `why:` begins "`name <- value` changes a mutable variable".
+
+`mut` stays, written once where the name is made. Without it, `hp : _ <- 30` and `hp : _ = 30` would differ by one
+symbol. This changes the spelling D2 and D209 gave to changing a name, and nothing about when a change is allowed.
+
+**Weighed.**
+- `=` for both, as before. In maths `=` never means "becomes", so `hp = hp - 1` reads as something that can't be true.
+- The cost: `hp = 20` is what Lua and JavaScript write, and many scripts will come from people used to them. The refusal
+  shows the fix.
+- `immut` on every name that never changes, as Cyborg took the same day (its D499). `=` already says it.
+
+**Why this won.** The symbol alone shows whether a line fixes a value or changes one, and `=` means what it means in
+maths. It's Cyborg's rule too, so one habit serves both.
+
+**Tankun's words.** Tankun: "Wait, so that means Wax hasn't taken the Cyborg `=` v. `<-` yet? Oh fuck, msg Cyborg to
+ask" Tankun: "Did Wax swicth yet?" Asked "Switch Wax to `=` for good and `<-` for change?", the owner chose: "Y"

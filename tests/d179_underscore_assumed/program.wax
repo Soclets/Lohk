@@ -24,15 +24,15 @@ group.unit coins
 end
 
 proc best_level(name : Text) -> Int
-    level = load_level(name) ?? _::^give_up
+    level <- load_level(name) ?? _::^give_up
     return level * 10
 end
 
-mut level : _ = 3
-level = load_level("swamp") ?? _::start_over
+mut level : _ <- 3
+level <- load_level("swamp") ?? _::start_over
 show_msg("{level}")
 bonus : _ = load_level("cave") ?? level_failed::start_over
-level = _ + bonus
+level <- _ + bonus
 show_msg("{level}")
 high : _ = best_level("cave")
 low : _ = best_level("swamp")

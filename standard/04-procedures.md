@@ -14,7 +14,7 @@ as they are (D20, D21, D45).
 
 ```
 proc on_hit(points : Int)
-    score = score + points
+    score <- score + points
 end
 
 proc average(a : Float, b : Float) -> Float
@@ -196,7 +196,7 @@ proc heal(hp : Int, amount : Int, times : Int) -> Int
 end
 
 // means heal(hp, by: 10, times: 1)
-hp = heal(hp, by: 10)
+hp <- heal(hp, by: 10)
 ```
 
 - **Only labelled parameters can have a default** (D42).

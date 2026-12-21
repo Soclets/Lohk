@@ -4,17 +4,17 @@ one_of Event
     healed{amount : Int, by : Text}
 end
 
-mut hp : _ = 30
+mut hp : _ <- 30
 
 proc handle(event : Event)
     match event
         case idle
             show_msg("nothing happens")
         case hurt{amount}
-            hp = hp - amount
+            hp <- hp - amount
             show_msg("hurt for {amount}, {hp} left")
         case healed{amount, by}
-            hp = hp + amount
+            hp <- hp + amount
             show_msg("{by} healed {amount}, {hp} left")
     end
 end

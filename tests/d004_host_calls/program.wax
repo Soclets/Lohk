@@ -1,7 +1,7 @@
-mut hp : _ = 30
+mut hp : _ <- 30
 show_msg("loaded")
 
 proc on_hit(amount : Int)
-    hp = hp - amount
+    hp <- hp - amount
     show_msg("hit for {amount}, {hp} left")
 end

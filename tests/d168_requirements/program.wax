@@ -23,9 +23,9 @@ record Item
 end
 
 proc best_score<?Thing: Scored>(things : List<?Thing>) -> Int
-    mut top : _ = 0
+    mut top : _ <- 0
     for_each thing in things
-        top = max(_, thing |> score)
+        top <- max(_, thing |> score)
     end
     return top
 end

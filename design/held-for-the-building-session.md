@@ -9,6 +9,9 @@ message once the open questions are settled. Removed once sent.
   how a new variable is made. The editor offers no one-click fix for it either.
 - D236: on loading, "never used" and "never changed" are shown only when nothing else is refused; the editor's marks
   stay as D206 and D207 have them.
+- D237: `=` is for good, and `<-` makes and changes a `mut` name, through the parser, messages and fixes, formatter,
+  fuzzer, Unio translator, language server, extension colouring and tours. 21 tests were rewritten on 2026-12-21, only
+  in this: turning each ` <- ` back into ` = ` gives the test as it was.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)

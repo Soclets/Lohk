@@ -63,12 +63,12 @@ examples in Wax's syntax (README).
   a smaller one it can fail with `full`, as `big_bag ?? {}`; a literal longer than its `len.max` is refused (D73).
 
 ```
-mut bag : List<Text>[len.max: 10] = {}
+mut bag : List<Text>[len.max: 10] <- {}
 board : Array<Int>[len: 64] = {all: 0}
 ```
 
 A name's type can be written after it, as `name : Type = value`. It's optional, and required only when the value can't
-say the type, as with an empty list: `mut bag : _ = {}` is refused (D30).
+say the type, as with an empty list: `mut bag : _ <- {}` is refused (D30).
 
 A written type can leave out what the value shows and write only the rest, such as a length the value can't give:
 `board : Array[len: 64] = {all: 0}` takes `Int` from the `0`. What the value doesn't show must still be written, as
@@ -142,14 +142,14 @@ An inexact ratio is written with `~`, as a `Float` is.
 An `Int` or a `Float` can be given a lowest and a highest value as type settings (D107):
 
 ```
-mut gold : Int[min: 0] = 0
-mut hp : Int[min.clamp: 0, max.clamp: 100] = 100
-mut speed : Float[min: 0.0, max: 12.5] = 0.0
+mut gold : Int[min: 0] <- 0
+mut hp : Int[min.clamp: 0, max.clamp: 100] <- 100
+mut speed : Float[min: 0.0, max: 12.5] <- 0.0
 ```
 
 - **`min:` and `max:` are hard limits:** storing a value outside them stops the script with a failed check, and one
   Wax can see while loading, as `gold : Int[min: 0] = -5`, is refused (D18, D54, D107).
-- **`min.clamp:` and `max.clamp:` pull a value back to that edge** each time one is stored, so `hp = hp - 150` leaves
+- **`min.clamp:` and `max.clamp:` pull a value back to that edge** each time one is stored, so `hp <- hp - 150` leaves
   `hp` at 0. Each edge chooses for itself (D107).
 - **A ranged number is its type plus a check:** a plain `Int` goes into an `Int[min: 0]` freely, checked or pulled
   back as it lands, and comes out with nothing to do. It lands wherever a value is stored: a name, a field, a list
@@ -174,15 +174,15 @@ record Enemy
     y : Float
 end
 
-mut goblin : _ = Enemy{name: "Goblin", hp: 30, x: 0.0, y: 0.0}
-goblin.hp = goblin.hp - 5
+mut goblin : _ <- Enemy{name: "Goblin", hp: 30, x: 0.0, y: 0.0}
+goblin.hp <- goblin.hp - 5
 ```
 
 - **`record Name` declares a record,** its fields one per line, each with its type, closed by `end` (D20, D27).
 - **It's built with `{ }`, naming every field (D228);** a field left out is refused (D27).
 - **A field is read with `.field`,** and changed only through a `mut` name. A record is a value: `b : _ = a` gives `b`
   its own copy (D15, D27).
-- **A change can reach through any depth of fields and positions** of a `mut` name, as `bodies[pos: 1].vx = 2.0`, with
+- **A change can reach through any depth of fields and positions** of a `mut` name, as `bodies[pos: 1].vx <- 2.0`, with
   a method allowed at the end, as `goblin.items |> add("Gem")`; a `Dict` key partway along is refused, since a
   missing key would have nowhere to be dealt with: the value is taken out, changed and put back (D62, D90).
 - **At the doors a record is a Rust struct** (D27).
@@ -234,8 +234,8 @@ alive : _ = goblin |> is_alive
 ## Dictionaries
 
 ```
-mut stock : Dict<key: Text, value: Int> = {"sword": 1, "potion": 3}
-stock[key: "potion"] = 4
+mut stock : Dict<key: Text, value: Int> <- {"sword": 1, "potion": 3}
+stock[key: "potion"] <- 4
 potions : _ = stock[key: "potion"] ?? 0
 ```
 
@@ -270,7 +270,7 @@ one_of Event
     healed{amount : Int, by : Text}
 end
 
-mut last : _ = Event.hurt{amount: 5}
+mut last : _ <- Event.hurt{amount: 5}
 ```
 
 - **`one_of` declares a type whose value is exactly one of its cases,** listed one per line, closed with `end`; one with no
@@ -285,7 +285,7 @@ mut last : _ = Event.hurt{amount: 5}
 ```
 match last
     case hurt{amount}
-        hp = hp - amount
+        hp <- hp - amount
     case healed{by}
         show_msg("{by} healed you")
     case idle
@@ -325,7 +325,7 @@ on a `Maybe` is refused, since the name would be left with nothing in it, with `
 Every text fills in what's in its braces, wherever it's written (D75, Unio D200):
 
 ```
-mut msg : _ = "Hello, {player}"
+mut msg : _ <- "Hello, {player}"
 show_msg("Correct! You got it in {tries} tries")
 ```
 

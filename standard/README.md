@@ -23,7 +23,7 @@ Where a chapter here points to Unio's standard, Unio's examples change only as W
 |---|---|---|
 | `proc.main:` … `end proc.main` around the program | the script's top level, run once when it's loaded | D4 |
 | `let $x: Whole = 0;` | `x : _ = 0`, the type assumed from the value | D2, D7, D8, D209 |
-| `var $x: Whole = 0;` | `mut x : _ = 0` | D2, D209 |
+| `var $x: Whole = 0;` | `mut x : _ <- 0` | D2, D209 |
 | `$x` | `x` | D7 |
 | `;` at the end of a statement | nothing: the line ends it | D8 |
 | `:` at the end of an opening line | nothing | D9 |

@@ -3,7 +3,7 @@ record Enemy
     hp : Int
 
     proc take_damage(mut enemy : Enemy, amount : Int)
-        enemy.hp = max(_ - amount, 0)
+        enemy.hp <- max(_ - amount, 0)
     end
 end
 
@@ -12,8 +12,8 @@ record Party
     size : Int
 end
 
-mut enemies : _ = {Enemy{name: "Gob", hp: 30}, Enemy{name: "Orc", hp: 50}}
-mut party : _ = Party{leader: Enemy{name: "Boss", hp: 90}, size: 3}
+mut enemies : _ <- {Enemy{name: "Gob", hp: 30}, Enemy{name: "Orc", hp: 50}}
+mut party : _ <- Party{leader: Enemy{name: "Boss", hp: 90}, size: 3}
 enemies[pos: 1] |> take_damage(12)
 enemies[pos: 2] |> take_damage(60)
 party.leader |> take_damage(5)

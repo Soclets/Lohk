@@ -1,4 +1,4 @@
-mut score : _ = 10
-score = score + 5
+mut score : _ <- 10
+score <- score + 5
 unused old : _ = score
 show_msg("Score: {score}")

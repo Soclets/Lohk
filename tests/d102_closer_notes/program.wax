@@ -1,12 +1,12 @@
 proc count_down(start : Int)
-    mut n : _ = start
+    mut n : _ <- start
     while n > 0
         if n eq 1
             show_msg("one")
         else
             show_msg("{n}")
         end \\ if
-        n = n - 1
+        n <- n - 1
     end \\ while
 end \\ proc count_down
 
