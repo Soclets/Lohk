@@ -7162,3 +7162,27 @@ new variable.
 
 **Tankun's words.** Asked "Change D209's message to say there's no variable `scroe`, with no `fix:`?", the owner chose:
 "Y"
+
+## D236. "Never used" and "never changed" wait until nothing else is refused
+
+2026-12-21.
+
+**Chosen.** When a script is loaded, the refusals for a name that's never used (D2, D3, D86) and a `mut` name that's
+never changed (D135) are shown only when nothing else in the script is refused. A misspelled name in `scroe = score + 5`
+gives one message, about `scroe` (D235), and not also that `score` is never changed, which only looks true because the
+line that changes it is misspelled.
+- **Nothing unsafe gets through:** the script is refused either way, and both checks still have to pass before it runs.
+  Holding a message back changes when it's shown, never whether it's checked.
+- **The editor keeps D206 and D207:** its marks for unused names stay as they are, since holding them back there would
+  make them flicker whenever a line is half typed.
+
+**Weighed.**
+- Showing every refusal at once, as before. The false one comes first, with a fix that takes `mut` away from a variable
+  that needs it.
+- The cost: a script with a really unused name and another mistake shows the unused name a run later.
+
+**Why this won.** Both checks read the whole script to find a use or a change, so they're only sure once every line in
+it is understood.
+
+**Tankun's words.** Tankun: "Still not unsafe?" Asked "When running a script, hold those two until everything else is
+fixed?", the owner chose: "Y"

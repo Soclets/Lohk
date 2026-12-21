@@ -32,6 +32,10 @@ refused: goblin.wax:4:5, line 4 column 5
 The wording follows Unio's rules: plain sentences, no error codes, no "did you mean" guesses (Unio D54).
 A `fix:` is given only when there's exactly one; otherwise `what:` says what's wrong (Unio D54, D235).
 
+The refusals for a name never used and a `mut` name never changed are shown only when nothing else in the script is
+refused, since a mistake elsewhere, as a misspelled name, can make either look true when it isn't. The script is refused
+either way, and the editor's own marks don't wait (D236, D206, D207).
+
 **Not decided:** each message's wording; a kind for a script stopped by a limit; how `?? crash`'s message reads in a
 script.
 

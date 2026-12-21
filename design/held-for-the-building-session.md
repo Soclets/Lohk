@@ -7,6 +7,8 @@ message once the open questions are settled. Removed once sent.
 
 - D235: `name = value` where no `name` exists says "there's no variable `scroe` to change", with no `fix:`; `why:` shows
   how a new variable is made. The editor offers no one-click fix for it either.
+- D236: on loading, "never used" and "never changed" are shown only when nothing else is refused; the editor's marks
+  stay as D206 and D207 have them.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)
