@@ -81,6 +81,9 @@ fn decimal_stop(error: NumberError, when: String) -> Stop {
 /// A failed check, the memory cap or the step budget being reached, or a bug in Wax.
 #[inline(never)]
 pub fn operation(code: u8, registers: &[u64], left: Register, right: Register, heap: &mut Heap) -> Result<u64, Stop> {
+    if let Some(slot) = decimal_operation(code, registers, left, right, heap)? {
+        return Ok(slot);
+    }
     if let Some(slot) = huge_decimal_operation(code, registers, left, right, heap)? {
         return Ok(slot);
     }
@@ -91,6 +94,39 @@ pub fn operation(code: u8, registers: &[u64], left: Register, right: Register, h
             heap.new_number(number).map_err(Stop::from)
         }
     }
+}
+
+/// trace: D116, Building rule 5. `+`, `-`, `*` or `/` on two `Decimal`s, the commonest exact maths in a script, done as
+/// `worked_out` and `two` do them, with the same work counted and the same answer, but each number looked at once.
+/// Nothing, for the general way, for anything else, and for what stops the script, so that it stops with its message.
+#[inline]
+fn decimal_operation(
+    code: u8,
+    registers: &[u64],
+    left: Register,
+    right: Register,
+    heap: &mut Heap,
+) -> Result<Option<u64>, Stop> {
+    // A `Decimal`'s number is always four pieces, and each operation at most the square of both.
+    const WORK: u64 = 64;
+    if !(op::TYPE + op::ADD..=op::TYPE + op::DIVIDE).contains(&code) {
+        return Ok(None);
+    }
+    let number = |register: Register| match heap.number(registers.get(usize::from(register)).copied()?) {
+        Ok(NumberRef::Decimal(value)) => Some(value),
+        _ => None,
+    };
+    let (Some(first), Some(second)) = (number(left), number(right)) else { return Ok(None) };
+    let answer = match code - op::TYPE {
+        op::ADD => first.add(&second),
+        op::SUBTRACT => first.subtract(&second),
+        op::MULTIPLY => first.multiply(&second),
+        _ => first.divide(&second),
+    };
+    let Ok(answer) = answer else { return Ok(None) };
+    afford(heap, WORK)?;
+    heap.work = heap.work.saturating_add(4);
+    heap.new_number(Number::Decimal(answer)).map(Some).map_err(Stop::from)
 }
 
 /// trace: D14, D115, D116, Building rule 5. `+`, `-` or `*` on two `HugeDecimal`s, done as `worked_out` and `two` do them, with the same work counted before and
