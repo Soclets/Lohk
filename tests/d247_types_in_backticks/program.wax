@@ -23,8 +23,9 @@ proc price_of(prices `{"": 0}`, name `""`) `Maybe<0>`
     price = prices[key: name] ?? 0
     if price eq 0
         return Maybe.none
+    else
+        return Maybe.some{value: price}
     end
-    return Maybe.some{value: price}
 end
 
 goblin = Enemy{name: "Gob", hp: 5, loot: {"Gem"}, target: Maybe.none}
