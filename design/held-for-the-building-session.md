@@ -37,6 +37,7 @@ message once the open questions are settled. Removed once sent.
   place of `be.Int.floor` and the rest. A bare `` 2.75 as `0` `` is refused.
 - D249: maths next to `as` needs brackets, as it does with `to`. The refusal shows both ways to write it.
 - D250: `` as.shown `exactly 0.0` `` and `` as.nearest `exactly 0.0` `` replace `be.Decimal.shown` and `.nearest`.
+- D251: no benchmark more than 5% slower than before the job, loading included, which is also D243's bar.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)

@@ -7719,3 +7719,25 @@ speed as.nearest `exactly 0.0`
 **Weighed.** Nothing else was weighed: D126 chose the two ways, and D248 says how they're written.
 
 **Tankun's words.** Asked "Take `as.shown` and `as.nearest` for this?", the owner chose: "Opus 5.6 btw. Y"
+
+## D251. The type revision leaves no benchmark more than 5% slower
+
+2026-12-22.
+
+**Chosen.**
+
+> **No benchmark ends up more than 5% slower than before this job, and every goal is still met. That includes loading a
+> script, and it's also the bar for the whole number that grows.**
+
+- **It holds for building D235 to D250,** with the build from before run beside the new one on the same machine.
+- **It says what D243's "about as fast" means.** Past it, D243 stays out and comes back to Tankun with the numbers.
+
+**Weighed.**
+- The goals alone (D57, D142). They compare Wax with other languages, so spectral-norm could take over twice as long and
+  still meet its goal, while `fib(32)` has about 1% to spare.
+- A bar under 5%. Runs differ by a little anyway, so it could fail with nothing wrong.
+
+**Why this won.** One of Tankun's aims for the revision is that Wax stays around the speed it is now (D239), and nothing
+checked it.
+
+**Tankun's words.** Tankun: "What abt the speed goal?" Asked "Add that, with 5%?", the owner chose: "Y"

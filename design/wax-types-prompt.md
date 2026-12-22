@@ -83,7 +83,7 @@ Answers to what you asked or flagged last time:
 Read these before changing any code, and read a file before making any claim about it:
 1. `IMPLEMENTATION.md`, in full.
 2. `PROGRESS.md`, `test-status.json` and `git log`.
-3. `DECISIONS.md` D235 to D250 in full, and every earlier decision they name where you need its detail. D247 replaces
+3. `DECISIONS.md` D235 to D251 in full, and every earlier decision they name where you need its detail. D247 replaces
    part of D245, and D248 part of D247, so read all three before building any of them.
 4. The standard's chapters 2, 3, 4, 6 and 10 in full, and the rest where a decision points into it.
 </sources>
@@ -106,7 +106,13 @@ Three things aren't decided, so they stop with `NotDesignedYet` where a script r
 </the_central_rule>
 
 <the_work>
-In this order, each step ending with something working, committed and pushed:
+Before changing anything, run every benchmark on today's build and keep that build and its programs, so the old and the
+new can be run one after the other on the same machine. Tankun wants Wax to stay around the speed it is now: **no
+benchmark ends up more than 5% slower than before this job, loading included, and every goal is still met** (D251).
+`fib(32)` has only about 1% to spare against LuaJIT's interpreter. Where a number is close, run both builds again before
+believing it. If something gets slower, find out why and fix it before going on.
+
+Then, in this order, each step ending with something working, committed and pushed:
 
 1. **Names and types: D237, D238, D239, D245 and D247,** through everything that reads, writes or shows Wax: the lexer,
    parser and checker; refusals and their fixes; the formatter; compiled files; the fuzzer's script generator; the Unio
@@ -117,8 +123,8 @@ In this order, each step ending with something working, committed and pushed:
 4. **Messages: D235, D236, D241 and D242,** in every wording that names a built-in type. The editor's own marks for
    unused names stay as D206 and D207 have them.
 5. **D243, measured before it goes in.** Build it where it's easy to take out again, such as a branch of its own, and
-   run `bench/`'s programs with and without it, on the same machine and in the same sitting. If whole-number maths stays
-   about as fast, put it in and take `HugeInt` out. If it doesn't, leave it out and send the design session the numbers;
+   run `bench/`'s programs with and without it, on the same machine and in the same sitting. If it stays within
+   the bar above, put it in and take `HugeInt` out. If it doesn't, leave it out and send the design session the numbers;
    that's a finished step too, since whether the cost is worth it is Tankun's to say. If you can't tell which it is,
    send the numbers rather than deciding.
 
@@ -134,7 +140,8 @@ Done when all of these hold:
 1. **D235 to D250 are built,** in Ngin1, the formatter, the fuzzer, the Unio translator, the language server and the
    extension, D243 either in or measured and sent.
 2. **Every test in `tests/` passes,** from text and from compiled files; the fuzzer finds nothing; the comparison with
-   Ralph and the C test still pass; every goal in `bench/RESULTS.md` is still met.
+   Ralph and the C test still pass; every goal in `bench/RESULTS.md` is still met, and no benchmark is more than 5% slower
+   than before this job, with both numbers in `PROGRESS.md`.
 3. **The extension is packaged again for every platform it was before,** or `PROGRESS.md` says plainly what stopped
    one.
 4. **The design session has one message from you:** what changed, what you chose where the decisions left it to you,
