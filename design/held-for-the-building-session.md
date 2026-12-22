@@ -19,7 +19,8 @@ message once the open questions are settled. Removed once sent.
   makes a name was rewritten on 2026-12-22, dropping only the type; `d209_making_needs_a_type` is now
   `d239_names_without_types`. Speed should stay about where it is.
 - D240: `exactly 4.99` is a `Decimal`, as written.
-- D241: messages describe a built-in value by how it's written, in every wording that names a built-in type.
+- D241 and D242: messages describe a built-in value by how it's written, then give its type's name and the standard
+  behind it in brackets, in every wording that names a built-in type.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)

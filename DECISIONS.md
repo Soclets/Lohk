@@ -7363,3 +7363,49 @@ what a message describes.
 
 **Tankun's words.** The message about citing names, has code. The message quoting the design session's draft, has code.
 Tankun: "Hm, what about records?" Asked "Take them?", the owner chose: "Y"
+
+(Changed by D242: the type's name, and what it's based on, follow the description in brackets.)
+
+## D242. A message gives a type's name and what it's based on, in brackets after the description
+
+2026-12-22.
+
+**Chosen.** A message still describes a built-in value by how it's written (D241), and then names its type and the
+standard behind it, in brackets:
+
+```
+refused: goblin.wax:9:8, line 9 column 8
+ 9 | on_hit("five")
+   |        ^^^^^^
+ what:    `"five"` is text in quotes (`Text`, Unicode 17 in UTF-8), but `amount` takes a whole number, like `5` (`Int`,
+          64-bit two's complement)
+ because: line 4 says so
+ 4 | proc on_hit(amount : Int)
+   |             ^^^^^^^^^^^^
+```
+
+| Described as | In brackets |
+|---|---|
+| a whole number, like `5` | `Int`, 64-bit two's complement |
+| a number written with a point, like `1.0` | `Float`, IEEE 754 binary64 |
+| an exact number, like `exactly 4.99` | `Decimal`, IEEE 754 decimal128 |
+| text in quotes, like `"hi"` | `Text`, Unicode 17 in UTF-8 |
+| true or false | `Bool` |
+| a list, like `{1, 2, 3}` | `List` |
+| pairs, like `{"sword": 1}` | `Dict` |
+
+- **The Unicode version is the one Wax pins** (D65), so it changes when that does.
+- **A type with no standard behind it has only its name,** and a script's own types go by their names alone (D241).
+
+**Not decided.** Whether a record's fields and a procedure's parameters still have their types written. The example
+shows them as they are today.
+
+**Weighed.**
+- The description alone, as D241 had it. A beginner would never learn the type's name, and someone who knows it would
+  have to work out which type was meant.
+- "Unicode" alone for `Text`. It says which characters exist, not how they're stored, as UTF-8 does.
+- The cost: longer messages, though the brackets always come last and are easy to skip.
+
+**Tankun's words.** Tankun: "So, do the err msgs have ty" Tankun: "It should say the ty in err msg too, along with which
+std thingy the ty is based on" Tankun: "Unicode's what?" Asked "Take that list?", the owner chose: "Y, but not rec nor
+proc ty yet"

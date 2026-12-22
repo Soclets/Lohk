@@ -30,26 +30,30 @@ refused: goblin.wax:4:5, line 4 column 5
 ```
 
 The wording follows Unio's rules: plain sentences, no error codes, no "did you mean" guesses (Unio D54).
-**Messages describe a built-in value by how it's written,** not by its type's name, with the technical term in brackets
-where it helps; a script's own types go by their names (D241):
+**Messages describe a built-in value by how it's written, then give its type's name and what it's based on, in
+brackets;** a script's own types go by their names (D241, D242):
 
 ```
 refused: shop.wax:1:13, line 1 column 13
  1 | mut gold <- 4.99
    |             ^^^^
  what:    `4.99` can't be stored exactly; it becomes 4.990000000000000213…
- why:     a number written with a point (IEEE 754 binary64) is stored in halves, quarters, eighths and so on. `1.0` and
-          `0.5` fit exactly, but `0.1` and `4.99` don't. Write `~4.99` if close is enough, or `exactly 4.99` if it must
-          be exact, such as money.
+ why:     a number written with a point (`Float`, IEEE 754 binary64) is stored in halves, quarters, eighths and so on.
+          `1.0` and `0.5` fit exactly, but `0.1` and `4.99` don't. Write `~4.99` if close is enough, or `exactly 4.99` if
+          it must be exact, such as money.
 ```
 
-| Type | Described as |
+| Described as | In brackets |
 |---|---|
-| `Int` | a whole number, like `5` |
-| `Float` | a number written with a point, like `1.0` |
-| `Text` | text in quotes, like `"hi"` |
-| `List` | a list, like `{1, 2, 3}` |
-| `Dict` | pairs, like `{"sword": 1}` |
+| a whole number, like `5` | `Int`, 64-bit two's complement |
+| a number written with a point, like `1.0` | `Float`, IEEE 754 binary64 |
+| an exact number, like `exactly 4.99` | `Decimal`, IEEE 754 decimal128 |
+| text in quotes, like `"hi"` | `Text`, Unicode 17 in UTF-8 |
+| true or false | `Bool` |
+| a list, like `{1, 2, 3}` | `List` |
+| pairs, like `{"sword": 1}` | `Dict` |
+
+The Unicode version is the one this Wax pins (D65). A type with no standard behind it has only its name.
 
 A `fix:` is given only when there's exactly one; otherwise `what:` says what's wrong (Unio D54, D235).
 
