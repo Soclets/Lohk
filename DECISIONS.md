@@ -7626,6 +7626,9 @@ group's `handles { … }` lists a conversion (D129).
 confused." "Can we remove `->`? And use Friend's modified bracket rule?" "We need Friend's modified bracket rule for no
 `->`, though, just not fully" Asked "Take all four?", the owner chose: "y"
 
+(Looked at again the same day: a spaced ` : ` beside the backticks, as `` hp : `0` ``. It would mark a type twice and give `:`
+a second job. Kept without, Tankun: "keep it like that. But honestly? `return enemy.hp > 0` bugs me")
+
 ## D248. `a as b` gives `a` in the form `b`, one rule for labels and types, with rounding after a dot
 
 2026-12-22.
