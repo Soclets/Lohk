@@ -442,7 +442,8 @@ cost = answer as `exactly 0.0` ?? exactly 0.0
   | `` as.nearest `0` `` | the nearest, halves away from zero | 3 | -3 | 3 |
   | `` as.nearest.even `0` `` | the nearest, halves to the even one | 3 | -3 | 2 |
 
-- **Any other conversion is refused,** as text into a list, or an `Int` into a `Bool` (D101).
+- **A number written with a point says how it's turned into an exact one** (D250, D126): `` as.shown `exactly 0.0` `` takes
+  the number it shows, so `~0.1` gives exactly `0.1`, and `` as.nearest `exactly 0.0` `` the nearest to what it holds,
+  0.10000000000000000555…. A bare `` as `exactly 0.0` `` on one is refused, with a message listing both.
 
-**Not decided:** how the two ways from a `Float` into a `Decimal` are written, in place of `be.Decimal.shown` and
-`be.Decimal.nearest` (D126).
+- **Any other conversion is refused,** as text into a list, or an `Int` into a `Bool` (D101).

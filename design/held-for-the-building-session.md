@@ -36,6 +36,7 @@ message once the open questions are settled. Removed once sent.
 - D248: rounding is written `` 2.7 as.floor `0` ``, with `as.ceil`, `as.trunc`, `as.nearest` and `as.nearest.even`, in
   place of `be.Int.floor` and the rest. A bare `` 2.7 as `0` `` is refused.
 - D249: maths next to `as` needs brackets, as it does with `to`. The refusal shows both ways to write it.
+- D250: `` as.shown `exactly 0.0` `` and `` as.nearest `exactly 0.0` `` replace `be.Decimal.shown` and `.nearest`.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)

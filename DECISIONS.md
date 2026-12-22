@@ -7650,7 +7650,7 @@ guess = answer as `0` ?? 0
 - **This replaces D247's `floor`, `ceil` and `round`,** which stay free as names.
 
 **Not decided.** How D126's two ways from a `Float` into a `Decimal` are written, `be.Decimal.shown` and
-`be.Decimal.nearest` until now.
+`be.Decimal.nearest` until now (settled by D250).
 
 **Weighed.**
 - `floor(2.7)`, `ceil(2.7)` and `round(2.7)`. Shorter, but no script could have a `round` or a `floor` (D71, D93), and
@@ -7695,3 +7695,26 @@ speed * (lives as `0.0`)
 
 **Tankun's words.** Tankun: "Is it consistent with the grouping rule?" "Not that rule, the design rule that says when to
 bracket" Asked "Take it?", the owner chose: "Y"
+
+## D250. A `Float` becomes an exact number with `as.shown` or `as.nearest`
+
+2026-12-22.
+
+**Chosen.** D126's two ways keep their words, after `as` (D248):
+
+```
+speed = ~0.1
+
+// what it shows: exactly 0.1
+speed as.shown `exactly 0.0`
+
+// what it holds: 0.10000000000000000555…
+speed as.nearest `exactly 0.0`
+```
+
+- **A bare `` speed as `exactly 0.0` `` is refused,** listing both, as a bare `be.Decimal` was (D126).
+- **This is the last of `be.`** No script needs a built-in type's name for anything now.
+
+**Weighed.** Nothing else was weighed: D126 chose the two ways, and D248 says how they're written.
+
+**Tankun's words.** Asked "Take `as.shown` and `as.nearest` for this?", the owner chose: "Opus 5.6 btw. Y"
