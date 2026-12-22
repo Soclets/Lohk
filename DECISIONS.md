@@ -7532,3 +7532,40 @@ proc find(name : "", enemies : {Enemy}) -> Maybe<Enemy>
 
 **Tankun's words.** The sketch and the idea, has code. Tankun: "What do you think would be better? spaced or just bare
 space" Asked "Take it, spaced?", the owner chose: "Y"
+
+## D246. Units cancel when dividing by a rate, and bare `frames` are refused where a fixed time is needed
+
+2026-12-22.
+
+**Chosen.**
+- **Dividing by a rate cancels units, as in maths:** an amount in one unit, divided by that unit per another, is an
+  amount in the other:
+
+```
+fps = 60.0 frames per secs
+
+// 1.5 secs
+wait_left = 90.0 frames / fps
+```
+
+- **`frames` where a unit with a fixed size is needed is refused at the call,** before the script runs. This is a
+  `<?U: time>` procedure that measures `to secs` (D221), called with `90.0 frames`:
+
+```
+ what:    a frame has no fixed length, so `show_wait` can't turn it into seconds
+ why:     it depends on the frame rate. Divide by it first, as in `90.0 frames / fps`, with `fps` such as `60.0 frames
+          per secs`.
+```
+
+- **The same holds for any unit with no fixed size,** as `tiles` (D113). A generic that never measures in a named unit
+  still takes them.
+
+**Not decided.** Units with no written form, as `px * px`.
+
+**Weighed.**
+- Taking 60 frames a second when nothing says. A script would be wrong on every computer that runs at another rate, and
+  nobody would be told.
+- `secs per frames` only, which already works by multiplying. Nobody says a frame rate that way round.
+
+**Tankun's words.** Tankun: "Wait, why don't they write how many fps?" Asked "Make units cancel, and refuse bare frames
+with that message?", the owner chose: "Y"

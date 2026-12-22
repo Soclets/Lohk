@@ -162,8 +162,9 @@ Wax's own unit groups are (D113):
 | `angle` | `degs`, `rads`, `turns` |
 | `distance` | `px`, `tiles` |
 
-`frames` and `tiles` have no fixed size, so they convert only through a rate, as `16.0 px per tiles`, or a frame's
-measured time in `secs per frames`. Other units, as money or a game's own, a script or host declares as a group of
+`frames` and `tiles` have no fixed size, so they convert only through a rate: `3.0 tiles * r`, with `r` as `16.0 px per
+tiles`, or `90.0 frames / fps`, with `fps` as `60.0 frames per secs`, since units cancel when dividing by a rate (D246).
+A bare `90.0 frames` is refused where a time is measured in a named unit (D246). Other units, as money or a game's own, a script or host declares as a group of
 its own (D113).
 
 A script declares a unit group of its own with `group.unit`, its members written `_::name` (D179), one of them marked
