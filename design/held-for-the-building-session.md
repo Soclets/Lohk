@@ -21,6 +21,9 @@ message once the open questions are settled. Removed once sent.
 - D240: `exactly 4.99` is a `Decimal`, as written.
 - D241 and D242: messages describe a built-in value by how it's written, then give its type's name and the standard
   behind it in brackets, in every wording that names a built-in type.
+- D243: one whole number, `Int`, 64 bits while it fits and as many as it needs when it doesn't, with `HugeInt` gone.
+  To measure first, on `bench/`'s programs: it goes in only if whole-number maths stays about as fast. If it doesn't,
+  send the numbers and stop there.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)

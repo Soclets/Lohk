@@ -1,5 +1,8 @@
 # 6. Types
 
+**Changing, once measured:** `Int` grows past 64 bits instead of stopping, and `HugeInt` goes, if whole-number maths
+stays about as fast (D243). Until then this chapter holds.
+
 Wax's types are Unio's, with Unio's rules for them (D16), except that Unio's `Int` is called `Int` in Wax (D187). Unio's standard, chapter 7, has them in full; read its
 examples in Wax's syntax (README).
 

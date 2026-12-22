@@ -7409,3 +7409,43 @@ shows them as they are today.
 **Tankun's words.** Tankun: "So, do the err msgs have ty" Tankun: "It should say the ty in err msg too, along with which
 std thingy the ty is based on" Tankun: "Unicode's what?" Asked "Take that list?", the owner chose: "Y, but not rec nor
 proc ty yet"
+
+## D243. One whole number, `Int`, that grows past 64 bits when it needs to, if it stays about as fast
+
+2026-12-22.
+
+**Chosen.** There's one kind of whole number, `Int`, and it never overflows. One that fits in 64 bits is stored as it is
+today, and one that doesn't becomes as many bits as it needs, going back to 64 bits when it fits again:
+
+```
+mut score <- 9_223_372_036_854_775_807
+
+// more than 64 bits
+score <- _ + 1
+
+// 64 bits again
+score <- _ - 1
+```
+
+- **A script can't tell which it has:** maths, `eq`, showing and limits work the same on both, and the results are the
+  same on every machine (D50).
+- **`HugeInt` goes** (D115, D188), and with it `be.Int`'s `too_big` for one.
+- **A number too big for the host's `i64` fails at the door,** with a message saying so.
+- **In messages it's "`Int`, any size"** (D242).
+- **It's bound to its speed.** Wax Ngin1 Claude measures it on `bench/`'s programs first. It goes in only if whole-number
+  maths stays about as fast as now; if it doesn't, this comes back to Tankun with the numbers. Until then the standard
+  keeps D46's failed check (Unio D46) and `HugeInt`.
+
+**Not decided.** Whether `Decimal` grows the same way in place of `HugeDecimal`.
+
+**Weighed.**
+- `HugeInt` as its own type, turned into from an `Int` by itself (D115). A writer has to know it exists and choose it
+  before it's needed, as in a clicker game, and passing nine quintillion without it stops the script.
+- `Int` turning into `HugeInt` on overflow, as Tankun first put it. A name would change its type while the script runs;
+  one type stored two ways comes to the same for a writer.
+- The costs: each number has to carry which way it's stored, which is what's measured, and a loop that keeps doubling
+  now ends at the memory cap (D14), later than an overflow would have stopped it.
+
+**Tankun's words.** First in the sketch D239 comes from. Tankun: "So, it's `i64` when not overflow yet, and promoted to bigint when
+overflow?" Asked "One whole number that works like that, as long as Ngin1 finds it stays about as fast?", the owner
+chose: "Y"
