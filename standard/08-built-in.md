@@ -6,7 +6,6 @@ text, asking, files, time, sound and randomness aren't built in: they're doors, 
 | Built-in | What it does | Decided in |
 |---|---|---|
 | `be.Int`, `be.Float`, `be.Text`, `be.Bool` and their narrowings | convert | D22, D101, Unio D22, D178 |
-| `range(from:, to: or before:, step_by:)` | a run of integers: a `List<Int>`, usable anywhere a list is | D22, D99, Unio D170, D172 |
 | `sqrt(x)` | a `Float`'s square root, stopping on a negative number | D22, Unio D185 |
 | `abs(x)` | an `Int`'s or `Float`'s distance from zero; `abs` of the smallest `Int` stops with the overflow check | D107 |
 | `min(a, b)`, `max(a, b)` | the smaller or the larger of two values of the same type, `Int` or `Float` | D107 |
@@ -17,6 +16,6 @@ text, asking, files, time, sound and randomness aren't built in: they're doors, 
 | `lerp(a, to: b, by: t)` | the `Float` part of the way from `a` to `b`: `a` at `t` 0, `b` at `t` 1, past either end outside 0 to 1; `a` and `b` in one unit group | D114 |
 | lists' and arrays' methods and facts | `\|> add`, `\|> remove`, `.len` | D22, D233, Unio D77 to D80 |
 
-Unio's standard, chapter 9, has `range` and `sqrt` in full.
+Unio's standard, chapter 9, has `sqrt` in full.
 
 **Not decided:** every other built-in.

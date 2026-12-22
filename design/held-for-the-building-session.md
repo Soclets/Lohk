@@ -12,6 +12,8 @@ message once the open questions are settled. Removed once sent.
 - D237: `=` is for good, and `<-` makes and changes a `mut` name, through the parser, messages and fixes, formatter,
   fuzzer, Unio translator, language server, extension colouring and tours. 21 tests were rewritten on 2026-12-21, only
   in this: turning each ` <- ` back into ` = ` gives the test as it was.
+- D238: `range` is gone. `for_each i in range(…)` keeps its refusal with the `for` line as the fix, and `range` is an
+  ordinary name otherwise. This answers the question on D232's example, which was a slip: D172 stands.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)

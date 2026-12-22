@@ -3020,6 +3020,8 @@ for each i in range[from: 0, before: bag.len]
 
 (Changed by D172: counting is written `for i from 1 to 3`; a `range` written straight into `for_each` is refused.)
 
+(Replaced by D238: Wax has no `range`.)
+
 ## D100. Every value shows as it's written in Seal
 
 2026-11-24.
@@ -5331,6 +5333,8 @@ end
 or `for i from 0 before size`, with an optional `step_by`, and `for_each` kept for going through items?", the owner
 chose: "yea"
 
+(Changed by D238: there's no `range` at all, and `for` keeps its own words.)
+
 ## D173. D171's bar stays LuaJIT's, reached by storing compiled scripts as flat blocks
 
 2026-11-26.
@@ -7228,3 +7232,31 @@ maths. It's Cyborg's rule too, so one habit serves both.
 
 **Tankun's words.** Tankun: "Wait, so that means Wax hasn't taken the Cyborg `=` v. `<-` yet? Oh fuck, msg Cyborg to
 ask" Tankun: "Did Wax swicth yet?" Asked "Switch Wax to `=` for good and `<-` for change?", the owner chose: "Y"
+
+## D238. `range` is gone: `for` counts, and a list is written out or built
+
+2026-12-22.
+
+**Chosen.** Wax has no `range`, replacing D99 and the part of D172 and D232 that kept it. Counting is `for`'s job, as it
+has been since D172. A short run of numbers is written out, as `{1, 2, 3}`, and a long one is built:
+
+```
+mut seats : List<Int> <- {}
+for i from 1 to player_count
+    seats |> add(i)
+end
+```
+
+`for_each i in range(from: 1, to: 3)`, as other languages count, is still refused with `for i from 1 to 3` as the fix.
+`range` is an ordinary name now, which a script can use for a procedure of its own.
+
+**Weighed.**
+- Keeping it for a list of numbers in a row, all that D172 left it. That's rare, none of the 44 tests use it, and it's
+  easy to write in a loop, where it's refused, as D232's own example did.
+- The cost: a long list of numbers takes a loop of its own.
+
+**Why this won.** It came from Unio to count, and nothing counts with it any more. Friend, which has Wax's loops, leaves
+it out too (Friend D23).
+
+**Tankun's words.** Tankun: "Why does Wax have it" Asked "Drop `range` from Wax?", the owner chose: "Y. And I have a big
+Wax ty revision in mind rn."
