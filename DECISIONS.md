@@ -7603,7 +7603,7 @@ guess = answer as `0` ?? 0
 **Reopened: the rounding words.** The same yes took `floor`, `ceil` and `round` as built-ins. The design session hadn't
 named two decisions against them. D71 and D93 let nothing else use a built-in's name, so no script could have a `round`
 or a `floor`, and tests d022 and d172 already have a `round`. Unio D178 turned `round` down by name, since all of them
-round. So they're asked about again, and aren't in the standard yet.
+round. So they're asked about again, and aren't in the standard yet. (Settled by D248: `as.floor` and the rest.)
 
 **Not decided.** How rounding is written. How tightly `as` binds. How a message shows code with backticks in it. How a
 group's `handles { … }` lists a conversion (D129).
@@ -7623,3 +7623,43 @@ group's `handles { … }` lists a conversion (D129).
 **Tankun's words.** The backticks, has code. Tankun: "I think with everything might be too much, because those can't be
 confused." "Can we remove `->`? And use Friend's modified bracket rule?" "We need Friend's modified bracket rule for no
 `->`, though, just not fully" Asked "Take all four?", the owner chose: "y"
+
+## D248. `a as b` gives `a` in the form `b`, one rule for labels and types, with rounding after a dot
+
+2026-12-22.
+
+**Chosen.**
+
+> **`a as b` gives `a` in the form `b`, and `a` itself doesn't change. If `b` is a name, that's what it's called. If `b`
+> is a type, that's what it's turned into.**
+
+```
+proc heal(amount `0`)
+    labels {amount as by}
+    hp <- _ + amount
+end
+
+guess = answer as `0` ?? 0
+```
+
+- **The two can't be mixed up:** names are lowercase (D24), and a type has backticks or a capital (D247). Neither use is
+  an exception, and `labels` stays as D42 has it.
+- **A dot after `as` says how to get there,** as `div.floor` does: `as.floor`, `as.ceil`, `as.trunc`, `as.nearest` and
+  `as.nearest.even`, which go the way Unio D178 has them. `` 2.7 as.floor `0` `` is 2.
+- **`` 2.7 as `0` `` is refused,** since nothing says which way, as a bare `be.Int` on a `Float` was (Unio D178).
+- **This replaces D247's `floor`, `ceil` and `round`,** which stay free as names.
+
+**Not decided.** How D126's two ways from a `Float` into a `Decimal` are written, `be.Decimal.shown` and
+`be.Decimal.nearest` until now.
+
+**Weighed.**
+- `floor(2.7)`, `ceil(2.7)` and `round(2.7)`. Shorter, but no script could have a `round` or a `floor` (D71, D93), and
+  Unio D178 turned `round` down as a name, since all of them round.
+- Leaving `labels`' `as` as a second job with nothing said about it. It would be an exception to D71's one spelling, one
+  meaning.
+
+**Why this won.** One rule covers both uses, and the rounding words are ones Wax already had.
+
+**Tankun's words.** Tankun: "Then conversion `as` would still be an exception. So, we need an umbrella for `as`" Asked
+"Take that rule, with `as.floor`, `as.ceil`, `as.nearest`, `as.trunc` and `as.nearest.even` under it?", the owner chose:
+"Y"

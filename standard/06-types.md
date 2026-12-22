@@ -398,7 +398,8 @@ show_msg("Speed: {speed, places: 2}")       // Speed: 0.30
 
 ## Converting
 
-`as` turns a value into another type, written as any type is (D247):
+**`a as b` gives `a` in the form `b`, and `a` itself doesn't change.** If `b` is a name, that's what it's called, as in
+`labels {amount as by}` (chapter 4). If `b` is a type, that's what it's turned into (D247, D248):
 
 ```
 guess = answer as `0` ?? 0
@@ -426,10 +427,18 @@ cost = answer as `exactly 0.0` ?? exactly 0.0
 - **Between the number types,** `as` converts every way that isn't automatic (D126): into an `Int` from a `HugeInt`,
   failing with `too_big` when it doesn't fit; into a `Decimal` from a `HugeDecimal`, rounding to 34 digits; and into a
   `Float` from a decimal, to the nearest `Float`. Text read as an exact number fails with `not_a_number`.
-- **A number with a part after its point is never turned into a whole number without saying which way it goes,** nor a
-  `Float` into a `Decimal` without saying which one (D126, Unio D178).
+- **A number written with a point says how it's turned into a whole number,** after a dot (D248, Unio D178), and a bare
+  `` 2.7 as `0` `` is refused, with a message listing them:
+
+  | Written | Which way | 2.7 | -2.7 | 2.5 |
+  |---|---|---|---|---|
+  | `` as.floor `0` `` | down | 2 | -3 | 2 |
+  | `` as.ceil `0` `` | up | 3 | -2 | 3 |
+  | `` as.trunc `0` `` | the end cut off | 2 | -2 | 2 |
+  | `` as.nearest `0` `` | the nearest, halves away from zero | 3 | -3 | 3 |
+  | `` as.nearest.even `0` `` | the nearest, halves to the even one | 3 | -3 | 2 |
 
 - **Any other conversion is refused,** as text into a list, or an `Int` into a `Bool` (D101).
 
-**Not decided:** how rounding is written, and the two ways from a `Float` into a `Decimal`, in place of `be.Int.floor` and
-`be.Decimal.shown` (D247); how tightly `as` binds next to `*` and `+`.
+**Not decided:** how the two ways from a `Float` into a `Decimal` are written, in place of `be.Decimal.shown` and
+`be.Decimal.nearest` (D126); how tightly `as` binds next to `*` and `+`.
