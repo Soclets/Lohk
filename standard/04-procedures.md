@@ -140,7 +140,8 @@ values (D2, D239).
 
 ## `return`
 
-`return value` gives back a value, and a bare `return` leaves early, as in Unio (Unio's standard, chapter 4, D57).
+`return value` gives back a value, and a bare `return` leaves early, as in Unio (Unio's standard, chapter 4, D57). A
+comparison is a value too, so `return hp > 0` gives back `true` or `false`, never the hp (D253, chapter 5).
 
 - **If any `return` gives a value, every way through must end in one;** a `while` counts as able to end, so a loop
   with `while true` still needs a `return` after it (D68, Unio D57, D149).

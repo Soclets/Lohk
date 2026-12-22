@@ -7780,3 +7780,41 @@ same day (its D505), after asking how Wax splits the two.
 
 **Tankun's words.** After Cyborg's message, asked "Take `kinds`, with "kind" kept for this and nothing else?", the owner chose:
 "Y"
+
+## D253. A comparison is a value, so it goes anywhere a value can, `return` included
+
+2026-12-22.
+
+**Chosen.**
+
+> **A comparison is a value: it turns into `true` or `false`.**
+
+```
+x = 10
+
+// true
+compare = x > 5
+
+proc is_alive(enemy Enemy) `false`
+    return enemy.hp > 0
+end
+```
+
+- **`return enemy.hp > 0` gives back the answer,** not the hp.
+- **The standard teaches it in this order:** the named answer first, then `return`, saying plainly what comes back.
+
+It already worked this way, with nobody having chosen it. Unio D17 brought comparisons and Unio D57 brought `return`, and
+the design session's example in D164 was the first to put them together.
+
+**Weighed.**
+- Refusing a comparison right after `return`. Read as English, the line can seem to give back the hp, with a remark, a
+  filter or a promise after it. But it would be an exception to `return` taking any value.
+- A comparison only where something asks it or names its answer, as after `if`, `=` or a label. That isn't an exception,
+  but it also refuses `set_door(keys > 2)` and lists of answers.
+- A word in front, `return whether enemy.hp > 0`. One more word to learn, for something rare.
+
+**Why this won.** The line stopped misreading once Tankun saw that a comparison is a value. A refusal would last forever,
+for a confusion one example clears up.
+
+**Tankun's words.** Tankun: "Oh shit, I actually thought it was shorthand for a contract" Then their own example, has
+code. Asked "Take that, with no new rule?", the owner chose: "Y"

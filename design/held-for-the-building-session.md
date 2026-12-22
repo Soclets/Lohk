@@ -40,6 +40,7 @@ message once the open questions are settled. Removed once sent.
 - D251: no benchmark more than 5% slower than before the job, loading included, which is also D243's bar.
 - D252: `fam` is written `kinds`, as `kinds.proc spawn`; `d043_families` is now `d043_kinds`. Not in the prompt of
   2026-12-22, so Building rule 10 is how it's found.
+- D253: a comparison is a value, `return` included. Nothing to build: today's build already passes its test.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)

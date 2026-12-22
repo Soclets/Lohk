@@ -21,6 +21,25 @@ end
 `eq`, `not_eq`, `<`, `>`, `at_least` and `at_most` compare, and `and`, `or` and `not` combine (D22, D158, Unio D17,
 D34, D190). Comparisons on `Float`s are exact (Unio D184).
 
+**A comparison is a value: it turns into `true` or `false`** (D253). So it can be given a name, or go anywhere else a
+value can:
+
+```
+x = 10
+
+// true
+compare = x > 5
+```
+
+`return` works the same way. It gives back the answer, not the number that was compared:
+
+```
+proc is_alive(enemy Enemy) `false`
+    // true with hp at 30, false with hp at 0
+    return enemy.hp > 0
+end
+```
+
 Unio's standard, chapter 5, has the rules in full.
 
 ## `while` and `break`

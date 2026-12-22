@@ -1,0 +1,1 @@
+A comparison is a value, true or false, so it goes anywhere one can. D253.

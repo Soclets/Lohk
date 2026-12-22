@@ -1,0 +1,24 @@
+record Enemy
+    hp `0`
+end
+
+proc is_alive(enemy Enemy) `false`
+    return enemy.hp > 0
+end
+
+proc show_door(is_open `false`)
+    labels {is_open as open}
+    show_msg("open: {is_open}")
+end
+
+x = 10
+compare = x > 5
+show_msg("{compare}")
+goblin = Enemy{hp: 30}
+ghost = Enemy{hp: 0}
+goblin_alive = is_alive(goblin)
+ghost_alive = is_alive(ghost)
+show_msg("{goblin_alive} {ghost_alive}")
+show_door(open: x > 20)
+both = {x > 5, x eq 3 or not compare}
+show_msg("{both}")
