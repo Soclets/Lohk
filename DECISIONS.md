@@ -7656,7 +7656,8 @@ guess = answer as `0` ?? 0
 - `floor(2.7)`, `ceil(2.7)` and `round(2.7)`. Shorter, but no script could have a `round` or a `floor` (D71, D93), and
   Unio D178 turned `round` down as a name, since all of them round.
 - Leaving `labels`' `as` as a second job with nothing said about it. It would be an exception to D71's one spelling, one
-  meaning.
+  meaning. D148 turned `as` down for measuring for that reason, before there was one rule for both. Measuring stays
+  `to`, which gives how much there is of a unit, not the value in another form.
 
 **Why this won.** One rule covers both uses, and the rounding words are ones Wax already had.
 
