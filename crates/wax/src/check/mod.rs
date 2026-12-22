@@ -1339,7 +1339,7 @@ impl<'a> Checker<'a> {
                         self.refuse_why(
                             narrowing.place,
                             format!(
-                                "`{}` is a narrowing, so it's declared inside a `fam.proc` block",
+                                "`{}` is a narrowing, so it's declared inside a `kinds.proc` block",
                                 procedure.name()
                             ),
                             "a word and its kinds are declared together.",
@@ -1347,15 +1347,15 @@ impl<'a> Checker<'a> {
                     }
                     list.push(procedure);
                 }
-                syntax::Item::Family(family) => {
-                    for member in &family.members {
-                        if member.path.first().map(|word| word.text) != Some(family.word.text) {
+                syntax::Item::Kinds(kinds) => {
+                    for member in &kinds.members {
+                        if member.path.first().map(|word| word.text) != Some(kinds.word.text) {
                             // trace: D43
                             let place = member.path.first().map_or(member.place, |word| word.place);
                             self.refuse_why(
                                 place,
-                                format!("`{}` isn't `{}` or a kind of it", member.name(), family.word.text),
-                                "each member of a family is the word itself, or reads as \"a Y kind of X\" for its name `X.Y`.",
+                                format!("`{}` isn't `{}` or a kind of it", member.name(), kinds.word.text),
+                                "each procedure in `kinds.proc` is the word itself, or reads as \"a Y kind of X\" for its name `X.Y`.",
                             );
                         }
                         list.push(member);
@@ -1554,7 +1554,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 name_place,
                 format!("a method's name is one word, but this is `{word}`"),
-                "a method is called with `|>` after its value, as `goblin |> is_alive`, where a narrowed name would read as a family's member.",
+                "a method is called with `|>` after its value, as `goblin |> is_alive`, where a narrowed name would read as one of a word's kinds.",
             );
             return;
         }

@@ -24,7 +24,7 @@ pub struct Script<'a> {
 pub enum Item<'a> {
     Statement(Statement<'a>),
     Procedure(Procedure<'a>),
-    Family(Family<'a>),
+    Kinds(Kinds<'a>),
     Record(RecordDeclaration<'a>),
     OneOf(OneOfDeclaration<'a>),
     HandlerGroup(HandlerGroup<'a>),
@@ -44,7 +44,7 @@ pub struct DescriptionTree<'a> {
 }
 
 /// One door in a description: its first line, with its `labels` line under it when it has labels (D190, D41), and
-/// whether it can pause (D52). A family's members are doors as well, each with its full name.
+/// whether it can pause (D52). A word's narrowings are doors as well, each with its full name.
 #[derive(Clone, Debug)]
 pub struct DescribedDoor<'a> {
     pub procedure: Procedure<'a>,
@@ -204,9 +204,9 @@ pub struct DefaultDeclaration<'a> {
     pub value: Expression<'a>,
 }
 
-/// `fam.proc word` and its members (D43).
+/// `kinds.proc word` and its procedures (D43, D252).
 #[derive(Clone, Debug)]
-pub struct Family<'a> {
+pub struct Kinds<'a> {
     pub word: Word<'a>,
     pub members: Vec<Procedure<'a>>,
     pub place: Place,

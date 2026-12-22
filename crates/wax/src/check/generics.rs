@@ -591,7 +591,7 @@ impl Visit for Unsettled<'_> {
                             "`{}`'s `{name}` must be a `Number`, but this call fills it in with {found}",
                             generic.name
                         ),
-                        "a `Number` is any kind of number with no unit: a whole number, one written with a point, or an exact one."
+                        "a `Number` is any number with no unit: a whole number, one written with a point, or an exact one."
                             .to_owned(),
                     )
                 } else {

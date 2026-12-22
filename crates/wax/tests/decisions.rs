@@ -187,7 +187,7 @@ fn d110_handler_refusals() {
     let second = GROUP.replace("group.handler level_failed", "group.handler save_failed");
     let both = format!("{LOADERS}{GROUP}{second}a = load_level(\"x\") ?? _::start_over\nshow_msg(\"{{a}}\")\n");
     assert!(refusal(&both).contains("could be"), "{}", refusal(&both));
-    assert!(refusal("fam.handler level_failed\nend\n").contains("`group.handler`"));
+    assert!(refusal("kinds.handler level_failed\nend\n").contains("`group.handler`"));
 }
 
 // trace: D107, D128
@@ -910,7 +910,7 @@ fn d247_types_are_plainest_values_in_backticks() {
     assert_eq!(fix("proc a(who Maybe<`0`>)"), "proc a(who `Maybe<0>`)");
     assert_eq!(fix("proc a(who Enemy) -> Maybe<Int>"), "proc a(who Enemy) `Maybe<0>`");
     assert_eq!(fix("proc a -> List<Enemy>"), "`proc a {Enemy}`");
-    assert!(refusal("proc a(n HugeInt)\nend\n").contains("one kind of whole number (`Int`), of any size"));
+    assert!(refusal("proc a(n HugeInt)\nend\n").contains("every whole number (`Int`) can be any size"));
     assert!(refusal("proc a(n HugeInt)\nend\n").contains("fix:     proc a(n `0`)"));
     assert!(refusal("proc a(n `0)\nend\n").contains("this backtick is never closed"));
     assert!(refusal("proc a(n `{}`)\nend\n").contains("doesn't say what it holds"));
@@ -1108,4 +1108,14 @@ fn d243_unused_big_numbers_are_let_go() {
     let grows = "mut n <- 3\nwhile true\n    n <- _ * n\nend\n";
     let why = refusal(grows);
     assert!(why.contains("limit reached"), "{why}");
+}
+
+/// trace: D43, D252, D253. A word and its kinds, declared with `kinds`; `fam` is refused with it as the fix, and is an
+/// ordinary name otherwise. A comparison is a value anywhere.
+#[test]
+fn d252_kinds_holds_a_word_and_its_kinds() {
+    let spawn = "kinds.proc spawn\n    spawn(name `\"\"`)\n        show_msg(\"A {name}\")\n    end\n    spawn.boss(name `\"\"`)\n        show_msg(\"The boss {name}\")\n    end\nend\nspawn(\"rat\")\nspawn.boss(\"rat\")\nfam = 5 > 3\nshow_msg(\"{fam}\")\n";
+    assert_eq!(shows(spawn), ["A rat", "The boss rat", "true"]);
+    let old = refusal(&spawn.replace("kinds.proc", "fam.proc"));
+    assert!(old.contains("fix:     `kinds.proc spawn`"), "{old}");
 }

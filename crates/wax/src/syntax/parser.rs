@@ -7,7 +7,7 @@ use super::lexer::{Gap, Keyword, Line, Symbol, Token, TokenKind, lex};
 use super::spare::SpareLists;
 use super::tree::{
     Assign, BinaryOperator, Block, CaseDeclaration, Conversion, DefaultDeclaration, DescribedDoor, DescriptionTree,
-    Entry, Expression, ExpressionKind, Fallback, Family, FieldDeclaration, Handler, HandlerGroup, HandlerUse, Item,
+    Entry, Expression, ExpressionKind, Fallback, FieldDeclaration, Handler, HandlerGroup, HandlerUse, Item, Kinds,
     LabelDeclaration, Marker, MatchCase, OneOfDeclaration, OtherwiseCase, Parameter, PositionKind, Procedure,
     RecordDeclaration, RequirementDeclaration, Script, Settings, SlideStep, Statement, StatementKind, TypeExpression,
     TypeParameter, UnaryOperator, UnitGroup, UnitMember, UnitName, UnitWritten, Word,
@@ -71,7 +71,7 @@ struct TypeMistake {
 }
 
 /// Why a type is its plainest value (D245, D247). The type's code goes on a line of its own, since it holds backticks.
-const PLAINEST: &str = "a type is written as the plainest value of its kind, in backticks: 0, 0.0, exactly 0.0, \"\" or false, `{ }` round what a list or pairs hold, as in\nproc find(name `\"\"`, ages `{\"\": 0}`) `0`";
+const PLAINEST: &str = "a type is written as its plainest value, in backticks: 0, 0.0, exactly 0.0, \"\" or false, `{ }` round what a list or pairs hold, as in\nproc find(name `\"\"`, ages `{\"\": 0}`) `0`";
 /// Why the `{` of a case's or a record's parts touches its name (D228, D231).
 const TOUCHING: &str =
     "the `{` of a record's or a case's parts touches its name, as `hurt{amount}`; a list's stands apart.";
@@ -191,7 +191,7 @@ fn parse_lexed<'a>(source: &'a str, lexed: super::lexer::Lexed<'a>, cursor: bool
 }
 
 /// Reads a host's description of its doors, a `.d.wax` file (D189 to D192): its `scripts { … }` line first, then
-/// its doors, each a procedure's first line with no body (D190), its narrowings as families whose members have none
+/// its doors, each a procedure's first line with no body (D190), its narrowings in `kinds.proc` blocks, whose procedures have none
 /// either, and its records, `one_of`s and unit groups, as a script writes them.
 ///
 /// # Errors
@@ -241,7 +241,7 @@ pub fn parse_description(source: &str) -> Result<DescriptionTree<'_>, Message> {
                 parser.end_of(&opener)?;
                 doors.push(DescribedDoor { procedure: Procedure { labels, ..procedure }, pauses });
             }
-            Some(Keyword::Fam) => doors.extend(parser.described_family()?),
+            Some(Keyword::Kinds) => doors.extend(parser.described_kinds()?),
             Some(Keyword::Record | Keyword::OneOf) => items.push(parser.item()?),
             _ if parser.at_unit_group() => items.push(parser.item()?),
             _ => {
@@ -331,20 +331,22 @@ impl<'a> Parser<'a> {
         Ok((labels, pauses))
     }
 
-    /// trace: D43, D190. `fam.proc word` in a description: its members' first lines, each with no body.
-    fn described_family(&mut self) -> Result<Vec<DescribedDoor<'a>>, Message> {
-        let mut opener = self.opener("fam");
-        self.expect_keyword(Keyword::Fam)?;
+    /// trace: D43, D190, D252. `kinds.proc word` in a description: its procedures' first lines, each with no body.
+    fn described_kinds(&mut self) -> Result<Vec<DescribedDoor<'a>>, Message> {
+        let mut opener = self.opener("kinds");
+        self.expect_keyword(Keyword::Kinds)?;
         self.expect_symbol(Symbol::Dot)?;
         self.expect_keyword(Keyword::Proc)?;
-        let word = self.expect_name("the family's word")?;
-        opener.note = Note::new("fam.proc ", word.text);
+        let word = self.expect_name("the word these are kinds of")?;
+        opener.note = Note::new("kinds.proc ", word.text);
         self.end_line()?;
         let mut doors = Vec::new();
         while self.in_body(&opener)? {
             if !matches!(self.peek_kind(), Some(TokenKind::Name(_))) {
-                return Err(Message::refused(self.line_place(), "a `fam.proc` block holds only procedures")
-                    .with_why("a family holds only the kind of thing it's declared for."));
+                return Err(Message::refused(self.line_place(), "a `kinds.proc` block holds only procedures")
+                    .with_why(
+                        "`kinds.proc` holds a word and its kinds, each a procedure, as `spawn` and `spawn.boss`.",
+                    ));
             }
             self.block_depth += 1;
             let mut member = self.opener("proc");
@@ -782,9 +784,19 @@ impl<'a> Parser<'a> {
     fn item(&mut self) -> Result<Item<'a>, Message> {
         match self.first_keyword() {
             Some(Keyword::Proc) => Ok(Item::Procedure(self.procedure(false)?)),
-            Some(Keyword::Fam) => Ok(Item::Family(self.family()?)),
+            Some(Keyword::Kinds) => Ok(Item::Kinds(self.kinds()?)),
             Some(Keyword::Record) => Ok(Item::Record(self.record()?)),
             Some(Keyword::OneOf) => Ok(Item::OneOf(self.one_of()?)),
+            // trace: D252
+            _ if matches!(self.peek_kind(), Some(TokenKind::Name("fam")))
+                && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::Dot)))
+                && matches!(self.peek_at(2).map(|token| &token.kind), Some(TokenKind::Keyword(Keyword::Proc))) =>
+            {
+                let place = self.here();
+                Err(Message::refused(place, "a word and its kinds are declared with `kinds`, not `fam`")
+                    .with_fix(self.physical_line(place.line).replacen("fam.", "kinds.", 1))
+                    .with_why("`kinds` holds a word and its kinds, reached with `.`; `group` holds a named set, reached with `::`."))
+            }
             // trace: D168. `requirement Name`, listing the methods a type meeting it has; read as such only here.
             _ if matches!(self.peek_kind(), Some(TokenKind::Name("requirement")))
                 && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::TypeName(_))) =>
@@ -829,7 +841,7 @@ impl<'a> Parser<'a> {
         Ok(path)
     }
 
-    /// A procedure: `proc name(parameters) Type ! {failures}` and its body, or a family's member, written the same
+    /// A procedure: `proc name(parameters) Type ! {failures}` and its body, or one in `kinds.proc`, written the same
     /// way without `proc` (D21, D41, D42, D45, D81, D84, D97, D228, D229, D232).
     #[allow(clippy::too_many_lines)] // the first line, then the `labels` and `defaults` lines, read in order
     fn procedure(&mut self, member: bool) -> Result<Procedure<'a>, Message> {
@@ -1176,7 +1188,7 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 return Err(Message::refused(self.here(), "a group is `group.handler`, a named set of handlers")
-                    .with_why("`group.handler name` declares a handler group; Wax has no other kind of group yet."));
+                    .with_why("`group.handler name` declares a handler group; Wax has no other `group` for a script to declare but `group.unit`."));
             }
         }
         let name = self.expect_name("the group's name")?;
@@ -1395,44 +1407,46 @@ impl<'a> Parser<'a> {
                 && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::Path))))
     }
 
-    /// trace: D43, D97
-    fn family(&mut self) -> Result<Family<'a>, Message> {
-        let mut opener = self.opener("fam");
-        self.expect_keyword(Keyword::Fam)?;
+    /// trace: D43, D97, D252
+    fn kinds(&mut self) -> Result<Kinds<'a>, Message> {
+        let mut opener = self.opener("kinds");
+        self.expect_keyword(Keyword::Kinds)?;
         self.expect_symbol(Symbol::Dot)?;
         if !self.at_keyword(Keyword::Proc) {
             if matches!(self.peek_kind(), Some(TokenKind::Name(name)) if *name == "handler") {
                 // trace: D110. Handlers live in a `group.handler`, since they aren't kinds of a word.
-                return Err(Message::refused(self.here(), "handlers live in a `group.handler`, not a family")
-                    .with_why("a family is a word and its kinds; a handler group is a named set, reached with `::`."));
+                return Err(Message::refused(self.here(), "handlers live in a `group.handler`, not in `kinds`")
+                    .with_why("`kinds` holds a word and its kinds, reached with `.`; `group` holds a named set, reached with `::`."));
             }
             return Err(self.unexpected("`proc`"));
         }
         self.advance();
-        let word = self.expect_name("the family's word")?;
-        opener.note = Note::new("fam.proc ", word.text);
+        let word = self.expect_name("the word these are kinds of")?;
+        opener.note = Note::new("kinds.proc ", word.text);
         self.end_line()?;
         let mut members = Vec::new();
         while self.in_body(&opener)? {
             if self.first_keyword() == Some(Keyword::Proc) {
-                // trace: D97. The family's first line already says its members are procedures.
+                // trace: D97. The first line already says they're procedures.
                 let place = self.line_place();
                 let line = self.physical_line(place.line);
                 let fixed = line.replacen("proc ", "", 1);
-                return Err(Message::refused(place, "a family's member is written without `proc`")
+                return Err(Message::refused(place, "in `kinds.proc`, a procedure is written without `proc`")
                     .with_fix(fixed)
-                    .with_why("the family's first line, `fam.proc`, already says its members are procedures."));
+                    .with_why("the first line, `kinds.proc`, already says they're procedures."));
             }
             if !matches!(self.peek_kind(), Some(TokenKind::Name(_))) {
-                return Err(Message::refused(self.line_place(), "a `fam.proc` block holds only procedures")
-                    .with_why("a family holds only the kind of thing it's declared for."));
+                return Err(Message::refused(self.line_place(), "a `kinds.proc` block holds only procedures")
+                    .with_why(
+                        "`kinds.proc` holds a word and its kinds, each a procedure, as `spawn` and `spawn.boss`.",
+                    ));
             }
             self.block_depth += 1;
             members.push(self.procedure(true)?);
             self.block_depth -= 1;
         }
         self.end_of(&opener)?;
-        Ok(Family { word, members, place: opener.place })
+        Ok(Kinds { word, members, place: opener.place })
     }
 
     fn field(&mut self) -> Result<FieldDeclaration<'a>, Message> {
@@ -1803,7 +1817,7 @@ impl<'a> Parser<'a> {
             self.note_type_mistake(
                 name.place,
                 "a whole number is any size, so there's no `HugeInt`".to_owned(),
-                "there's one kind of whole number (`Int`), of any size, written as in\nproc double(n `0`) `0`",
+                "every whole number (`Int`) can be any size, so they share one type, written as in\nproc double(n `0`) `0`",
             );
             name.text = "Int";
         } else if name.text == "HugeDecimal" {
@@ -2090,13 +2104,13 @@ impl<'a> Parser<'a> {
                 self.end_line()?;
                 return Ok(Statement { kind: StatementKind::Use(value), place });
             }
-            Some(keyword @ (Keyword::Proc | Keyword::Fam | Keyword::Record | Keyword::OneOf)) => {
+            Some(keyword @ (Keyword::Proc | Keyword::Kinds | Keyword::Record | Keyword::OneOf)) => {
                 // trace: D93
                 return Err(Message::refused(
                     place,
                     format!("a `{}` is declared at the top level, not inside a block", keyword.word()),
                 )
-                .with_why("procedures, families, records and `one_of`s are declared at a script's top level only."));
+                .with_why("procedures, `kinds`, records and `one_of`s are declared at a script's top level only."));
             }
             Some(keyword @ (Keyword::Labels | Keyword::Defaults)) => {
                 // trace: D41, D42

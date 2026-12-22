@@ -283,7 +283,7 @@ impl<'a> Checker<'a> {
             _ => (name.text.to_owned(), receiver),
         };
         let mut message = crate::message::Message::refused(place, format!("`{method}` is a method, so it's called with `|>`"))
-            .with_why("`|>` gives the value on its left as a method's first argument; `.` only reads fields, facts such as `.len`, families and narrowings.");
+            .with_why("`|>` gives the value on its left as a method's first argument; `.` only reads fields, facts such as `.len`, and a word's kinds.");
         if let Some(fixed) =
             self.piped(value.place, &method, arguments).and_then(|piped| self.line_with_piped(place, &piped))
         {

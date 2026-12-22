@@ -14,7 +14,7 @@
 //!
 //! The file reads as Wax (D190, D210): each door is a procedure's description, its first line with its `labels` line
 //! when its values have labels and a `pauses` line when it can pause (D213), closed by `end` with nothing between,
-//! as a procedure with an empty body. A door with narrowings is a family whose members are written the same way, and
+//! as a procedure with an empty body. A door with narrowings has a `kinds.proc` block, whose doors are written the same way, and
 //! the host's records, `one_of`s and unit groups are written as a script writes its own. Its first line lists the
 //! scripts it's for (D192).
 
@@ -76,7 +76,7 @@ impl Doors {
             }
             out.push_str("end\n");
         }
-        // trace: D43. A door with narrowings is written as a family: its word's doors, together.
+        // trace: D43, D252. A door with narrowings is written with `kinds.proc`: its word's doors, together.
         let doors: Vec<_> = self.described_doors().collect();
         let mut written_words: Vec<&str> = Vec::new();
         for (signature, _, _) in &doors {
@@ -92,7 +92,7 @@ impl Doors {
                 let (door, note, names) = members[0];
                 write_door(&mut out, "proc ", "", door, *note, names);
             } else {
-                let _ = writeln!(out, "fam.proc {word}");
+                let _ = writeln!(out, "kinds.proc {word}");
                 for (door, note, names) in members {
                     write_door(&mut out, "", LEVEL, door, *note, names);
                 }

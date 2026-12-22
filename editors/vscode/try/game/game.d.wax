@@ -23,7 +23,7 @@ proc nearest Character
 end
 
 /// Shows a line above the character's head.
-fam.proc say
+kinds.proc say
     say(text `""`)
     end
     say.loudly(text `""`)

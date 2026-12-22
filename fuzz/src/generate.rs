@@ -1807,7 +1807,7 @@ pub const VOCABULARY: [&str; 90] = [
     "labels",
     "defaults",
     "as",
-    "fam",
+    "kinds",
     "true",
     "false",
     "and",

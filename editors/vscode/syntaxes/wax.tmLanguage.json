@@ -94,7 +94,7 @@
     },
     "keyword": {
       "name": "keyword.control.wax",
-      "match": "\\b(mut|unused|if|elif|else|end|while|break|for_each|for|in|at|proc|return|fail|record|one_of|match|case|otherwise|instead|ignore|crash|labels|defaults|as|fam|and|or|not|eq|not_eq|at_least|at_most|div|rem|comment|true|false)\\b"
+      "match": "\\b(mut|unused|if|elif|else|end|while|break|for_each|for|in|at|proc|return|fail|record|one_of|match|case|otherwise|instead|ignore|crash|labels|defaults|as|kinds|and|or|not|eq|not_eq|at_least|at_most|div|rem|comment|true|false)\\b"
     },
     "type": {
       "name": "entity.name.type.wax",
@@ -132,7 +132,7 @@
       ]
     },
     "plain_type": {
-      "comment": "D245, D247: a type is the plainest value of its kind, in backticks, coloured as one piece.",
+      "comment": "D245, D247: a type is its plainest value, in backticks, coloured as one piece.",
       "name": "entity.name.type.wax",
       "match": "`[^`]*`"
     },

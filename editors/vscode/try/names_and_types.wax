@@ -10,8 +10,8 @@ hp <- _ - 5
 mut bag <- {}
 bag |> add("Gem")
 
-// Where a type goes, on parameters, results and fields, it's the plainest value of its kind, in backticks.
-// Try: delete a type, then press Ctrl+Space: the dropdown shows each kind and what it stands for.
+// Where a type goes, on parameters, results and fields, it's written as its plainest value, in backticks.
+// Try: delete a type, then press Ctrl+Space: the dropdown shows each type and what it stands for.
 record Shop
     name `""`
     prices `{"": exactly 0.0}`

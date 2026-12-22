@@ -727,7 +727,7 @@ impl Server {
                 ));
             }
         } else if named.kind.is_procedure() && named.name.contains('.') {
-            return Err("a narrowed procedure is renamed in its family, one word at a time".to_owned());
+            return Err("a narrowed procedure is renamed with its word, one word at a time".to_owned());
         } else if let Err(message) = wax::syntax::lexer::check_name_spelling(&new_name, wax::Place::default()) {
             return Err(message.what.clone().unwrap_or_else(|| format!("`{new_name}` isn't spelt as a name")));
         }
@@ -931,7 +931,7 @@ fn opens_block(line: &str) -> bool {
             | "case"
             | "record"
             | "one_of"
-            | "fam"
+            | "kinds"
             | "group"
             | "comment"
             | "requirement"

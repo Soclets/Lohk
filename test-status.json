@@ -1,5 +1,5 @@
 {
-  "passed": 52,
+  "passed": 53,
   "failed": 0,
   "tests": {
     "d002_mut_and_unused": { "status": "pass" },
@@ -12,7 +12,7 @@
     "d035_one_of_match": { "status": "pass" },
     "d038_maybe": { "status": "pass" },
     "d042_labels_defaults": { "status": "pass" },
-    "d043_families": { "status": "pass" },
+    "d043_kinds": { "status": "pass" },
     "d044_fail": { "status": "pass" },
     "d049_wait": { "status": "pass" },
     "d077_braces_join": { "status": "pass" },
@@ -53,6 +53,7 @@
     "d247_types_in_backticks": { "status": "pass" },
     "d248_rounding_with_as": { "status": "pass" },
     "d249_brackets_next_to_as": { "status": "pass" },
-    "d250_float_to_exact": { "status": "pass" }
+    "d250_float_to_exact": { "status": "pass" },
+    "d253_comparison_is_a_value": { "status": "pass" }
   }
 }

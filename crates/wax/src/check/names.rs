@@ -10,7 +10,7 @@ use std::hash::Hash;
 /// How many names are kept in the short list before it becomes a hash table.
 const FEW: usize = 16;
 
-/// A table keyed by any kind of name that reads as text: borrowed from the script, or made, as a family member's
+/// A table keyed by any kind of name that reads as text: borrowed from the script, or made, as a narrowing's
 /// `group.member`.
 #[derive(Clone, Debug)]
 pub(crate) struct NameTable<K, V> {

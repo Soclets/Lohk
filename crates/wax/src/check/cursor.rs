@@ -139,7 +139,7 @@ impl<'a> Checker<'a> {
     pub(super) fn cursor_line_start(&mut self) {
         let mut words = vec!["mut", "unused", "if", "while", "for", "for_each", "match", "comment"];
         match self.context.procedure {
-            None => words.extend(["proc", "record", "one_of", "fam", "group", "requirement"]),
+            None => words.extend(["proc", "record", "one_of", "kinds", "group", "requirement"]),
             Some(_) => words.extend(["return", "fail"]),
         }
         if self.context.loop_depth > 0 {
@@ -424,7 +424,17 @@ fn opens_block(line: &str) -> bool {
     let first = line.trim_start().split([' ', '(', '[', '{', '.', '<']).next().unwrap_or("");
     matches!(
         first,
-        "proc" | "if" | "while" | "for" | "for_each" | "match" | "record" | "one_of" | "fam" | "group" | "requirement"
+        "proc"
+            | "if"
+            | "while"
+            | "for"
+            | "for_each"
+            | "match"
+            | "record"
+            | "one_of"
+            | "kinds"
+            | "group"
+            | "requirement"
     ) || line.trim_end().ends_with(" otherwise")
 }
 

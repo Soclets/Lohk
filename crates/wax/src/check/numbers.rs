@@ -203,7 +203,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 operator_place,
                 format!("{quoted} has {left_type} on its left, but {right_type} on its right"),
-                "a number becomes another kind by itself only where it always fits, as a whole number becomes an exact one; `as` turns it the other ways, and one written with a point mixes with no exact number.",
+                "a number becomes another type by itself only where it always fits, as a whole number becomes an exact one; `as` turns it the other ways, and one written with a point mixes with no exact number.",
             );
             return Self::error(place);
         };
@@ -415,7 +415,7 @@ impl<'a> Checker<'a> {
                 } else if to == BOOL {
                     "only text reading `\"true\"` or `\"false\"` turns into true or false; a number is compared, as `n not_eq 0`."
                 } else {
-                    "`as` turns any value into text, text into a number or into true or false, and one kind of number into another; other values are built as they're written."
+                    "`as` turns any value into text, text into a number or into true or false, and a number into another type of number; other values are built as they're written."
                 };
                 self.refuse_why(value.place, format!("{found}, and there's no turning that into {wanted}"), why);
                 None
