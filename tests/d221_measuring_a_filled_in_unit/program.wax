@@ -1,8 +1,8 @@
-proc show_wait<?U: time>(left : Float[unit: ?U])
+proc show_wait<?U: time>(left : 0.0 ?U)
     show_msg("{left to secs} seconds left")
 end
 
-proc plain<?U: any.unit>(amount : Float[unit: ?U]) -> Float
+proc plain<?U: any.unit>(amount : 0.0 ?U) -> 0.0
     return amount to ?U
 end
 

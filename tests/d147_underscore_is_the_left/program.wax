@@ -1,5 +1,5 @@
 record Enemy
-    hp : Int
+    hp : 0
 end
 
 mut score <- 5

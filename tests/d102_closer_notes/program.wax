@@ -1,4 +1,4 @@
-proc count_down(start : Int)
+proc count_down(start : 0)
     mut n <- start
     while n > 0
         if n eq 1

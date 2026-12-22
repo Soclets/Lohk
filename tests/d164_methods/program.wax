@@ -1,12 +1,12 @@
 record Enemy
-    name : Text
-    hp : Int
+    name : ""
+    hp : 0
 
-    proc is_alive(enemy : Enemy) -> Bool
+    proc is_alive(enemy : Enemy) -> false
         return enemy.hp > 0
     end
 
-    proc size(enemy : Enemy) -> Int
+    proc size(enemy : Enemy) -> 0
         return enemy.hp div.floor 10
     end
 end
@@ -15,7 +15,7 @@ one_of Tree
     leaf
     node{left : Tree, right : Tree}
 
-    proc size(tree : Tree) -> Int
+    proc size(tree : Tree) -> 0
         match tree
             case leaf
                 return 1

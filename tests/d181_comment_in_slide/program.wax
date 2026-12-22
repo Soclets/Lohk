@@ -1,8 +1,8 @@
-proc doubled(n : Int) -> Int
+proc doubled(n : 0) -> 0
     return n * 2
 end
 
-proc as_label(amount : Int) -> Text
+proc as_label(amount : 0) -> ""
     return "+{amount} hp"
 end
 

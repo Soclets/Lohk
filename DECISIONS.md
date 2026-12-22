@@ -7471,3 +7471,64 @@ open, and D227's example already assumed it.
   or checked against being added to something else, never both.
 
 **Tankun's words.** Asked "Can exact numbers have units?", the owner chose: "Y"
+
+## D245. A type is written as the plainest value of its kind, after a spaced ` : `
+
+2026-12-22.
+
+**Chosen.**
+
+> **Where Wax needs a type, write the plainest value of that kind. A spaced ` : ` means "this kind", not "this value".**
+
+```
+record Enemy
+    name : ""
+    hp : 0[min: 0]
+    speed : 0.0 px per secs
+    loot : {""}[len.max: 3]
+end
+
+proc double(a : 0) -> 0
+    return a * 2
+end
+
+proc find(name : "", enemies : {Enemy}) -> Maybe<Enemy>
+```
+
+| Kind | Written |
+|---|---|
+| a whole number | `0` |
+| a number written with a point | `0.0` |
+| an exact number | `exactly 0.0` |
+| text | `""` |
+| true or false | `false` |
+| a list of text, and an array of 64 whole numbers | `{""}`, `{0}[len: 64]` |
+| pairs, from text to whole numbers | `{"": 0}` |
+| a script's own type, and a `Maybe` of one | `Enemy`, `Maybe<Enemy>` |
+
+- **It's needed only where there's no value to show a type:** a procedure's parameters and result, and a record's or a
+  case's fields. A name never has one (D239).
+- **Only the plainest value is allowed.** `hp : 5` is refused, with `hp : 0` as the fix, so no number there seems to mean
+  something.
+- **A unit follows the number,** as `0.0 secs`, or `0.0 ?U` in a generic, in place of `Float[unit: secs]` (D111, D218).
+  Limits follow the kind in `[ ]` (D107, D73).
+- **Built-in types' names stay in messages** (D242) and in the docs. `Maybe`, and a script's own types, go by their names
+  in scripts too. This replaces `List<…>`, `Array<…>[…]` and D31's and D32's `Dict<key: …, value: …>` where a type is
+  written.
+
+**Not decided.** How a `HugeInt` or a `HugeDecimal` is written, which waits on D243. The names after `be.`, as `be.Int`.
+
+**Weighed.**
+- Type names, as `hp : Int`. A writer who never needs a name elsewhere (D239) would learn six of them for this.
+- A bare space, as `hp 0`. Nothing would say that `0` is a kind and not a setting. In Friend a bare space works, since
+  its types are capitalised words (Friend D7).
+- No types there at all. A host calls a script's procedures, so nothing in the script may show what a parameter is, and
+  a mistake would be reported somewhere other than the call that made it (D81).
+- The cost: `hp : 0` can be misread as a starting value, a space away from `Enemy{hp: 0}`. Neither can cause a bug, since
+  each is refused where the other belongs.
+
+**Why this won.** There's one idea to learn in place of six names, and it's how messages already describe a value
+(D241).
+
+**Tankun's words.** The sketch and the idea, has code. Tankun: "What do you think would be better? spaced or just bare
+space" Asked "Take it, spaced?", the owner chose: "Y"

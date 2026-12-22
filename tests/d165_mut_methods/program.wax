@@ -1,12 +1,12 @@
 record Enemy
-    name : Text
-    hp : Int
+    name : ""
+    hp : 0
 
-    proc take_damage(mut enemy : Enemy, amount : Int)
+    proc take_damage(mut enemy : Enemy, amount : 0)
         enemy.hp <- max(_ - amount, 0)
     end
 
-    proc health(enemy : Enemy) -> Int
+    proc health(enemy : Enemy) -> 0
         return enemy.hp
     end
 end

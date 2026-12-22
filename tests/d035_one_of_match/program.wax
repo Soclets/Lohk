@@ -1,7 +1,7 @@
 one_of Event
     idle
-    hurt{amount : Int}
-    healed{amount : Int, by : Text}
+    hurt{amount : 0}
+    healed{amount : 0, by : ""}
 end
 
 mut hp <- 30

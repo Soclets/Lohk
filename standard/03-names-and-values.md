@@ -39,7 +39,7 @@ first three make a variable; the last changes one.
   change (D209).
 - **`unused` marks a variable that's never read on purpose,** so it isn't refused, and reading it later is refused.
   Throwing a value away is the same: give it a name and mark it `unused` (D3).
-- **The same holds for parameters and `for_each` variables,** as `proc on_hit(unused amount : Int)` and `for_each
+- **The same holds for parameters and `for_each` variables,** as `proc on_hit(unused amount : 0)` and `for_each
   unused round in …`, and to a `for_each`'s `at` variable, as `at key unused item` (D86); a `case` instead takes out
   only the values it reads (D61).
 

@@ -1,4 +1,4 @@
-proc load_level(name : Text) -> Int ! {not_found}
+proc load_level(name : "") -> 0 ! {not_found}
     if name eq "cave"
         return 5
     else
@@ -14,7 +14,7 @@ group.handler level_failed
     end
 end
 
-proc best_level(name : Text) -> Int
+proc best_level(name : "") -> 0
     level = load_level(name) ?? _::^give_up
     return level * 10
 end

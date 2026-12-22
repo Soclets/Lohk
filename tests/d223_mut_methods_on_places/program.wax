@@ -1,15 +1,15 @@
 record Enemy
-    name : Text
-    hp : Int
+    name : ""
+    hp : 0
 
-    proc take_damage(mut enemy : Enemy, amount : Int)
+    proc take_damage(mut enemy : Enemy, amount : 0)
         enemy.hp <- max(_ - amount, 0)
     end
 end
 
 record Party
     leader : Enemy
-    size : Int
+    size : 0
 end
 
 mut enemies <- {Enemy{name: "Gob", hp: 30}, Enemy{name: "Orc", hp: 50}}

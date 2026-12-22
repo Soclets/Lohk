@@ -13,16 +13,16 @@ where `name` is the procedure's name, `parameters` its parameters separated by c
 as they are (D20, D21, D45).
 
 ```
-proc on_hit(points : Int)
+proc on_hit(points : 0)
     score <- score + points
 end
 
-proc average(a : Float, b : Float) -> Float
+proc average(a : 0.0, b : 0.0) -> 0.0
     return (a + b) / 2.0
 end
 ```
 
-- **Each parameter is its name, a spaced `:` and its type,** as `points : Int`, in `( )` (D228); a parameter with no
+- **Each parameter is its name, a spaced `:` and its type,** as `points : 0`, in `( )` (D228); a parameter with no
   type is refused (D21, D81), and parameters aren't grouped: each gives its own type (D229).
 - **`-> Type` is written whenever the procedure gives back a value,** and left off when it gives back none (D81).
 - **`! {failures}` is written whenever the procedure can fail,** listing exactly what its body can fail with (D44, D45,
@@ -40,15 +40,15 @@ A procedure can work on any type, written as a type parameter in `< >` right aft
 name, as `?Item`, marking a type that's filled in by each call (D161, from Cyborg D234 and D239):
 
 ```
-proc first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>
+proc first<?Item: any.type>(items : {?Item}) -> Maybe<?Item>
     for_each item in items
         return Maybe.some{value: item}
     end
     return Maybe.none
 end
 
-top = first({3, 12, 7})           // ?Item is Int
-name = first({"Ann", "Bo"})       // ?Item is Text
+top = first({3, 12, 7})           // ?Item is a whole number
+name = first({"Ann", "Bo"})       // ?Item is text
 ```
 
 - **`?` marks the type parameter wherever it's used,** so it's never mistaken for a real type, as `~` marks an inexact
@@ -82,7 +82,7 @@ end
 
 ```
 requirement Scored
-    proc score(item : ?Self) -> Int
+    proc score(item : ?Self) -> 0
 end
 ```
 
@@ -92,11 +92,11 @@ end
   `meets {Scored}`; Wax checks there that it has every method the requirement lists (D167). Nothing meets one by
   accident.
 
-- **A procedure can be generic over a unit,** with a unit to be filled in, `?U`, in a type's `unit:` slot, rates
-  included: `proc speed<?U: any.unit>(moved : Float[unit: ?U], took : Float[unit: secs]) -> Float[unit: ?U per secs]`
+- **A procedure can be generic over a unit,** with a unit to be filled in, `?U`, after the number, rates
+  included: `proc speed<?U: any.unit>(moved : 0.0 ?U, took : 0.0 secs) -> 0.0 ?U per secs`
   (D218, D219). `any.unit` takes any unit, and a group's name, as `<?U: time>`, takes only that group's units (D219).
 
-- **A unit to be filled in is a span;** its point is `?U.point`, as `Float[unit: ?Dist.point]` (D220, D121).
+- **A unit to be filled in is a span;** its point is `?U.point`, as `0.0 ?Dist.point` (D220, D121).
 
 - **A value whose unit is filled in is measured `to ?U`,** or to a named unit where `?U` is limited to that unit's
   group, as `<?U: time>` measuring `to secs` (D221, D148).
@@ -112,10 +112,10 @@ A script gives its procedures narrowings in a family, a word and its kinds decla
 
 ```
 fam.proc spawn
-    spawn(kind : Text)
+    spawn(kind : "")
         ...
     end
-    spawn.boss(kind : Text)
+    spawn.boss(kind : "")
         ...
     end
 end
@@ -189,7 +189,7 @@ Unio D25). A `defaults` line may follow it, giving a value for a labelled argume
 would write it (D42):
 
 ```
-proc heal(hp : Int, amount : Int, times : Int) -> Int
+proc heal(hp : 0, amount : 0, times : 0) -> 0
     labels {amount as by, times as times}
     defaults {times: 1}
     return hp + amount * times

@@ -9,10 +9,10 @@ end
 
 one_of Result<?Value: any.type>
     ok{value : ?Value}
-    failed{reason : Text}
+    failed{reason : ""}
 end
 
-proc describe(r : Result<Int>) -> Text
+proc describe(r : Result<0>) -> ""
     match r
         case ok{value}
             return "ok {value}"

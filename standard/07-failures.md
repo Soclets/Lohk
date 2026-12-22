@@ -42,7 +42,7 @@ that doesn't match the body is refused, with the right list as the fix (D44, D45
 failures its host declares (D44).
 
 ```
-proc load_level(name : Text) -> Level ! {not_found, broken}
+proc load_level(name : "") -> Level ! {not_found, broken}
     if not level_exists(name)
         fail not_found
     else
@@ -65,7 +65,7 @@ group.handler level_failed
         case broken
             instead 1
     end
-    _::start_at(level : Int)
+    _::start_at(level : 0)
         case not_found
             instead level
         case broken

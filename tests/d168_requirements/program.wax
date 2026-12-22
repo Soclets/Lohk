@@ -1,28 +1,28 @@
 requirement Scored
-    proc score(item : ?Self) -> Int
+    proc score(item : ?Self) -> 0
 end
 
 record Player
     meets {Scored}
-    name : Text
-    kills : Int
+    name : ""
+    kills : 0
 
-    proc score(p : Player) -> Int
+    proc score(p : Player) -> 0
         return p.kills * 10
     end
 end
 
 record Item
     meets {Scored}
-    name : Text
-    price : Int
+    name : ""
+    price : 0
 
-    proc score(i : Item) -> Int
+    proc score(i : Item) -> 0
         return i.price
     end
 end
 
-proc best_score<?Thing: Scored>(things : List<?Thing>) -> Int
+proc best_score<?Thing: Scored>(things : {?Thing}) -> 0
     mut top <- 0
     for_each thing in things
         top <- max(_, thing |> score)

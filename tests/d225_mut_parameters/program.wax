@@ -1,9 +1,9 @@
 record Enemy
-    name : Text
-    hp : Int
+    name : ""
+    hp : 0
 end
 
-proc heal(mut target : Enemy, potion : Int)
+proc heal(mut target : Enemy, potion : 0)
     labels {potion as with}
     target.hp <- _ + potion
 end

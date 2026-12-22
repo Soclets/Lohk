@@ -26,6 +26,9 @@ message once the open questions are settled. Removed once sent.
   send the numbers and stop there.
 - D244: a `Decimal` or `HugeDecimal` can have a unit, which answers the question on D227.
 - D233's chaining example was a slip, as found: a `mut` method that gives nothing back can't be chained. Built right.
+- D245: a type is written as the plainest value of its kind, as `hp : 0`, `name : ""`, `enemies : {Enemy}`,
+  `{"": 0}` and `0.0 secs`, in procedures, records and `one_of`s, and in `\\` type notes. 67 test lines were rewritten on
+  2026-12-22, each one converting back exactly.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)

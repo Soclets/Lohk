@@ -6,6 +6,46 @@ stays about as fast (D243). Until then this chapter holds.
 Wax's types are Unio's, with Unio's rules for them (D16), except that Unio's `Int` is called `Int` in Wax (D187). Unio's standard, chapter 7, has them in full; read its
 examples in Wax's syntax (README).
 
+## Writing a type
+
+Where Wax needs a type, the plainest value of that kind is written. A spaced ` : ` in front of it means "this kind", not
+"this value" (D245):
+
+| Kind | Written |
+|---|---|
+| a whole number | `0` |
+| a number written with a point | `0.0` |
+| an exact number | `exactly 0.0` |
+| text | `""` |
+| true or false | `false` |
+| a list of text, and an array of 64 whole numbers | `{""}`, `{0}[len: 64]` |
+| pairs, from text to whole numbers | `{"": 0}` |
+| a script's own type, and a `Maybe` of one | `Enemy`, `Maybe<Enemy>` |
+
+```
+record Enemy
+    name : ""
+    hp : 0[min: 0]
+    speed : 0.0 px per secs
+    loot : {""}[len.max: 3]
+end
+
+proc find(name : "", enemies : {Enemy}) -> Maybe<Enemy>
+```
+
+- **Types are written only where there's no value to show them:** a procedure's parameters and result, and a record's
+  or a case's fields. A name never has one (D239).
+- **Only the plainest value is allowed,** so `hp : 5` is refused, with `hp : 0` as the fix.
+- **A unit follows the number,** as `0.0 secs`, and limits follow the kind, as `0[min: 0]`.
+- **A tight `:` gives a value,** as `Enemy{hp: 0}`, and each is refused where the other belongs.
+
+The names below, as `Int` and `Text`, are for talking about types, here and in messages (D242), and aren't written for a
+type in a script.
+
+**Not decided:** how a `HugeInt` or a `HugeDecimal` is written, which waits on D243; the names after `be.`.
+
+## The types
+
 | Type | What it holds | At the doors, in Rust |
 |---|---|---|
 | `Int` | a 64-bit signed integer, stopping with a failed check on overflow (D187, Unio D46) | `i64` |
@@ -23,7 +63,7 @@ examples in Wax's syntax (README).
   doubt for a literal: `speed = 2.0` makes a `Float`. One that can't be stored exactly is refused, and is written
   `~4.99` where close is enough, or `exactly 4.99` where it must be exact, which makes a `Decimal` (D240).
 - **`Int` and `Float` don't mix quietly:** `be.Float(lives) * speed` (Unio D162), with a unit or without, so
-  `wait(2 secs)` is refused where `wait` takes `Float[unit: secs]`, with `wait(2.0 secs)` as the fix (D227).
+  `wait(2 secs)` is refused where `wait` takes `0.0 secs`, with `wait(2.0 secs)` as the fix (D227).
 - **An `Int` becomes a `HugeInt` by itself,** since it always fits exactly, as in `cookies + clicks`; a `HugeInt`
   becomes an `Int` only through `be.Int`, failing with `too_big` when it doesn't fit, and a `HugeInt` and a
   `Float` don't mix quietly (D115). A number written too big for an `Int` is a `HugeInt` where one is wanted, and
@@ -143,7 +183,7 @@ An inexact ratio is written with `~`, as a `Float` is.
 ## Ranged numbers
 
 An `Int` or a `Float` can be given a lowest and a highest value (D107), right after a name (D239), or as a type's
-settings where a type is written, as `hp : Int[min: 0]` in a record:
+settings where a type is written, as `hp : 0[min: 0]` in a record:
 
 ```
 mut gold[min: 0] <- 0
@@ -155,7 +195,7 @@ mut speed[min: 0.0, max: 12.5] <- 0.0
   Wax can see while loading, as `gold[min: 0] = -5`, is refused (D18, D54, D107).
 - **`min.clamp:` and `max.clamp:` pull a value back to that edge** each time one is stored, so `hp <- hp - 150` leaves
   `hp` at 0. Each edge chooses for itself (D107).
-- **A ranged number is its type plus a check:** a plain `Int` goes into an `Int[min: 0]` freely, checked or pulled
+- **A ranged number is its type plus a check:** a plain `Int` goes into a `0[min: 0]` freely, checked or pulled
   back as it lands, and comes out with nothing to do. It lands wherever a value is stored: a name, a field, a list
   item, a parameter, and a `return` (D128).
 - **Either can be left off,** and both are type settings, so each is a number written there or a top-level name made
@@ -163,19 +203,16 @@ mut speed[min: 0.0, max: 12.5] <- 0.0
 
 For edges only known while the script runs, `clamp` does the same to one value (chapter 8).
 
-A type with more than one blank to fill in labels each one, as `Dict<key: Text, value: Int>`; one with a single
-blank, as `List<Text>`, doesn't (D31).
-
 **Not decided:** other types.
 
 ## Records
 
 ```
 record Enemy
-    name : Text
-    hp : Int
-    x : Float
-    y : Float
+    name : ""
+    hp : 0
+    x : 0.0
+    y : 0.0
 end
 
 mut goblin <- Enemy{name: "Goblin", hp: 30, x: 0.0, y: 0.0}
@@ -201,10 +238,10 @@ value of the type as its first parameter, and called only with `|>` after such a
 
 ```
 record Enemy
-    name : Text
-    hp : Int
+    name : ""
+    hp : 0
 
-    proc is_alive(enemy : Enemy) -> Bool
+    proc is_alive(enemy : Enemy) -> false
         return enemy.hp > 0
     end
 end
@@ -243,8 +280,8 @@ stock[key: "potion"] <- 4
 potions = stock[key: "potion"] ?? 0
 ```
 
-- **`Dict<key: Key, value: Value>` holds values looked up by key,** each key once. `Dict` is short for dictionary
-  (D32).
+- **A `Dict` holds values looked up by key,** each key once, its kind written as one pair, `{"": 0}` (D245). `Dict` is
+  short for dictionary (D32).
 - **Its literal writes the keys as values,** and `{:}` is an empty one; the same key twice in one literal is refused
   (D32, D73).
 - **It's reached with `key:`;** setting a key through a `mut` name replaces its value or adds it (D32).
@@ -270,8 +307,8 @@ end
 ```
 one_of Event
     idle
-    hurt{amount : Int}
-    healed{amount : Int, by : Text}
+    hurt{amount : 0}
+    healed{amount : 0, by : ""}
 end
 
 mut last <- Event.hurt{amount: 5}
@@ -279,7 +316,7 @@ mut last <- Event.hurt{amount: 5}
 
 - **`one_of` declares a type whose value is exactly one of its cases,** listed one per line, closed with `end`; one with no
   cases is refused, since no value of it could exist (D35, D36, D93).
-- **A case may carry values, named in `{ }`,** declared as `hurt{amount : Int}` and built as a record is (D27, D35,
+- **A case may carry values, named in `{ }`,** declared as `hurt{amount : 0}` and built as a record is (D27, D35,
   D231).
 - **A case is written as a narrowing of its type,** as `Event.hurt{amount: 5}` and `State.idle`; one the type doesn't
   have is refused at load time (D35, Unio D41).
