@@ -4,7 +4,7 @@
 
 - **At load time:** types, names, unused names, braces in text, doors and narrowings, and every refusal. A script with
   any of these doesn't load (D17).
-- **While running:** `Int` overflow, a bad list position, division by zero, a `Float` becoming infinite or NaN, and
+- **While running:** a bad list position, division by zero, a `Float` becoming infinite or NaN, and
   the limits. A failed check stops the script at its exact line (D14, D17, D18).
 - **Floats are checked after every operation,** so every failed float check names its exact line (D18).
 - **No check is ever dropped for speed.** One is removed only where it's proved unable to fail, as for a `for_each`
@@ -45,7 +45,7 @@ refused: shop.wax:1:13, line 1 column 13
 
 | Described as | In brackets |
 |---|---|
-| a whole number, like `5` | `Int`, 64-bit two's complement |
+| a whole number, like `5` | `Int`, any size |
 | a number written with a point, like `1.0` | `Float`, IEEE 754 binary64 |
 | an exact number, like `exactly 4.99` | `Decimal`, IEEE 754 decimal128 |
 | text in quotes, like `"hi"` | `Text`, Unicode 17 in UTF-8 |

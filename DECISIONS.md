@@ -7455,6 +7455,9 @@ score <- _ - 1
 overflow?" Asked "One whole number that works like that, as long as Ngin1 finds it stays about as fast?", the owner
 chose: "Y"
 
+(Measured on 2026-12-22, and it's in: across 62 benchmark rows the worst was 3.0% slower, inside D251's bar, and `fib(32)`
+got 5.6% faster. The standard follows from here.)
+
 ## D244. Every kind of number can have a unit, a `Decimal` too
 
 2026-12-22.

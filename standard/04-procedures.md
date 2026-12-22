@@ -73,7 +73,7 @@ proc largest<?Item: Number>(a ?Item, b ?Item) ?Item
 end
 ```
 
-- **`Number`,** the first built-in requirement: `Int`, `Float`, `HugeInt`, `Decimal` and `HugeDecimal`, with `+`,
+- **`Number`,** the first built-in requirement: `Int`, `Float`, `Decimal` and `HugeDecimal`, with `+`,
   `-`, `*`, `/`, `<`, `>`, `at_least`, `at_most`, `abs`, `min` and `max`. One call's `?Item` is one type, so `Int`
   and `Float` still don't mix (D16). Values with units aren't among them (D166).
 - **A script can write its own requirements,** listing methods a type must have, so a generic can call them (D166).

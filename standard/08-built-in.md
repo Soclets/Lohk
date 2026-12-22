@@ -6,7 +6,7 @@ text, asking, files, time, sound and randomness aren't built in: they're doors, 
 | Built-in | What it does | Decided in |
 |---|---|---|
 | `sqrt(x)` | a `Float`'s square root, stopping on a negative number | D22, Unio D185 |
-| `abs(x)` | an `Int`'s or `Float`'s distance from zero; `abs` of the smallest `Int` stops with the overflow check | D107 |
+| `abs(x)` | an `Int`'s or `Float`'s distance from zero | D107, D243 |
 | `min(a, b)`, `max(a, b)` | the smaller or the larger of two values of the same type, `Int` or `Float` | D107 |
 | `clamp(x, low:, high:)` | `x`, pulled up to `low` or down to `high` if it's past either; all three of one type | D107 |
 | `sin(x)`, `cos(x)`, `tan(x)` | an angle's sine, cosine and tangent; the angle in any `angle` unit, or a plain `Float` in radians | D109, D113 |

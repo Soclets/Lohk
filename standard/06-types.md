@@ -1,8 +1,5 @@
 # 6. Types
 
-**Changing, once measured:** `Int` grows past 64 bits instead of stopping, and `HugeInt` goes, if whole-number maths
-stays about as fast (D243). Until then this chapter holds.
-
 Wax's types are Unio's, with Unio's rules for them (D16), except that Unio's `Int` is called `Int` in Wax (D187). Unio's standard, chapter 7, has them in full; read its
 examples in Wax's syntax (README).
 
@@ -47,15 +44,14 @@ proc is_alive(enemy Enemy) `false`
 The names below, as `Int` and `Text`, are for talking about types, here and in messages (D242), and aren't written for a
 type in a script.
 
-**Not decided:** how a `HugeInt` or a `HugeDecimal` is written, which waits on D243; how a message shows code that has
+**Not decided:** how a `HugeDecimal` is written, or whether it stays (D243); how a message shows code that has
 backticks in it.
 
 ## The types
 
 | Type | What it holds | At the doors, in Rust |
 |---|---|---|
-| `Int` | a 64-bit signed integer, stopping with a failed check on overflow (D187, Unio D46) | `i64` |
-| `HugeInt` | an integer of any size, negatives included, limited only by the script's memory cap (D14, D115) | a big integer, the building session's choice |
+| `Int` | an integer of any size, negatives included, limited only by the script's memory cap: 64 bits while it fits, and as many as it needs when it doesn't, which a script can't tell apart (D187, D243, D14) | `i64`, and one too big for that is a failed check |
 | `Decimal` | an IEEE 754 decimal128 number: 34 decimal digits, exact for numbers written with that many, rounding past them (D116) | the building session's choice |
 | `HugeDecimal` | a decimal number of any size, exact (D116) | the building session's choice |
 | `Float` | an IEEE 754 binary64 number, with `~` on inexact literals and Unio's rules for showing, rounding and comparing (Unio D155, D157, D175 to D184) | `f64` |
@@ -70,23 +66,19 @@ backticks in it.
   `~4.99` where close is enough, or `exactly 4.99` where it must be exact, which makes a `Decimal` (D240).
 - **`Int` and `Float` don't mix quietly:** `` (lives as `0.0`) * speed `` (Unio D162, D247), with a unit or without, so
   `wait(2 secs)` is refused where `wait` takes `0.0 secs`, with `wait(2.0 secs)` as the fix (D227).
-- **An `Int` becomes a `HugeInt` by itself,** since it always fits exactly, as in `cookies + clicks`; a `HugeInt`
-  becomes an `Int` only through `` as `0` ``, failing with `too_big` when it doesn't fit, and a `HugeInt` and a
-  `Float` don't mix quietly (D115). A number written too big for an `Int` is a `HugeInt` where one is wanted, and
-  refused elsewhere (D115).
 - **A `Decimal` counts in tens,** so `0.1` is exactly 0.1. It holds 34 digits; past them it rounds, nearest with ties
   to even, and `/` rounds the same way. It never shows `~`, since what it shows is always exactly what it holds (D124).
   It keeps its trailing zeros as IEEE decimal128 does, so `1.50 + 1.50` shows `3.00`; `eq` compares amounts, so
   `3.00 eq 3.0` (D125). A `HugeDecimal` never rounds on `+`, `-` or
   `*`, and its `/` gives the exact answer or stops, as `/` on an `Int` does (D116, Unio D70, D155).
 - **Where it always fits, a number becomes the bigger type by itself:** an `Int` into a `Decimal` or `HugeDecimal`,
-  a `HugeInt` into a `HugeDecimal`, and a `Decimal` into a `HugeDecimal`. Every other way is written with `as` and
+  and a `Decimal` into a `HugeDecimal`. Every other way is written with `as` and
   can fail (D247), and a `Float` mixes quietly with none of them (D116).
 - **`exactly` in front of a written number makes it a `Decimal`,** exactly as written: `mut gold <- exactly 4.99`. It
   goes only in front of a number written out; one already in a name is turned into a `Decimal` with `` as `exactly 0.0` `` (D240, D247).
 - **A number written with a point is a `Decimal` or `HugeDecimal` where one is wanted,** exactly as written, the other
-  side of an operator included, so `gold + 0.5` and `gold > 0.5` just work with `gold` a `Decimal`; likewise a whole
-  number too big for an `Int` beside a `HugeInt` (D116, D119).
+  side of an operator included, so `gold + 0.5` and `gold > 0.5` just work with `gold` a `Decimal` (D116,
+  D119).
 - **Text counts graphemes by default,** what a person sees as one character: `.len` counts them, and `[pos:]`,
   `[offset:]` and `for_each` each give one grapheme as a `Text`. `.len.ucp` counts Unicode code points and `.len.bytes`
   UTF-8 bytes. Each Wax version pins one Unicode version (D65, D66).
@@ -106,8 +98,8 @@ backticks in it.
   are checked after every operation (D18).
 - **`**` raises to a power,** binding tighter than `*`, so `2 * x ** 2` is `2 * (x ** 2)` (D108). It follows maths
   order: a chain groups from the right, `2 ** 3 ** 2` being `2 ** (3 ** 2)`, and it comes before a negating `-`, so
-  `-2 ** 2` is `-(2 ** 2)`, and `(-2) ** 2` is 4 (D132). `Int ** Int` gives an `Int`, stopping with the overflow
-  check when it's too big, and a negative power of an `Int` is refused; `Float ** Float` gives a `Float`, correctly
+  `-2 ** 2` is `-(2 ** 2)`, and `(-2) ** 2` is 4 (D132). `Int ** Int` gives an `Int` of whatever size
+  it needs (D243), and a negative power of an `Int` is refused; `Float ** Float` gives a `Float`, correctly
   rounded (D50). The two don't mix.
 - **Lists:** `{ }` literals (D228), `pos:` and `offset:`, the methods `add` and `remove` (D233), `.len`, `len.max` with its failure `full`, and
   `{all: value}` (D22, Unio D75 to D80, D167 to D169).
@@ -417,19 +409,18 @@ cost = answer as `exactly 0.0` ?? exactly 0.0
 - **Any value can be turned into text,** shown as it's written (D100).
 - **The new number types take these operations** (D127):
 
-  | | `HugeInt` | `Decimal` | `HugeDecimal` |
-  |---|---|---|---|
-  | `+`, `-`, `*`, comparisons | yes | yes | yes, exact |
-  | `/` | exact or stops, as on an `Int` | rounds to 34 digits | exact or stops |
-  | `div.floor`, `div.trunc`, `rem` | as on an `Int` | a whole-valued `Decimal` and what's left | the same, exact |
-  | `**` | whole powers | whole powers, rounding past 34 digits | whole powers, exact |
-  | `abs`, `min`, `max`, `clamp` | yes | yes | yes |
-  | `sqrt` | no | correctly rounded | exact or stops |
-  | `lerp` | no | yes | no |
-  | the angle built-ins | no | no | no |
+  | | `Decimal` | `HugeDecimal` |
+  |---|---|---|
+  | `+`, `-`, `*`, comparisons | yes | yes, exact |
+  | `/` | rounds to 34 digits | exact or stops |
+  | `div.floor`, `div.trunc`, `rem` | a whole-valued `Decimal` and what's left | the same, exact |
+  | `**` | whole powers, rounding past 34 digits | whole powers, exact |
+  | `abs`, `min`, `max`, `clamp` | yes | yes |
+  | `sqrt` | correctly rounded | exact or stops |
+  | `lerp` | yes | no |
+  | the angle built-ins | no | no |
 
-- **Between the number types,** `as` converts every way that isn't automatic (D126): into an `Int` from a `HugeInt`,
-  failing with `too_big` when it doesn't fit; into a `Decimal` from a `HugeDecimal`, rounding to 34 digits; and into a
+- **Between the number types,** `as` converts every way that isn't automatic (D126): into a `Decimal` from a `HugeDecimal`, rounding to 34 digits; and into a
   `Float` from a decimal, to the nearest `Float`. Text read as an exact number fails with `not_a_number`.
 - **A number written with a point says how it's turned into a whole number,** after a dot (D248, Unio D178), and a bare
   `` 2.75 as `0` `` is refused, with a message listing them:
