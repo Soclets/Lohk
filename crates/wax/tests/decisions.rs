@@ -1066,8 +1066,8 @@ fn d241_failed_checks_describe_types_by_how_they_are_written() {
     let message = refusal("mut n <- 9000000000000000000\nn <- _ * 2\n");
     assert!(message.contains("too big for a whole number"), "{message}");
     assert!(message.contains("a whole number (`Int`, 64-bit two's complement) goes from"), "{message}");
-    let message = refusal("mut n <- 10.0 ** 300\nn <- _ * n\n");
+    let message = refusal("mut n <- 10.0 ** 300.0\nn <- _ * n\n");
     assert!(message.contains("too big, or isn't a real number"), "{message}");
-    let message = refusal("mut n <- 10.0 ** 30\nn <- _ * 1.0\nm = n as.floor `0`\nshow_msg(\"{m}\")\n");
+    let message = refusal("mut n <- 10.0 ** 30.0\nn <- _ * 1.0\nm = n as.floor `0`\nshow_msg(\"{m}\")\n");
     assert!(message.contains("`as.floor` on `"), "{message}");
 }
