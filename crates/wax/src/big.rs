@@ -865,6 +865,52 @@ impl Big {
         *self = Big::from_parts(negative, digits);
     }
 
+    /// trace: Building rule 5. `left + right`, or `left - right` when `subtract`, put in this number's room, whatever it
+    /// held before.
+    pub fn set_sum(&mut self, left: &Big, right: &Big, subtract: bool) {
+        match (&mut self.digits, &left.digits) {
+            (Digits::Large(room), Digits::Large(digits)) => {
+                room.clear();
+                room.extend_from_slice(digits);
+            }
+            (room, digits) => *room = digits.clone(),
+        }
+        self.negative = left.negative;
+        self.add_in_place(right, subtract);
+    }
+
+    /// trace: Building rule 5. `left × factor`, put in this number's room, whatever it held before.
+    pub fn set_product(&mut self, left: &Big, factor: i64) {
+        let (Digits::Large(room), Digits::Large(digits)) = (&mut self.digits, &left.digits) else {
+            self.digits = left.digits.clone();
+            self.negative = left.negative;
+            return self.multiply_in_place(factor);
+        };
+        let by = u128::from(factor.unsigned_abs());
+        let mut room = std::mem::take(room);
+        room.clear();
+        let mut carry = 0u128;
+        room.extend(digits.iter().map(|&digit| {
+            let product = u128::from(digit) * by + carry;
+            carry = product >> 32;
+            product as u32
+        }));
+        while carry != 0 {
+            room.push(carry as u32);
+            carry >>= 32;
+        }
+        *self = Big::from_parts(left.negative != (factor < 0), room);
+    }
+
+    /// How many bytes of room a number held in a list has, kept or not; 0 for one held in place.
+    #[must_use]
+    pub fn room(&self) -> usize {
+        match &self.digits {
+            Digits::Small { .. } => 0,
+            Digits::Large(digits) => digits.capacity() * 4,
+        }
+    }
+
     /// trace: Building rule 5. `self × factor`, changing `self` where it is, as Python's fast path for multiplying
     /// by a small number does.
     pub fn multiply_in_place(&mut self, factor: i64) {

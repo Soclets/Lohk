@@ -13,10 +13,13 @@
 //! enough new ones are kept, every slot the script holds is looked at, and the numbers none leads to are let go. A
 //! slot that isn't an `Int` can look as if it leads to one, which only keeps that number a little longer.
 
+use std::sync::Arc;
+
 use super::heap::{Heap, HeapError, Object, VALUE_COST};
 use super::machine::{Machine, Stop, Stopped};
 use crate::big::Big;
 use crate::compile::bytecode::{Compiled, Instruction, Register, number_operation as op};
+use crate::compile::instruction_file::facts;
 
 /// How many slots the band has.
 const BAND: u64 = 1 << 32;
@@ -27,7 +30,10 @@ const FIRST_BANDS: std::ops::RangeInclusive<u32> = 0x7FF8_0000..=0x7FFF_FFFF;
 const OTHER_BANDS: std::ops::RangeInclusive<u32> = 0x4000_0000..=0x7FFF_FFFF;
 
 /// The fewest bytes of new numbers before the ones nothing uses are looked for.
-const LEAST_FRESH: usize = 16 * 1024;
+const LEAST_FRESH: usize = 32 * 1024;
+
+/// The most room of numbers let go that's kept for new ones.
+const MOST_SPARE: usize = 32 * 1024;
 
 /// How many slots' looking each call pays for.
 const LOOKED_PER_CALL: usize = 64;
@@ -45,6 +51,155 @@ pub struct Wholes {
     /// How many slots were looked at then, and how much of looking again the calls since have paid for.
     looked: usize,
     paid: usize,
+    /// Numbers let go, whose room the next ones are made in, and how many bytes of it there are.
+    spare: Vec<Big>,
+    spare_room: usize,
+    changed_in_place: Arc<InPlace>,
+}
+
+/// trace: Building rule 5. Which of a script's instructions change a number that nothing else can hold, a bit for each,
+/// so the number is changed where it is. Worked out once, the first time a script needs it, from the instructions
+/// themselves: a register whose every value is made there by whole-number maths, and is only ever read by more of it,
+/// is a number's one holder.
+#[derive(Debug, Default)]
+pub struct InPlace(Vec<u64>);
+
+impl InPlace {
+    fn has(&self, pc: usize) -> bool {
+        self.0.get(pc / 64).is_some_and(|bits| bits >> (pc % 64) & 1 == 1)
+    }
+
+    fn of(compiled: &Compiled) -> InPlace {
+        let code: &[Instruction] = &compiled.code;
+        let mut starts: Vec<usize> = compiled.entries.iter().map(|entry| entry.entry as usize).collect();
+        starts.extend([compiled.top_level_entry as usize, code.len()]);
+        starts.sort_unstable();
+        let mut found = InPlace(vec![0; code.len().div_ceil(64)]);
+        let mut shared: Vec<bool> = Vec::new();
+        for (&start, &end) in starts.iter().zip(starts.iter().skip(1)) {
+            // What a procedure is given comes from its caller, which may hold it too.
+            let given = compiled.procedures.iter().find(|procedure| procedure.entry as usize == start);
+            let given = match given {
+                Some(procedure) => procedure.parameters.len() + 1,
+                None if start == compiled.top_level_entry as usize => 1,
+                None => continue,
+            };
+            shared.clear();
+            shared.resize(given, true);
+            // Past this register, some instruction reads a run of registers it doesn't name.
+            let mut run_from = usize::from(Register::MAX);
+            let body = code.get(start..end).unwrap_or(&[]);
+            for &instruction in body {
+                if only_maths(instruction) {
+                    continue;
+                }
+                if let Some(base) = run_of(instruction) {
+                    run_from = run_from.min(usize::from(base));
+                }
+                for register in facts(instruction).registers.map(usize::from) {
+                    if shared.len() < register + 2 {
+                        shared.resize(register + 2, false);
+                    }
+                    // Its neighbour too, which a few read without naming it.
+                    for slot in shared.iter_mut().skip(register).take(2) {
+                        *slot = true;
+                    }
+                }
+            }
+            for (pc, &instruction) in (start..end).zip(body) {
+                let (Instruction::AddInt { to, left, .. }
+                | Instruction::SubtractInt { to, left, .. }
+                | Instruction::MultiplyInt { to, left, .. }
+                | Instruction::AddIntSmall { to, left, .. }
+                | Instruction::AddIntConstant { to, left, .. }
+                | Instruction::MultiplyIntConstant { to, left, .. }) = instruction
+                else {
+                    continue;
+                };
+                let register = usize::from(to);
+                let alone = to == left && register < run_from && !shared.get(register).is_some_and(|shared| *shared);
+                if alone && let Some(bits) = found.0.get_mut(pc / 64) {
+                    *bits |= 1 << (pc % 64);
+                }
+            }
+        }
+        found
+    }
+}
+
+/// Whether an instruction only makes whole numbers, or reads them without keeping them.
+fn only_maths(instruction: Instruction) -> bool {
+    use Instruction as I;
+    matches!(
+        instruction,
+        I::AddInt { .. }
+            | I::SubtractInt { .. }
+            | I::MultiplyInt { .. }
+            | I::DivideInt { .. }
+            | I::DivideFloor { .. }
+            | I::DivideTrunc { .. }
+            | I::RemainderFloor { .. }
+            | I::RemainderTrunc { .. }
+            | I::AddIntSmall { .. }
+            | I::AddIntConstant { .. }
+            | I::MultiplyIntConstant { .. }
+            | I::DivideFloorConstant { .. }
+            | I::RemainderFloorConstant { .. }
+            | I::DivideFloorByPowerOfTwo { .. }
+            | I::RemainderFloorByPowerOfTwo { .. }
+            | I::NegateInt { .. }
+            | I::CheckLimits { .. }
+            | I::LoadSmall { .. }
+            | I::LoadConstant { .. }
+            | I::LoadWhole { .. }
+            | I::IntToFloat { .. }
+            | I::EqualInt { .. }
+            | I::NotEqualInt { .. }
+            | I::LessInt { .. }
+            | I::AtMostInt { .. }
+            | I::JumpIfEqualInt { .. }
+            | I::JumpIfNotEqualInt { .. }
+            | I::JumpIfLessInt { .. }
+            | I::JumpIfAtMostInt { .. }
+            | I::JumpIfEqualIntSmall { .. }
+            | I::JumpIfNotEqualIntSmall { .. }
+            | I::JumpIfLessIntSmall { .. }
+            | I::JumpIfAtMostIntSmall { .. }
+            | I::JumpIfGreaterIntSmall { .. }
+            | I::JumpIfAtLeastIntSmall { .. }
+            | I::JoinPieces { .. }
+            | I::AppendPieces { .. }
+            | I::Return { .. }
+            | I::ReturnIfIntSmall { .. }
+            | I::ReturnAddInt { .. }
+    )
+}
+
+/// The first of the registers an instruction reads or writes in a row, naming only that one.
+fn run_of(instruction: Instruction) -> Option<Register> {
+    use Instruction as I;
+    match instruction {
+        I::UnpackItemAtPosition { base, .. }
+        | I::UnpackItemAtOffset { base, .. }
+        | I::Call { base, .. }
+        | I::CallAdding { base, .. }
+        | I::CallDoor { base, .. }
+        | I::Maths { base, .. }
+        | I::NewList { base, .. }
+        | I::NewReferenceList { base, .. }
+        | I::NextItem { base, .. }
+        | I::PrepareRangeTo { base }
+        | I::PrepareRangeBefore { base }
+        | I::NextInRange { base, .. }
+        | I::NextEntry { base, .. }
+        | I::NewRecord { base, .. }
+        | I::NewCase { base, .. }
+        | I::UnpackRecord { base, .. }
+        | I::PackIntoItemAtPosition { base, .. }
+        | I::PackIntoItemAtOffset { base, .. }
+        | I::SumItems { base, .. } => Some(base),
+        _ => None,
+    }
 }
 
 /// A slot of a whole number, read.
@@ -162,6 +317,96 @@ impl Heap {
         Ok(wholes.band.wrapping_add(index))
     }
 
+    /// A number to make a new one in, with room when some is spare.
+    fn spare_whole(&mut self) -> Big {
+        let Some(wholes) = &mut self.wholes else { return Big::default() };
+        let Some(spare) = wholes.spare.pop() else { return Big::default() };
+        wholes.spare_room = wholes.spare_room.saturating_sub(spare.room());
+        spare
+    }
+
+    /// trace: Building rule 5. `left + right`, `left - right`, or `left × right` for a `right` within 64 bits, made in
+    /// a spare number's room; nothing for a product of two bigger ones.
+    #[must_use]
+    pub fn whole_made(&mut self, operation: u8, left: u64, right: u64) -> Option<Big> {
+        let factor = match self.whole(right) {
+            Whole::Slot(factor) if operation == op::MULTIPLY => Some(factor),
+            _ if operation == op::MULTIPLY => return None,
+            _ => None,
+        };
+        let mut made = self.spare_whole();
+        let (small_left, small_right);
+        let left = match self.whole(left) {
+            Whole::Kept(left) => left,
+            Whole::Slot(left) => {
+                small_left = Big::from_i64(left);
+                &small_left
+            }
+        };
+        if let Some(factor) = factor {
+            made.set_product(left, factor);
+            return Some(made);
+        }
+        let right = match self.whole(right) {
+            Whole::Kept(right) => right,
+            Whole::Slot(right) => {
+                small_right = Big::from_i64(right);
+                &small_right
+            }
+        };
+        made.set_sum(left, right, operation == op::SUBTRACT);
+        Some(made)
+    }
+
+    /// trace: Building rule 5. `left + right`, `left - right` or `left × right` where `left`'s number is, when nothing
+    /// else holds it, giving its slot after. Nothing, with nothing changed, when it can't be.
+    fn change_whole(&mut self, operation: u8, left: u64, right: u64, pc: usize) -> Option<u64> {
+        let wholes = self.wholes.as_mut()?;
+        let index = usize::try_from(left.wrapping_sub(wholes.band)).ok()?;
+        if left == right || !wholes.changed_in_place.has(pc) || index >= wholes.kept.len() {
+            return None;
+        }
+        // Counted before it's changed, as the most it can grow to, so nothing is left half done.
+        let grows = match self.whole(right) {
+            Whole::Slot(_) => 12,
+            Whole::Kept(_) if operation == op::MULTIPLY => return None,
+            Whole::Kept(right) => right.size().saturating_add(4),
+        };
+        self.charge(grows).ok()?;
+        let mut value = self.wholes.as_mut()?.kept.get_mut(index)?.take()?;
+        let before = value.size();
+        match self.whole(right) {
+            Whole::Slot(factor) if operation == op::MULTIPLY => value.multiply_in_place(factor),
+            Whole::Slot(right) => value.add_in_place(&Big::from_i64(right), operation == op::SUBTRACT),
+            Whole::Kept(right) => value.add_in_place(right, operation == op::SUBTRACT),
+        }
+        self.refund(before.saturating_add(grows).saturating_sub(value.size()));
+        // trace: D14. Each of these goes through the number once.
+        self.work = self.work.saturating_add(value.size() as u64 / 4 + 1);
+        let wholes = self.wholes.as_mut()?;
+        if let Some(slot) = value.to_i64().map(i64::cast_unsigned).filter(|slot| slot.wrapping_sub(wholes.band) >= BAND)
+        {
+            // It fits in 64 bits again.
+            let size = cost(&value);
+            wholes.free.push(u32::try_from(index).ok()?);
+            self.refund(size);
+            return Some(slot);
+        }
+        *wholes.kept.get_mut(index)? = Some(value);
+        Some(left)
+    }
+
+    /// How two slots' whole numbers compare.
+    #[must_use]
+    pub fn whole_order(&self, left: u64, right: u64) -> std::cmp::Ordering {
+        match (self.whole(left), self.whole(right)) {
+            (Whole::Slot(left), Whole::Slot(right)) => left.cmp(&right),
+            (Whole::Kept(left), Whole::Kept(right)) => left.compare(right),
+            (Whole::Kept(left), Whole::Slot(right)) => against(left, right),
+            (Whole::Slot(left), Whole::Kept(right)) => against(right, left).reverse(),
+        }
+    }
+
     /// The slot of a whole number that fits in 64 bits, which is itself unless it lands in the band.
     ///
     /// # Errors
@@ -225,6 +470,15 @@ impl Heap {
     }
 }
 
+/// How a kept number compares with one in 64 bits: by its sign alone, unless it's one kept for where its slot lands.
+fn against(kept: &Big, value: i64) -> std::cmp::Ordering {
+    match kept.to_i64() {
+        Some(kept) => kept.cmp(&value),
+        None if kept.is_negative() => std::cmp::Ordering::Less,
+        None => std::cmp::Ordering::Greater,
+    }
+}
+
 /// A long number's first and last digits, for a message.
 fn shortened(digits: &str) -> String {
     match (digits.get(..20), digits.get(digits.len().saturating_sub(5)..)) {
@@ -263,7 +517,7 @@ impl Machine {
     /// # Errors
     ///
     /// A bug in Wax.
-    pub fn widen(&mut self, stacks: &[&[u64]]) -> Result<(), Stop> {
+    pub fn widen(&mut self, stacks: &[&[u64]], compiled: &Compiled) -> Result<(), Stop> {
         let outside = stacks.iter().map(|stack| stack.len()).sum::<usize>() + self.globals.len();
         let globals = &self.globals;
         let heap = &self.heap;
@@ -288,7 +542,9 @@ impl Machine {
             self.let_go(&used, looked.get());
         } else {
             let band = free_band(&each).ok_or_else(|| Stop::Internal("no band left for big numbers".to_owned()))?;
-            self.heap.wholes = Some(Box::new(Wholes { band, enough: LEAST_FRESH, ..Wholes::default() }));
+            let changed_in_place = self.changed_in_place.get_or_insert_with(|| Arc::new(InPlace::of(compiled))).clone();
+            self.heap.wholes =
+                Some(Box::new(Wholes { band, enough: LEAST_FRESH, changed_in_place, ..Wholes::default() }));
         }
         self.heap.work = self.heap.work.saturating_add(looked.get() as u64);
         Ok(())
@@ -305,6 +561,11 @@ impl Machine {
                 continue;
             }
             freed = freed.saturating_add(cost(value));
+            let room = value.room();
+            if room > 0 && wholes.spare_room.saturating_add(room) <= MOST_SPARE {
+                wholes.spare_room += room;
+                wholes.spare.extend(place.take());
+            }
             *place = None;
             wholes.free.push(index);
         }
@@ -353,10 +614,9 @@ pub fn instruction(
     let stop = |stop: Stop| (stop, pc);
     let slot = |register: Register| registers.get(usize::from(register)).copied().unwrap_or(0);
     let constant = |place: u16| compiled.constants.get(usize::from(place)).copied().unwrap_or(0);
-    // The compare is the whole instruction.
-    let order = |left: Register, right: Register| heap.whole_big(slot(left)).compare(&heap.whole_big(slot(right)));
+    let order = |left: Register, right: Register| heap.whole_order(slot(left), slot(right));
     let jump = |go: bool, offset: i16| Ok(if go { Next::Jump(offset) } else { Next::Done });
-    let with_small = |left: Register, right: i64| heap.whole_big(slot(left)).compare(&Big::from_i64(right));
+    let with_small = |left: Register, right: i64| heap.whole_order(slot(left), right.cast_unsigned());
     let (to, operation, left, right) = match instruction {
         Instruction::AddInt { to, left, right } => (to, op::ADD, slot(left), slot(right)),
         Instruction::SubtractInt { to, left, right } => (to, op::SUBTRACT, slot(left), slot(right)),
@@ -467,7 +727,10 @@ pub fn instruction(
         }
         _ => return Err(stop(Stop::Internal("an instruction on whole numbers that isn't one".to_owned()))),
     };
-    let made = super::numbers::whole_operation(operation, left, right, heap).map_err(stop)?;
+    let made = match heap.change_whole(operation, left, right, pc.wrapping_sub(1)) {
+        Some(made) => made,
+        None => super::numbers::whole_operation(operation, left, right, heap).map_err(stop)?,
+    };
     if let Instruction::NextInRange { to, base, offset } = instruction {
         // The number of this pass goes out, and the next one's takes its place.
         for (register, value) in [(to, left), (base, made), (base + 1, slot(base + 1).wrapping_sub(1))] {

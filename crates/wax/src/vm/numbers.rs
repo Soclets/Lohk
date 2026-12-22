@@ -612,7 +612,21 @@ pub fn whole_operation(operation: u8, left: u64, right: u64, heap: &mut Heap) ->
     let pieces = whole_pieces(left, heap).saturating_add(whole_pieces(right, heap));
     let linear = matches!(operation, op::ADD | op::SUBTRACT | op::EQUAL..=op::AT_MOST);
     afford(heap, if linear { pieces } else { pieces.saturating_pow(2) })?;
+    if let op::EQUAL..=op::AT_MOST = operation {
+        let order = heap.whole_order(left, right);
+        return Ok(u64::from(match operation {
+            op::EQUAL => order.is_eq(),
+            op::NOT_EQUAL => order.is_ne(),
+            op::LESS => order.is_lt(),
+            _ => order.is_le(),
+        }));
+    }
     let room = heap.room_left();
+    if matches!(operation, op::ADD | op::SUBTRACT | op::MULTIPLY)
+        && let Some(made) = heap.whole_made(operation, left, right)
+    {
+        return kept(made, heap);
+    }
     let answer = with_wholes(left, right, heap, |left, right| {
         two(operation, NumberRef::Huge(left), NumberRef::Huge(right), room)
     })?;
@@ -635,10 +649,18 @@ pub fn whole_power(left: u64, right: u64, heap: &mut Heap) -> Result<u64, Stop> 
         return heap.whole_slot(answer).map_err(Stop::from);
     }
     let power = exponent(right, heap);
-    let times = power.unsigned_abs().min(u64::from(u32::MAX));
-    afford(heap, whole_pieces(left, heap).saturating_mul(times).saturating_pow(2).min(heap.work_allowance))?;
+    let base = heap.whole_big(left);
+    // 0, 1 and -1 to any power are no work. The rest have about `power` times the bits, worked out with at most the
+    // square of that, unless it's more than memory holds, which stops it before it starts.
+    let bits = base.bits().saturating_mul(power.unsigned_abs());
+    if base.bits() > 1 && power > 0 && bits / 8 <= heap.room_left() as u64 {
+        if !heap.has_wholes() {
+            return Err(Stop::Widen);
+        }
+        afford(heap, (bits / 32 + 1).saturating_pow(2))?;
+    }
     let room = heap.room_left();
-    match self::power(NumberRef::Huge(&heap.whole_big(left)), power, room)? {
+    match self::power(NumberRef::Huge(&base), power, room)? {
         Answer::Number(Number::Huge(value)) => kept(value, heap),
         _ => Err(internal("a whole number's power that isn't one")),
     }
@@ -652,10 +674,7 @@ pub fn whole_power(left: u64, right: u64, heap: &mut Heap) -> Result<u64, Stop> 
 pub fn whole_function(function: u8, arguments: &[u64], heap: &mut Heap) -> Result<u64, Stop> {
     let slot = |index: usize| arguments.get(index).copied().unwrap_or(0);
     let (first, second, third) = (slot(0), slot(1), slot(2));
-    let order = |left: u64, right: u64| match (heap.whole(left), heap.whole(right)) {
-        (Whole::Slot(left), Whole::Slot(right)) => left.cmp(&right),
-        _ => with_wholes(left, right, heap, Big::compare),
-    };
+    let order = |left: u64, right: u64| heap.whole_order(left, right);
     Ok(match function {
         0 => {
             if order(first, 0) != Ordering::Less {

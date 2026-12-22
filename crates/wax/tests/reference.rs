@@ -257,3 +257,111 @@ fn lowest_terms(line: &str) -> String {
     }
     format!("fraction {} {}", numerator.to_decimal(), denominator.to_decimal())
 }
+
+/// One random program on whole numbers of any size, in Wax and in Python: names copied to one another, into and out of
+/// a list and a record, given to a procedure and changed with maths, in loops.
+fn whole_program(random: &mut Random) -> (String, String) {
+    let mut wax = String::new();
+    let mut python = String::from("def run():\n");
+    let in_procedure = random.below(2) == 0;
+    let mut depth = usize::from(in_procedure);
+    wax.push_str(
+        "record Box\n    n `0`\nend\nproc mix(one `0`, two `0`) `0`\n    mut t <- one\n    t <- _ + two\n    t <- _ * 3\n    return t\nend\nproc sum(one `0`, two `0`) `0`\n    mut t <- 0\n    for unused turn from 1 to 3\n        t <- _ + one\n        t <- _ + two\n        t <- _ - 7\n    end\n    return t\nend\n",
+    );
+    if in_procedure {
+        wax.push_str("proc run `\"\"`\n");
+    }
+    let mut line = |depth: usize, ours: &str, theirs: &str| {
+        let _ = writeln!(wax, "{}{ours}", "    ".repeat(depth));
+        let _ = writeln!(python, "{}{theirs}", "    ".repeat(depth + usize::from(!in_procedure)));
+    };
+    for name in ["a", "b", "c"] {
+        let count = 1 + usize::try_from(random.below(30)).unwrap_or(0);
+        let start = Big::parse(&random.digits(count)).unwrap_or_default().to_decimal();
+        line(depth, &format!("mut {name} <- {start}"), &format!("{name} = {start}"));
+    }
+    line(depth, "mut kept <- {a}", "kept = [a]");
+    line(depth, "mut box <- Box{n: b}", "box = b");
+    // Each changes at least once, as a `mut` name must.
+    line(depth, "kept |> add(c)", "kept.append(c)");
+    line(depth, "box.n <- _ + 1", "box = box + 1");
+    for name in ["a", "b", "c"] {
+        line(depth, &format!("{name} <- _ - 1"), &format!("{name} = {name} - 1"));
+    }
+    let mut open = 0;
+    for step in 0..20 + random.below(20) {
+        let mut name = || ["a", "b", "c"][usize::try_from(random.below(3)).unwrap_or(0)];
+        let (x, y, z) = (name(), name(), name());
+        let number = 1 + random.below(1 << 40);
+        let operator = ["+", "-", "*"][usize::try_from(random.below(3)).unwrap_or(0)];
+        let adding = ["+", "-"][usize::try_from(random.below(2)).unwrap_or(0)];
+        match random.below(13) {
+            0..=2 => line(depth, &format!("{x} <- _ {adding} {y}"), &format!("{x} = {x} {adding} {y}")),
+            3 => line(depth, &format!("{x} <- _ {operator} {number}"), &format!("{x} = {x} {operator} {number}")),
+            4 => line(depth, &format!("{x} <- {y}"), &format!("{x} = {y}")),
+            5 => line(depth, &format!("{x} <- {y} {adding} {z}"), &format!("{x} = {y} {adding} {z}")),
+            6 => line(depth, &format!("kept |> add({x})"), &format!("kept.append({x})")),
+            7 => line(depth, &format!("{x} <- kept[pos: 1]"), &format!("{x} = kept[0]")),
+            8 => line(depth, &format!("box.n <- _ {adding} {x}"), &format!("box = box {adding} {x}")),
+            9 => line(depth, &format!("{x} <- box.n"), &format!("{x} = box")),
+            10 => line(depth, &format!("{x} <- mix({y}, {z})"), &format!("{x} = ({y} + {z}) * 3")),
+            11 => line(depth, &format!("{x} <- sum({y}, {z})"), &format!("{x} = ({y} + {z}) * 3 - 21")),
+            _ if open < 2 => {
+                line(depth, &format!("for unused round{step} from 1 to 3"), &format!("for round{step} in range(3):"));
+                depth += 1;
+                open += 1;
+                line(depth, "a <- _ + 1", "a = a + 1");
+            }
+            _ => {}
+        }
+        // Now and then cut down, so small numbers and big ones take turns.
+        if random.below(6) == 0 {
+            line(depth, &format!("{x} <- _ rem.floor 10 ** 21"), &format!("{x} = {x} % 10**21"));
+        }
+        if random.below(9) == 0 {
+            line(depth, "box.n <- _ rem.trunc 10 ** 15", "box = abs(box) % 10**15 * (1 if box > 0 else -1)");
+        }
+    }
+    while open > 0 {
+        depth -= 1;
+        open -= 1;
+        line(depth, "end", "pass");
+    }
+    line(depth, "n = box.n", "shown = '{' + ', '.join(map(str, kept)) + '}'");
+    if in_procedure {
+        line(depth, "return \"{a} {b} {c} {n} {kept}\"", "return f'{a} {b} {c} {box} {shown}'");
+        wax.push_str("end\nshown = run()\nshow_msg(shown)\n");
+    } else {
+        line(depth, "show_msg(\"{a} {b} {c} {n} {kept}\")", "return f'{a} {b} {c} {box} {shown}'");
+    }
+    (wax, python)
+}
+
+/// trace: D15, D243. A copy of a big whole number never changes with the name it was copied from, however the VM keeps
+/// them, and what's changed where it is comes out as what's made anew.
+#[test]
+fn d243_programs_on_big_whole_numbers_agree_with_python() {
+    let mut random = Random(0x0243_5EED_1234_ABCD);
+    let (mut cases, mut shown, mut program) = (Vec::new(), Vec::new(), String::new());
+    for _ in 0..400 {
+        let (ours, theirs) = whole_program(&mut random);
+        let output = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let into = std::sync::Arc::clone(&output);
+        let mut doors = wax::Doors::new();
+        let opened = doors.add("show_msg", move |text: String| {
+            if let Ok(mut into) = into.lock() {
+                *into = text;
+            }
+        });
+        assert!(opened.is_ok());
+        let limits = wax::Limits { steps: 10_000_000, memory: 1 << 20 };
+        if let Err(why) = wax::Script::load("whole.wax", &ours, &doors, limits) {
+            panic!("{why}\n{ours}");
+        }
+        shown.push(output.lock().map(|text| text.clone()).unwrap_or_default());
+        program.push_str(&theirs);
+        program.push_str("print(run())\n");
+        cases.push(ours);
+    }
+    agree("programs on whole numbers", &cases, &shown, &program);
+}

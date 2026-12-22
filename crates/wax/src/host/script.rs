@@ -745,7 +745,7 @@ impl Script {
         let mut stacks: Vec<&[u64]> = vec![&task.stack];
         let parked = self.tasks.iter().filter_map(|slot| slot.running.as_ref());
         stacks.extend(parked.map(|running| running.task.stack.as_slice()));
-        self.machine.widen(&stacks).map_err(|stop| (stop, task.pc))
+        self.machine.widen(&stacks, &self.compiled).map_err(|stop| (stop, task.pc))
     }
 
     /// As [`Script::run`], up to where the script must be made ready for a big number.
@@ -1243,7 +1243,7 @@ impl Script {
         let stacks: Vec<&[u64]> =
             parked.filter_map(|(_, slot)| slot.running.as_ref()).map(|running| running.task.stack.as_slice()).collect();
         // It fails only when there's no band to pick, which is already picked here.
-        let _ = self.machine.widen(&stacks);
+        let _ = self.machine.widen(&stacks, &self.compiled);
     }
 
     /// Frees a task's place, so its `TaskId` can't be used again.

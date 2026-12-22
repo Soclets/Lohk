@@ -10,13 +10,13 @@ proc operands(digits `0`) `{exactly 0.0}`
 end
 
 proc checksum(value `exactly 0.0`) `0`
-    return (value rem.floor 1000003) as.floor `0` ?? 0
+    return (value rem.floor 1000003) as.floor `0`
 end
 
 // The leading digits of a value about 10 to the `magnitude`, for one too big for the remainder to be exact.
 proc leading(value `exactly 0.0`, magnitude `0`) `0`
     ten = exactly 10
-    return (value / ten ** max(magnitude - 15, 0)) as.floor `0` ?? 0
+    return (value / ten ** max(magnitude - 15, 0)) as.floor `0`
 end
 
 proc adding(digits `0`, rounds `0`) `0`

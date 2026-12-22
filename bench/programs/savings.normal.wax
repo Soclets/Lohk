@@ -7,5 +7,5 @@ proc run(n `0`) `0`
         savings <- savings * 1.00001 + 0.01
         day <- day + 1
     end
-    return savings as.floor `0` ?? 0
+    return savings as.floor `0`
 end

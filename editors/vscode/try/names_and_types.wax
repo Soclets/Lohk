@@ -29,7 +29,7 @@ end
 // `as` turns a value into another type, with a dot saying which way where there's more than one.
 // Try: delete `.floor`, and read the ways there are.
 total = cost(north, "sword", 3)
-coins = total as.floor `0` ?? 0
+coins = total as.floor `0`
 lives = "3" as `0` ?? 1
 
 // Units cancel when dividing by a rate.

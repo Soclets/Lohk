@@ -150,6 +150,8 @@ pub struct Machine {
     pub numbers: Vec<u64>,
     /// Where a door's arguments are put for the call, kept from one call to the next.
     pub door_arguments: Vec<Value>,
+    /// trace: D243. What [`whole::InPlace`] found, once the script needed it.
+    pub changed_in_place: Option<std::sync::Arc<whole::InPlace>>,
 }
 
 /// How a run of a task ended.
@@ -688,26 +690,28 @@ pub(super) fn append_int(text: &mut String, value: i64) {
     let mut digits = [0u8; 20];
     let mut place = digits.len();
     let mut left = value.unsigned_abs();
-    loop {
-        place -= 1;
-        if let Some(digit) = digits.get_mut(place) {
-            // `left % 10` is a single digit.
-            #[allow(clippy::cast_possible_truncation)]
-            {
-                *digit = b'0' + (left % 10) as u8;
-            }
+    // Two digits at a time, since dividing is what costs (Building rule 5).
+    while left >= 100 {
+        #[allow(clippy::cast_possible_truncation)] // under 100
+        let pair = (left % 100) as u8;
+        left /= 100;
+        place -= 2;
+        if let Some(two) = digits.get_mut(place..place + 2) {
+            two.copy_from_slice(&[b'0' + pair / 10, b'0' + pair % 10]);
         }
-        left /= 10;
-        if left == 0 || place == 0 {
-            break;
+    }
+    #[allow(clippy::cast_possible_truncation)] // under 100
+    let pair = left as u8;
+    for digit in [Some(pair % 10), (pair >= 10).then_some(pair / 10)].into_iter().flatten() {
+        place -= 1;
+        if let Some(slot) = digits.get_mut(place) {
+            *slot = b'0' + digit;
         }
     }
     if value < 0 {
         text.push('-');
     }
-    for digit in digits.get(place..).unwrap_or(&[]) {
-        text.push(char::from(*digit));
-    }
+    text.push_str(digits.get(place..).and_then(|digits| std::str::from_utf8(digits).ok()).unwrap_or(""));
 }
 
 /// Copies a record's fields, as many in `to` as in `from`: up to 16 with plain stores the compiler writes out in
