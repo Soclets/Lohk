@@ -7605,7 +7605,7 @@ named two decisions against them. D71 and D93 let nothing else use a built-in's 
 or a `floor`, and tests d022 and d172 already have a `round`. Unio D178 turned `round` down by name, since all of them
 round. So they're asked about again, and aren't in the standard yet. (Settled by D248: `as.floor` and the rest.)
 
-**Not decided.** How rounding is written. How tightly `as` binds. How a message shows code with backticks in it. How a
+**Not decided.** How rounding is written (settled by D248). How tightly `as` binds (settled by D249). How a message shows code with backticks in it. How a
 group's `handles { … }` lists a conversion (D129).
 
 **Weighed.**
@@ -7664,3 +7664,34 @@ guess = answer as `0` ?? 0
 **Tankun's words.** Tankun: "Then conversion `as` would still be an exception. So, we need an umbrella for `as`" Asked
 "Take that rule, with `as.floor`, `as.ceil`, `as.nearest`, `as.trunc` and `as.nearest.even` under it?", the owner chose:
 "Y"
+
+## D249. `as` has no place in maths' order, so maths next to it needs brackets
+
+2026-12-22.
+
+**Chosen.**
+
+> **`as` has no place in maths' order, so maths next to it needs brackets.**
+
+```
+// refused: nothing says which goes first
+speed * lives as `0.0`
+
+// allowed
+speed * (lives as `0.0`)
+(a + b) as.floor `0`
+```
+
+- **It's Unio D72's rule,** brackets wherever maths doesn't say which goes first, as `to` already follows it (D149).
+- **The refusal shows both ways to write it,** with no `fix:`, since there are two (D235).
+- **What already has a place needs none:** a comparison comes after `as`, as in `` if lives as `0.0` > speed ``; a `-` in
+  front goes first, so `` -2.7 as.floor `0` `` is -3 (Unio D72); and `??` belongs to what's right before it (Unio D81),
+  as in `` answer as `0` ?? 0 ``.
+
+**Weighed.**
+- `as` before `*`, as Rust has it, or after all the maths. Either is an order nobody learnt at school.
+
+**Why this won.** `as` and `to` are the same kind of word, and now follow the same rule.
+
+**Tankun's words.** Tankun: "Is it consistent with the grouping rule?" "Not that rule, the design rule that says when to
+bracket" Asked "Take it?", the owner chose: "Y"

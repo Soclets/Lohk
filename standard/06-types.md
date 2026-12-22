@@ -407,6 +407,10 @@ speed = lives as `0.0`
 cost = answer as `exactly 0.0` ?? exactly 0.0
 ```
 
+- **`as` has no place in maths' order, so maths next to it needs brackets** (D249, Unio D72), as `to` does (D149):
+  `` speed * (lives as `0.0`) `` and `` (a + b) as.floor `0` ``. Without them it's refused, with both ways to write it.
+  Comparisons come after `as`, a `-` in front goes before it, and `??` belongs to what's right before it (Unio D81), so
+  none of those need any.
 - **Text read as a whole number fails with `not_an_int`** when it isn't one (D187).
 - **Text read as `` `false` `` gives `true` for `"true"` and `false` for `"false"`,** and fails with `not_a_bool` on any
   other text (D101).
@@ -441,4 +445,4 @@ cost = answer as `exactly 0.0` ?? exactly 0.0
 - **Any other conversion is refused,** as text into a list, or an `Int` into a `Bool` (D101).
 
 **Not decided:** how the two ways from a `Float` into a `Decimal` are written, in place of `be.Decimal.shown` and
-`be.Decimal.nearest` (D126); how tightly `as` binds next to `*` and `+`.
+`be.Decimal.nearest` (D126).
