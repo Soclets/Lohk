@@ -4,6 +4,7 @@ use super::dict::{Dict, Probe};
 use super::heap::{Heap, HeapError, Number, NumberRef, Object, SLOT_COST};
 use crate::compile::bytecode::{Crossing, Layout, PLAIN_CASE};
 use crate::host::Value;
+use crate::host::value::plain;
 
 /// Why a host's value couldn't go into a script.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,20 +76,20 @@ impl From<HeapError> for CrossingError {
     }
 }
 
-/// How a crossing's type reads in a message.
+/// How a crossing's type reads in a message (D241, D242).
 #[must_use]
 pub fn describe(crossing: &Crossing) -> String {
     match crossing {
         Crossing::Nothing => "nothing".to_owned(),
-        Crossing::Int => "an `Int`".to_owned(),
-        Crossing::Float => "a `Float`".to_owned(),
-        Crossing::Bool => "a `Bool`".to_owned(),
-        Crossing::Text => "a `Text`".to_owned(),
-        Crossing::HugeInt => "a `HugeInt`".to_owned(),
-        Crossing::Decimal => "a `Decimal`".to_owned(),
-        Crossing::HugeDecimal => "a `HugeDecimal`".to_owned(),
-        Crossing::List(_) => "a list".to_owned(),
-        Crossing::Dict(..) => "a `Dict`".to_owned(),
+        Crossing::Int => plain::INT.to_owned(),
+        Crossing::Float => plain::FLOAT.to_owned(),
+        Crossing::Bool => plain::BOOL.to_owned(),
+        Crossing::Text => plain::TEXT.to_owned(),
+        Crossing::HugeInt => plain::HUGE_INT.to_owned(),
+        Crossing::Decimal => plain::DECIMAL.to_owned(),
+        Crossing::HugeDecimal => plain::HUGE_DECIMAL.to_owned(),
+        Crossing::List(_) => plain::LIST.to_owned(),
+        Crossing::Dict(..) => plain::DICT.to_owned(),
         Crossing::Maybe { .. } => "a `Maybe`".to_owned(),
         Crossing::Record { name, .. } | Crossing::OneOf { name, .. } | Crossing::Itself { name } => {
             format!("a `{name}`")

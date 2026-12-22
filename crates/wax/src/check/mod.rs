@@ -722,7 +722,7 @@ impl<'a> Checker<'a> {
                 break;
             }
         }
-        let why = "a type can hold itself only where a value can end: in a `one_of` beside a case that ends, or in a `List`, a `Dict` or a `Maybe`, as `next Maybe<Node>`.";
+        let why = "a type can hold itself only where a value can end: in a `one_of` beside a case that ends, or in a list, pairs or a `Maybe`, as `next Maybe<Node>`.";
         for item in &script.items {
             match item {
                 syntax::Item::Record(record) => {
@@ -1011,7 +1011,7 @@ impl<'a> Checker<'a> {
             if let Ok(value) = digits.parse::<i64>() {
                 Some(value)
             } else {
-                self.refuse(expression.place, format!("`{digits}` is too big for an `Int`"));
+                self.refuse(expression.place, format!("`{digits}` is too big for a whole number"));
                 None
             }
         } else {
@@ -1828,7 +1828,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 expression.place,
                 "a default is a value written out plainly, never a calculation or a call",
-                "a default is the same every time: a number, text, a `Bool`, a list, a record, a case, or an immutable top-level variable made from one.",
+                "a default is the same every time: a number, text, `true` or `false`, a list, a record, a case, or an immutable top-level variable made from one.",
             );
             return None;
         }
@@ -3354,7 +3354,7 @@ impl<'a> Checker<'a> {
                             // trace: D90. A missing key would have nowhere to be dealt with.
                             self.refuse_why(
                                 place,
-                                "a change can't go through a `Dict`'s key on its way, since the key might be missing",
+                                "a change can't go through a key of pairs (`Dict`) on its way, since the key might be missing",
                                 "a lookup is dealt with on its own line: the value is taken out, as `mut north <- shops[key: \"north\"] ?? crash`, changed, and put back, as `shops[key: \"north\"] <- north`.",
                             );
                             return None;
@@ -3516,9 +3516,9 @@ impl<'a> Checker<'a> {
                 let line = self.source_line(source.place.line);
                 let fixed = line.replacen(&format!(" at {word} "), " at key ", 1);
                 self.messages.push(
-                    Message::refused(source.place, format!("`at {word}` is for going through a list; a `Dict` is gone through `at key`"))
+                    Message::refused(source.place, format!("`at {word}` is for going through a list; pairs (`Dict`) are gone through `at key`"))
                         .with_fix(fixed)
-                        .with_why("a `Dict` is never reached by position, so going through one gives each key; a count for showing is kept in a mutable variable."),
+                        .with_why("pairs are never reached by position, so going through them gives each key; a count for showing is kept in a mutable variable."),
                 );
             }
             (Type::Variable(_), Some(syntax::PositionKind::Key)) => {
@@ -3530,7 +3530,12 @@ impl<'a> Checker<'a> {
             (_, Some(syntax::PositionKind::Key)) => {
                 if !self.program.types.is_error(checked.type_id) {
                     let found = self.describe(checked.type_id);
-                    self.refuse(source.place, format!("`at key` is for going through a `Dict`, but this is {found}"));
+                    self.refuse(
+                        source.place,
+                        format!(
+                            "`at key` is for going through pairs, like `{{\"sword\": 1}}` (`Dict`), but this is {found}"
+                        ),
+                    );
                 }
             }
             _ => self.require(

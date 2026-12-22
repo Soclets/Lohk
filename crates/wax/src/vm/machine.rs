@@ -172,13 +172,15 @@ fn check_failed(what: &str, when: String, why: &str, pc: usize) -> Stopped {
 /// check costs (D58): a script never runs without it (D17).
 const FLOAT_CHECKS: bool = !cfg!(wax_measure_without_float_checks);
 
-const INT_RANGE: &str = "an `Int` goes from -9223372036854775808 up to 9223372036854775807; a `HugeInt` has no limit.";
-const FLOAT_RANGE: &str = "a `Float` stops at its largest value, and never holds infinity or \"not a number\".";
+// trace: D241, D242
+const INT_RANGE: &str =
+    "a whole number (`Int`, 64-bit two's complement) goes from -9223372036854775808 up to 9223372036854775807.";
+const FLOAT_RANGE: &str = "a number written with a point (`Float`, IEEE 754 binary64) goes up to about 10 to the 308, and is never infinite or \"not a number\".";
 
 #[cold]
 fn overflow(left: i64, operator: &str, right: i64, pc: usize) -> Stopped {
     // trace: D16, Unio D46, D92
-    check_failed("the result is too big for an `Int`", format!("`{left} {operator} {right}`"), INT_RANGE, pc)
+    check_failed("the result is too big for a whole number", format!("`{left} {operator} {right}`"), INT_RANGE, pc)
 }
 
 #[cold]
@@ -191,7 +193,7 @@ fn divided_by_zero(left: &str, operator: &str, pc: usize) -> Stopped {
 fn float_not_real(left: f64, operator: &str, right: f64, pc: usize) -> Stopped {
     // trace: D18, Unio D177
     check_failed(
-        "the result isn't a real number a `Float` can hold",
+        "the result is too big, or isn't a real number",
         format!("`{} {operator} {}`", float_to_text(left), float_to_text(right)),
         FLOAT_RANGE,
         pc,
@@ -436,7 +438,7 @@ fn rare_instruction(
             // trace: D18
             if !value.is_finite() {
                 return Err(check_failed(
-                    "the result isn't a real number a `Float` can hold",
+                    "the result is too big, or isn't a real number",
                     "a unit conversion".to_owned(),
                     FLOAT_RANGE,
                     pc,
@@ -525,9 +527,9 @@ fn power_int(left: i64, right: i64, pc: usize) -> Result<i64, Stopped> {
     if right < 0 {
         // trace: D108. A negative power of an `Int` isn't an integer; one written out is refused while loading.
         return Err(check_failed(
-            "this raises an `Int` to a negative power",
+            "this raises a whole number to a negative power",
             format!("`{left} ** {right}`"),
-            "an `Int`'s power is 0 or more, since a negative one isn't an integer; `be.Float(…)` gives `Float`s.",
+            "a whole number's power (`Int`, 64-bit two's complement) is 0 or more, since a negative one gives a fraction; with a point, as `2.0 ** -1`, it can be negative.",
             pc,
         ));
     }
@@ -554,16 +556,19 @@ fn maths_function(function: u8, arguments: &[u64], pc: usize) -> Result<u64, Sto
         if value.is_finite() {
             Ok(value.to_bits())
         } else {
-            Err(check_failed("the result isn't a real number a `Float` can hold", text, FLOAT_RANGE, pc))
+            Err(check_failed("the result is too big, or isn't a real number", text, FLOAT_RANGE, pc))
         }
     };
     let crossed = || (Stop::NotDesigned("a `clamp` whose `low:` is more than its `high:`".to_owned()), pc);
     match function {
         0 => match int(0).checked_abs() {
             Some(value) => Ok(value.cast_unsigned()),
-            None => {
-                Err(check_failed("the result is too big for an `Int`", format!("`abs({})`", int(0)), INT_RANGE, pc))
-            }
+            None => Err(check_failed(
+                "the result is too big for a whole number",
+                format!("`abs({})`", int(0)),
+                INT_RANGE,
+                pc,
+            )),
         },
         1 => floats(float(0).abs()),
         2 => Ok(int(0).min(int(1)).cast_unsigned()),
@@ -1609,7 +1614,7 @@ pub fn run(
                     Some(result) => set!(to, result.cast_unsigned()),
                     None => {
                         return Err(check_failed(
-                            "the result is too big for an `Int`",
+                            "the result is too big for a whole number",
                             format!("`-({value})`"),
                             INT_RANGE,
                             pc,
@@ -1627,7 +1632,7 @@ pub fn run(
                     return Err(check_failed(
                         "this division leaves a remainder",
                         format!("`{left} / {right}`"),
-                        "`/` on two `Int`s divides exactly; `div.floor` and `div.trunc` say how a fraction goes.",
+                        "`/` on two whole numbers (`Int`, 64-bit two's complement) divides exactly; `div.floor` and `div.trunc` say how a fraction goes.",
                         pc,
                     ));
                 }
@@ -2058,8 +2063,8 @@ pub fn run(
                     None => {
                         // trace: Unio D178
                         return Err(check_failed(
-                            "the result is too big for an `Int`",
-                            format!("`be.Int.{name}({})`", float_to_text(value)),
+                            "the result is too big for a whole number",
+                            format!("`as.{name}` on `{}`", float_to_text(value)),
                             INT_RANGE,
                             pc,
                         ));

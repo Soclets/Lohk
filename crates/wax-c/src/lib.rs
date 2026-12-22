@@ -430,7 +430,7 @@ fn receive(argument: wax_arg, take: bool) -> Result<Value, String> {
         FLOAT => {
             let float = f64::from_bits(argument.bits);
             if !float.is_finite() {
-                return Err("a `Float` that's infinite or not a number, which Wax never holds (D18)".to_owned());
+                return Err("a number (`Float`, IEEE 754 binary64) that's infinite or not a number, which Wax never holds (D18)".to_owned());
             }
             Value::Float(float)
         }
@@ -615,7 +615,9 @@ fn call_door(door: &CDoor, bits: &[u64], values: &mut [Value]) -> DoorAnswer {
             NOTHING => DoorAnswer::Plain(0),
             INT => DoorAnswer::Plain(result.bits),
             FLOAT if f64::from_bits(result.bits).is_finite() => DoorAnswer::Plain(result.bits),
-            FLOAT => DoorAnswer::Mistake("a C door gave a `Float` that's infinite or not a number".to_owned()),
+            FLOAT => DoorAnswer::Mistake(
+                "a C door gave a number (`Float`, IEEE 754 binary64) that's infinite or not a number".to_owned(),
+            ),
             BOOL => DoorAnswer::Plain(u64::from(result.bits & 0xffff_ffff != 0)),
             _ => match receive(result, true) {
                 Ok(value) if fits(&value, &door.result_type) => DoorAnswer::Value(value),

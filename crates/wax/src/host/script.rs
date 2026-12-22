@@ -963,9 +963,9 @@ impl Script {
                         CrossingError::WrongType { found, .. } => refusal(
                             &self.name,
                             format!(
-                                "argument {} of `{procedure}` is a `{}`, but the call gives {found}",
+                                "argument {} of `{procedure}` is {}, but the call gives {found}",
                                 position + 1,
-                                self.compiled.types.written(parameter.type_id)
+                                self.compiled.types.describe(parameter.type_id)
                             ),
                         ),
                         // trace: D72

@@ -35,18 +35,34 @@ impl Value {
     pub fn describe(&self) -> &'static str {
         match self {
             Value::Nothing => "nothing",
-            Value::Int(_) => "an `Int`",
-            Value::Float(_) => "a `Float`",
-            Value::Bool(_) => "a `Bool`",
-            Value::Text(_) => "a `Text`",
-            Value::HugeInt(_) => "a `HugeInt`",
-            Value::Decimal(_) => "a `Decimal`",
-            Value::HugeDecimal(_) => "a `HugeDecimal`",
-            Value::List(_) => "a list",
-            Value::Dict(_) => "a `Dict`",
+            Value::Int(_) => plain::INT,
+            Value::Float(_) => plain::FLOAT,
+            Value::Bool(_) => plain::BOOL,
+            Value::Text(_) => plain::TEXT,
+            Value::HugeInt(_) => plain::HUGE_INT,
+            Value::Decimal(_) => plain::DECIMAL,
+            Value::HugeDecimal(_) => plain::HUGE_DECIMAL,
+            Value::List(_) => plain::LIST,
+            Value::Dict(_) => plain::DICT,
             Value::Maybe(_) => "a `Maybe`",
             Value::Record(_) => "a record",
             Value::Case { .. } => "a case of a `one_of`",
         }
     }
+}
+
+/// trace: D241, D242. What a value a host passes, or a door gives, is called in a message.
+pub(crate) mod plain {
+    pub const INT: &str = "a whole number (`Int`, 64-bit two's complement)";
+    pub const FLOAT: &str = "a number written with a point (`Float`, IEEE 754 binary64)";
+    pub const BOOL: &str = "true or false (`Bool`)";
+    pub const TEXT: &str = "text (`Text`, Unicode 17 in UTF-8)";
+    pub const HUGE_INT: &str = "a whole number of any size (`HugeInt`)";
+    pub const DECIMAL: &str = "an exact number (`Decimal`, IEEE 754 decimal128)";
+    pub const HUGE_DECIMAL: &str = "an exact number of any size (`HugeDecimal`)";
+    pub const LIST: &str = "a list (`List`)";
+    pub const DICT: &str = "pairs (`Dict`)";
+
+    /// The version of Unicode [`TEXT`] names is the one Wax pins (D65).
+    const _: () = assert!(crate::text::UNICODE_VERSION.0 == 17);
 }

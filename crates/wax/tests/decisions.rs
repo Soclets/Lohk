@@ -116,7 +116,7 @@ fn d89_to_d96_refusals() {
     let running = "proc pieces(by `\"\"`) `{\"\"}`\n    return \"a b\" |> split(by: by)\nend\nwords = pieces(\"\")\nshow_msg(\"{words}\")\n";
     assert!(refusal(running).contains("check failed"), "{}", refusal(running));
     let partway = "record Shop\n    stock `{\"\"}`\nend\nmut shops <- {\"north\": Shop{stock: {}}}\nshops[key: \"north\"].stock |> add(\"Key\")\nshow_msg(\"{shops}\")\n";
-    assert!(refusal(partway).contains("through a `Dict`'s key"), "{}", refusal(partway));
+    assert!(refusal(partway).contains("through a key of pairs"), "{}", refusal(partway));
     assert!(refusal("one_of Nothing\nend\n").contains("has no cases"));
     assert!(refusal("a = \"x\" < \"y\"\nshow_msg(\"{a}\")\n").contains("aren't put in order"));
 }
@@ -216,7 +216,7 @@ fn d108_d109_d114_maths() {
         shows(script),
         ["9 18 ~1.4142135623730951 ~3.141592653589793 ~0.7853981633974483 ~0.8414709848078965 7 2.5 9 100 2.5"]
     );
-    assert!(refusal("big = 2 ** 70\nshow_msg(\"{big}\")\n").contains("too big for an `Int`"));
+    assert!(refusal("big = 2 ** 70\nshow_msg(\"{big}\")\n").contains("too big for a whole number"));
     assert!(refusal("half = 2 ** -1\nshow_msg(\"{half}\")\n").contains("negative power"));
     assert!(refusal("x = asin(2.0)\nshow_msg(\"{x}\")\n").contains("from -1 to 1"));
     assert!(refusal("pi = 3.0\nshow_msg(\"{pi}\")\n").contains("one of Wax's own words"));
@@ -1058,4 +1058,16 @@ fn d227_an_int_with_a_unit_goes_into_a_float_only_written_out() {
     let other = refusal(&format!("{pause}pause(2000 ms)\n"));
     assert!(other.contains("`pause(2000.0 ms)`"), "{other}");
     assert_eq!(shows(&format!("{pause}pause(2.0 secs)\npause((2 as `0.0`) * 1.0 secs)\n")), ["2.0 secs", "2.0 secs"]);
+}
+
+/// trace: D241, D242. Checks that fail while a script runs describe a built-in type as the ones before it runs do.
+#[test]
+fn d241_failed_checks_describe_types_by_how_they_are_written() {
+    let message = refusal("mut n <- 9000000000000000000\nn <- _ * 2\n");
+    assert!(message.contains("too big for a whole number"), "{message}");
+    assert!(message.contains("a whole number (`Int`, 64-bit two's complement) goes from"), "{message}");
+    let message = refusal("mut n <- 10.0 ** 300\nn <- _ * n\n");
+    assert!(message.contains("too big, or isn't a real number"), "{message}");
+    let message = refusal("mut n <- 10.0 ** 30\nn <- _ * 1.0\nm = n as.floor `0`\nshow_msg(\"{m}\")\n");
+    assert!(message.contains("`as.floor` on `"), "{message}");
 }

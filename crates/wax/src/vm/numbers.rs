@@ -56,14 +56,14 @@ fn decimal_stop(error: NumberError, when: String) -> Stop {
     match error {
         NumberError::ByZero => failed("this divides by zero", when, "dividing by zero has no answer."),
         NumberError::TooBig => failed(
-            "the result is too big for a `Decimal`",
+            "the result is too big for an exact number",
             when,
-            "a `Decimal` keeps 34 digits, up to almost 10 to the 6145; a `HugeDecimal` has no limit.",
+            "an exact number (`Decimal`, IEEE 754 decimal128) keeps 34 digits, up to almost 10 to the 6145.",
         ),
         NumberError::Inexact => failed(
             "this has no exact decimal answer",
             when,
-            "a `HugeDecimal` is exact, so `/` and `sqrt` give the exact answer or stop; a `Decimal` rounds to 34 digits.",
+            "an exact number of any size (`HugeDecimal`) is never rounded, so `/` and `sqrt` give the whole answer or stop; one of 34 digits (`Decimal`, IEEE 754 decimal128) rounds.",
         ),
         NumberError::Negative => failed(
             "a negative number has no square root",
@@ -327,9 +327,9 @@ fn power(base: NumberRef<'_>, power: i64, room: usize) -> Result<Answer, Stop> {
         NumberRef::Huge(value) => {
             if power < 0 {
                 return Err(failed(
-                    "this raises a `HugeInt` to a negative power",
+                    "this raises a whole number to a negative power",
                     when(),
-                    "an integer's power is 0 or more, since a negative one isn't an integer.",
+                    "a whole number's power is 0 or more, since a negative one gives a fraction.",
                 ));
             }
             let times = power.unsigned_abs();

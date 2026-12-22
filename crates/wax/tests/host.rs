@@ -265,8 +265,8 @@ fn d17_a_failed_check_stops_the_script_at_its_exact_line() -> Result<(), Box<dyn
     assert_eq!(
         message.text(),
         "check failed: goblin.wax:57:12, line 57 column 12\n 57 |     return n * 9223372036854775807\n    |            ^^^^^^^^^^^^^^^^^^^^^^^\n \
-         what:    the result is too big for an `Int`\n when:    `2 * 9223372036854775807`\n \
-         why:     an `Int` goes from -9223372036854775808 up to 9223372036854775807; a `HugeInt` has no limit.\n"
+         what:    the result is too big for a whole number\n when:    `2 * 9223372036854775807`\n \
+         why:     a whole number (`Int`, 64-bit two's complement) goes from -9223372036854775808 up to 9223372036854775807.\n"
     );
     Ok(())
 }

@@ -1352,7 +1352,7 @@ fn number_token<'a>(
         Ok((TokenKind::Float { text, approximate }, length))
     } else if approximate {
         Err(Message::refused(place, "`~` goes in front of a number with a point, as in `~0.1`")
-            .with_why("only a `Float` can be inexact."))
+            .with_why("only a number written with a point (`Float`, IEEE 754 binary64) can be inexact."))
     } else {
         Ok((TokenKind::Int(text), length))
     }
