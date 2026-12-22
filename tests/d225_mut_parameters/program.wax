@@ -1,14 +1,14 @@
 record Enemy
-    name : ""
-    hp : 0
+    name `""`
+    hp `0`
 end
 
-proc heal(mut target : Enemy, potion : 0)
+proc heal(mut target Enemy, potion `0`)
     labels {potion as with}
     target.hp <- _ + potion
 end
 
-proc swap_hp(mut a : Enemy, mut b : Enemy)
+proc swap_hp(mut a Enemy, mut b Enemy)
     old = a.hp
     a.hp <- b.hp
     b.hp <- old

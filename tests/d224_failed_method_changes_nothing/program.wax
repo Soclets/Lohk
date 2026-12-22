@@ -1,8 +1,8 @@
 record Enemy
-    name : ""
-    hp : 0
+    name `""`
+    hp `0`
 
-    proc hit_hard(mut enemy : Enemy, amount : 0) ! {too_much}
+    proc hit_hard(mut enemy Enemy, amount `0`) ! {too_much}
         enemy.hp <- _ - amount
         if enemy.hp < 0
             fail too_much

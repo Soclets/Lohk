@@ -7474,7 +7474,7 @@ open, and D227's example already assumed it.
 
 ## D245. A type is written as the plainest value of its kind, after a spaced ` : `
 
-2026-12-22.
+2026-12-22. (D247 puts it in backticks instead of after a ` : `, and takes `->` away.)
 
 **Chosen.**
 
@@ -7569,3 +7569,57 @@ wait_left = 90.0 frames / fps
 
 **Tankun's words.** Tankun: "Wait, why don't they write how many fps?" Asked "Make units cancel, and refuse bare frames
 with that message?", the owner chose: "Y"
+
+## D247. A type's plainest value goes in backticks, with no ` : ` or `->`, and `as` turns one type into another
+
+2026-12-22.
+
+**Chosen.**
+
+1. > **A type is the plainest value of its kind, in backticks. One made only of names has none.**
+2. > **A type after a name is what it holds. A type after `( )` is what comes out.** There's no ` : ` and no `->`.
+3. > **`[ ]` stays as D229 to D232 have it:** right after something, with a label. Friend's `[3] Int` isn't taken.
+4. > **`` answer as `0` `` turns a value into another type,** in place of `be.`.
+
+```
+record Enemy
+    name `""`
+    hp `0`[min: 0]
+    target Maybe<Enemy>
+end
+
+proc is_alive(enemy Enemy) `false`
+proc find(name `""`, enemies {Enemy}) Maybe<Enemy>
+
+guess = answer as `0` ?? 0
+```
+
+- **Where a type has both names and a value, the backticks go round all of it,** as `` `{"": Enemy}` `` and
+  `` `Maybe<0>` ``.
+- **D245 stands but for its mark:** the plainest value is still the only one allowed, and types are still needed only on
+  parameters, results and fields.
+- **It holds in a `\\` type note** (D208) **and a host's description** (D190) too.
+
+**Reopened: the rounding words.** The same yes took `floor`, `ceil` and `round` as built-ins. The design session hadn't
+named two decisions against them. D71 and D93 let nothing else use a built-in's name, so no script could have a `round`
+or a `floor`, and tests d022 and d172 already have a `round`. Unio D178 turned `round` down by name, since all of them
+round. So they're asked about again, and aren't in the standard yet.
+
+**Not decided.** How rounding is written. How tightly `as` binds. How a message shows code with backticks in it. How a
+group's `handles { … }` lists a conversion (D129).
+
+**Weighed.**
+- The spaced ` : ` alone (D245). `hp : 0` is a space away from `Enemy{hp: 0}`, and `-> false` reads as the answer.
+- Backticks round every type, `Enemy` included. A capital already says it's a type (D24).
+- `ty0`. It's spelled as an ordinary name is.
+- `''` in place of backticks, first for a procedure's name, as in `be_type.'0'`. `'0'` is text in Lua, JavaScript and
+  Python.
+- `be_type(answer, 0)`. A procedure takes any value there, and this one would take only a plainest one.
+- Friend's `[ ]`, as `[Text] Int` (Friend D10). `{"": 0}` already looks like the pairs it stands for.
+- The costs: backticks are awkward on some keyboards, and `as` also gives a label inside `labels { }` (D42).
+
+**Why this won.** Only what could be taken for a value is marked, and a type looks different from a value everywhere.
+
+**Tankun's words.** The backticks, has code. Tankun: "I think with everything might be too much, because those can't be
+confused." "Can we remove `->`? And use Friend's modified bracket rule?" "We need Friend's modified bracket rule for no
+`->`, though, just not fully" Asked "Take all four?", the owner chose: "y"

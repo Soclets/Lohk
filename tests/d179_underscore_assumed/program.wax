@@ -1,4 +1,4 @@
-proc load_level(name : "") -> 0 ! {not_found}
+proc load_level(name `""`) `0` ! {not_found}
     if name eq "cave"
         return 5
     else
@@ -23,7 +23,7 @@ group.unit coins
     _::silver = 10 copper
 end
 
-proc best_level(name : "") -> 0
+proc best_level(name `""`) `0`
     level <- load_level(name) ?? _::^give_up
     return level * 10
 end

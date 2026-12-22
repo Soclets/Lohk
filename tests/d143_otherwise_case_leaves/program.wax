@@ -1,4 +1,4 @@
-proc load_level(name : "") -> 0 ! {not_found, broken}
+proc load_level(name `""`) `0` ! {not_found, broken}
     if name eq "cave"
         return 5
     elif name eq "ruin"
@@ -8,7 +8,7 @@ proc load_level(name : "") -> 0 ! {not_found, broken}
     end
 end
 
-proc pick(name : "") -> 0
+proc pick(name `""`) `0`
     level = load_level(name) otherwise
         case not_found
             return 1

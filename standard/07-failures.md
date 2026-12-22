@@ -4,7 +4,7 @@ A failure is something a procedure can give back instead of its result, and ever
 with it, as in Unio (D22, Unio D23). Unio's standard, chapter 8, has the rules in full.
 
 ```
-guess = be.Int(typed) ?? 0
+guess = answer as `0` ?? 0
 save(game) ?? ignore
 load_level(name) ?? crash
 best = load_best() otherwise
@@ -37,12 +37,12 @@ Each `case` runs until the next `case`, as in Unio (D37).
 ## Failing on purpose
 
 `fail name` fails on purpose (D44). A procedure that can fail lists its failures on its first line, as `! {not_found,
-broken}`, after `-> Type` if it has one: every `fail` in its body, and every failure it passes up with `?`. A list
+broken}`, after what comes out, if anything does: every `fail` in its body, and every failure it passes up with `?`. A list
 that doesn't match the body is refused, with the right list as the fix (D44, D45, D84). A door can fail too, with
 failures its host declares (D44).
 
 ```
-proc load_level(name : "") -> Level ! {not_found, broken}
+proc load_level(name `""`) Level ! {not_found, broken}
     if not level_exists(name)
         fail not_found
     else
@@ -65,7 +65,7 @@ group.handler level_failed
         case broken
             instead 1
     end
-    _::start_at(level : 0)
+    _::start_at(level `0`)
         case not_found
             instead level
         case broken
@@ -84,7 +84,7 @@ end
   kinds of its name (D110).
 - **Each member is declared as `_::name`,** `_` being the group it's inside (D110, D179).
 - **`handles { … }`,** an optional first line, lists the procedures the group is for: any that can fail, the
-  script's own, narrowed ones as `spawn.boss`, the host's doors, and built-ins as `be.Int` (D129). Right after a
+  script's own, narrowed ones as `spawn.boss`, the host's doors, and built-ins (D129). Right after a
   call to one of them, `_::start_over` reaches into the groups that handle it, `_` being the group assumed from the
   call (D179); if two such groups both have that member, the short form is refused there (D110).
 - **The full form, `level_failed::start_over`, works anywhere** (D110). A `::` with nothing on its left is refused

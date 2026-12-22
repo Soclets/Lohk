@@ -1,12 +1,12 @@
 one_of Event
     idle
-    hurt{amount : 0}
-    healed{amount : 0, by : ""}
+    hurt{amount `0`}
+    healed{amount `0`, by `""`}
 end
 
 mut hp <- 30
 
-proc handle(event : Event)
+proc handle(event Event)
     match event
         case idle
             show_msg("nothing happens")

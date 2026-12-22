@@ -28,7 +28,7 @@ Where a chapter here points to Unio's standard, Unio's examples change only as W
 | `;` at the end of a statement | nothing: the line ends it | D8 |
 | `:` at the end of an opening line | nothing | D9 |
 | `else if` | `elif` | D10 |
-| `proc name[$a: Whole] returns Whole:` | `proc name(a : 0) -> 0`, types always written, as the plainest value | D21, D45, D81, D245 |
+| `proc name[$a: Whole] returns Whole:` | `` proc name(a `0`) `0` ``, types always written, as the plainest value | D21, D45, D81, D245, D247 |
 | `show_msg("{x}")` | `"{x}"`: every text fills its braces in both | D75 |
 | `for each $x in $xs:` | `for_each x in xs` | D146 |
 | `show_msg`, `ask`, `random` | doors, if the host opens them, under the names it chooses | D11 |

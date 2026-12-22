@@ -11,7 +11,7 @@ It's sealed: a Wax script can reach nothing outside itself except through the do
 mut hp <- 30
 show_msg("loaded")
 
-proc on_hit(amount : 0)
+proc on_hit(amount `0`)
     hp <- max(_ - amount, 0)
     show_msg("hit for {amount}, {hp} left")
 end

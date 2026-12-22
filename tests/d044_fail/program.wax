@@ -1,4 +1,4 @@
-proc doubled_level(level : 0) -> 0 ! {too_high}
+proc doubled_level(level `0`) `0` ! {too_high}
     if level > 10
         fail too_high
     else

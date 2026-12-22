@@ -31,6 +31,9 @@ message once the open questions are settled. Removed once sent.
   2026-12-22, each one converting back exactly.
 - D246: dividing by a rate cancels units, `90.0 frames / fps` giving `secs`, and bare `frames` filling a `<?U: time>`
   measured `to secs` are refused at the call. This answers the question on D221.
+- D247: a type's plainest value goes in backticks, with no ` : ` or `->`, as `` proc double(a `0`) `0` ``, and one made only
+  of names has none, as `enemy Enemy`. `` answer as `0` `` replaces `be.Int(answer)`. This replaces D245's ` : `. How
+  rounding is written is being asked again.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)

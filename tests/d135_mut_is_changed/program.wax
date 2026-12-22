@@ -1,5 +1,5 @@
 record Body
-    vx : 0
+    vx `0`
 end
 
 mut tries <- 0

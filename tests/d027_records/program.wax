@@ -1,6 +1,6 @@
 record Enemy
-    name : ""
-    hp : 0
+    name `""`
+    hp `0`
 end
 
 mut goblin <- Enemy{name: "Goblin", hp: 30}

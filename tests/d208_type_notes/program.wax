@@ -1,6 +1,6 @@
 stock = {"sword": 1, "potion": 3}
-potions = stock[key: "potion"] ?? 0 \\ 0
-speed = 5.0 px per secs \\ 0.0 px per secs
-mut hp <- 10 \\ 0
+potions = stock[key: "potion"] ?? 0 \\ `0`
+speed = 5.0 px per secs \\ `0.0 px per secs`
+mut hp <- 10 \\ `0`
 hp <- _ - 3
 show_msg("{potions} {speed} {hp}")

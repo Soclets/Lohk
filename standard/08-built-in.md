@@ -5,7 +5,6 @@ text, asking, files, time, sound and randomness aren't built in: they're doors, 
 
 | Built-in | What it does | Decided in |
 |---|---|---|
-| `be.Int`, `be.Float`, `be.Text`, `be.Bool` and their narrowings | convert | D22, D101, Unio D22, D178 |
 | `sqrt(x)` | a `Float`'s square root, stopping on a negative number | D22, Unio D185 |
 | `abs(x)` | an `Int`'s or `Float`'s distance from zero; `abs` of the smallest `Int` stops with the overflow check | D107 |
 | `min(a, b)`, `max(a, b)` | the smaller or the larger of two values of the same type, `Int` or `Float` | D107 |

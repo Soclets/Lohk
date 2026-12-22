@@ -8,41 +8,47 @@ examples in Wax's syntax (README).
 
 ## Writing a type
 
-Where Wax needs a type, the plainest value of that kind is written. A spaced ` : ` in front of it means "this kind", not
-"this value" (D245):
+Where Wax needs a type, the plainest value of that kind is written, in backticks. A type made only of names has none,
+since it can't be taken for a value (D245, D247):
 
 | Kind | Written |
 |---|---|
-| a whole number | `0` |
-| a number written with a point | `0.0` |
-| an exact number | `exactly 0.0` |
-| text | `""` |
-| true or false | `false` |
-| a list of text, and an array of 64 whole numbers | `{""}`, `{0}[len: 64]` |
-| pairs, from text to whole numbers | `{"": 0}` |
-| a script's own type, and a `Maybe` of one | `Enemy`, `Maybe<Enemy>` |
+| a whole number | `` `0` `` |
+| a number written with a point | `` `0.0` `` |
+| an exact number | `` `exactly 0.0` `` |
+| text | `` `""` `` |
+| true or false | `` `false` `` |
+| a list of text, and an array of 64 whole numbers | `` `{""}` ``, `` `{0}`[len: 64] `` |
+| pairs, from text to whole numbers | `` `{"": 0}` `` |
+| a script's own type, a list of them, and a `Maybe` of one | `Enemy`, `{Enemy}`, `Maybe<Enemy>` |
+| names and a value together | `` `{"": Enemy}` ``, `` `Maybe<0>` `` |
 
 ```
 record Enemy
-    name : ""
-    hp : 0[min: 0]
-    speed : 0.0 px per secs
-    loot : {""}[len.max: 3]
+    name `""`
+    hp `0`[min: 0]
+    speed `0.0 px per secs`
+    loot `{""}`[len.max: 3]
+    target Maybe<Enemy>
 end
 
-proc find(name : "", enemies : {Enemy}) -> Maybe<Enemy>
+proc find(name `""`, enemies {Enemy}) Maybe<Enemy>
+proc is_alive(enemy Enemy) `false`
 ```
 
+- **A type after a name is what it holds; a type after `( )` is what comes out** (D247). Nothing goes in front of either.
 - **Types are written only where there's no value to show them:** a procedure's parameters and result, and a record's
   or a case's fields. A name never has one (D239).
-- **Only the plainest value is allowed,** so `hp : 5` is refused, with `hp : 0` as the fix.
-- **A unit follows the number,** as `0.0 secs`, and limits follow the kind, as `0[min: 0]`.
-- **A tight `:` gives a value,** as `Enemy{hp: 0}`, and each is refused where the other belongs.
+- **Only the plainest value is allowed,** so `` hp `5` `` is refused, with `` hp `0` `` as the fix.
+- **Where a type has both names and a value, the backticks go round all of it** (D247).
+- **A unit follows the number, inside the backticks,** as `` `0.0 secs` ``. Limits follow the type, outside them, as
+  `` `0`[min: 0] ``.
 
 The names below, as `Int` and `Text`, are for talking about types, here and in messages (D242), and aren't written for a
 type in a script.
 
-**Not decided:** how a `HugeInt` or a `HugeDecimal` is written, which waits on D243; the names after `be.`.
+**Not decided:** how a `HugeInt` or a `HugeDecimal` is written, which waits on D243; how a message shows code that has
+backticks in it.
 
 ## The types
 
@@ -62,10 +68,10 @@ type in a script.
 - **A number with a point is a `Float`, and one without is an `Int`** (Unio D180), so a worked-out type is never in
   doubt for a literal: `speed = 2.0` makes a `Float`. One that can't be stored exactly is refused, and is written
   `~4.99` where close is enough, or `exactly 4.99` where it must be exact, which makes a `Decimal` (D240).
-- **`Int` and `Float` don't mix quietly:** `be.Float(lives) * speed` (Unio D162), with a unit or without, so
+- **`Int` and `Float` don't mix quietly:** `` (lives as `0.0`) * speed `` (Unio D162, D247), with a unit or without, so
   `wait(2 secs)` is refused where `wait` takes `0.0 secs`, with `wait(2.0 secs)` as the fix (D227).
 - **An `Int` becomes a `HugeInt` by itself,** since it always fits exactly, as in `cookies + clicks`; a `HugeInt`
-  becomes an `Int` only through `be.Int`, failing with `too_big` when it doesn't fit, and a `HugeInt` and a
+  becomes an `Int` only through `` as `0` ``, failing with `too_big` when it doesn't fit, and a `HugeInt` and a
   `Float` don't mix quietly (D115). A number written too big for an `Int` is a `HugeInt` where one is wanted, and
   refused elsewhere (D115).
 - **A `Decimal` counts in tens,** so `0.1` is exactly 0.1. It holds 34 digits; past them it rounds, nearest with ties
@@ -74,10 +80,10 @@ type in a script.
   `3.00 eq 3.0` (D125). A `HugeDecimal` never rounds on `+`, `-` or
   `*`, and its `/` gives the exact answer or stops, as `/` on an `Int` does (D116, Unio D70, D155).
 - **Where it always fits, a number becomes the bigger type by itself:** an `Int` into a `Decimal` or `HugeDecimal`,
-  a `HugeInt` into a `HugeDecimal`, and a `Decimal` into a `HugeDecimal`. Every other way is written with `be.` and
-  can fail, and a `Float` mixes quietly with none of them (D116).
+  a `HugeInt` into a `HugeDecimal`, and a `Decimal` into a `HugeDecimal`. Every other way is written with `as` and
+  can fail (D247), and a `Float` mixes quietly with none of them (D116).
 - **`exactly` in front of a written number makes it a `Decimal`,** exactly as written: `mut gold <- exactly 4.99`. It
-  goes only in front of a number written out; one already in a name is turned into a `Decimal` with `be.` (D240).
+  goes only in front of a number written out; one already in a name is turned into a `Decimal` with `` as `exactly 0.0` `` (D240, D247).
 - **A number written with a point is a `Decimal` or `HugeDecimal` where one is wanted,** exactly as written, the other
   side of an operator included, so `gold + 0.5` and `gold > 0.5` just work with `gold` a `Decimal`; likewise a whole
   number too big for an `Int` beside a `HugeInt` (D116, D119).
@@ -184,7 +190,7 @@ An inexact ratio is written with `~`, as a `Float` is.
 ## Ranged numbers
 
 An `Int` or a `Float` can be given a lowest and a highest value (D107), right after a name (D239), or as a type's
-settings where a type is written, as `hp : 0[min: 0]` in a record:
+settings where a type is written, as `` hp `0`[min: 0] `` in a record:
 
 ```
 mut gold[min: 0] <- 0
@@ -210,10 +216,10 @@ For edges only known while the script runs, `clamp` does the same to one value (
 
 ```
 record Enemy
-    name : ""
-    hp : 0
-    x : 0.0
-    y : 0.0
+    name `""`
+    hp `0`
+    x `0.0`
+    y `0.0`
 end
 
 mut goblin <- Enemy{name: "Goblin", hp: 30, x: 0.0, y: 0.0}
@@ -230,7 +236,7 @@ goblin.hp <- goblin.hp - 5
 - **At the doors a record is a Rust struct** (D27).
 
 - **A record can hold a record,** and a type can hold itself where a value can end, through a `one_of` case, a
-  `List`, a `Dict` or a `Maybe`; with no way to end, as a field `next : Node` in `record Node`, it's refused (D72).
+  `List`, a `Dict` or a `Maybe`; with no way to end, as a field `next Node` in `record Node`, it's refused (D72).
 
 ### Methods
 
@@ -239,10 +245,10 @@ value of the type as its first parameter, and called only with `|>` after such a
 
 ```
 record Enemy
-    name : ""
-    hp : 0
+    name `""`
+    hp `0`
 
-    proc is_alive(enemy : Enemy) -> false
+    proc is_alive(enemy Enemy) `false`
         return enemy.hp > 0
     end
 end
@@ -256,8 +262,8 @@ alive = goblin |> is_alive
 - **`.` never calls a method:** it reads a field, a fact such as `.len`, a family member or a narrowing (D110, D233).
 - **Two types can each have a method of the same name,** as `size` on `Enemy` and on `Tree`, since a method is only
   ever reached through a value of its type.
-- **A method that changes its value marks its first parameter `mut`,** as `proc take_damage(mut enemy : Enemy, amount :
-  Int)`. Inside, it's a mutable variable; when the method ends, its value goes back into the variable it was called
+- **A method that changes its value marks its first parameter `mut`,** as
+  `` proc take_damage(mut enemy Enemy, amount `0`) ``. Inside, it's a mutable variable; when the method ends, its value goes back into the variable it was called
   on, which must be mutable, as for `bag |> add("Gem")` (D165, Unio D77). A top-level variable can't be lent this way to a
   method that also reaches it directly (D165, as D69).
 - **It also works on a field or a list item of a mutable variable,** as `enemies[pos: 1] |> take_damage(12)`, wherever a
@@ -268,8 +274,8 @@ alive = goblin |> is_alive
 
 - **A record or `one_of` can be generic,** with its parameters in `< >` after its name, each saying what it takes,
   as `record Pair<?A: any.type, ?B: any.type>` and `one_of Result<?Value: any.type>`. Making a value works its types
-  out from its fields, and where nothing does, the name's written type says them, as `lost : Result<Int> =
-  Result.failed{reason: "lost"}` (D222, D161, D219).
+  out from its fields, and where nothing does, as in `lost = Result.failed{reason: "lost"}`, it takes them from its first use (D222, D161,
+  D219, D239).
 
 **Not decided:** defaults for fields; methods on types a script didn't declare.
 
@@ -308,8 +314,8 @@ end
 ```
 one_of Event
     idle
-    hurt{amount : 0}
-    healed{amount : 0, by : ""}
+    hurt{amount `0`}
+    healed{amount `0`, by `""`}
 end
 
 mut last <- Event.hurt{amount: 5}
@@ -317,7 +323,7 @@ mut last <- Event.hurt{amount: 5}
 
 - **`one_of` declares a type whose value is exactly one of its cases,** listed one per line, closed with `end`; one with no
   cases is refused, since no value of it could exist (D35, D36, D93).
-- **A case may carry values, named in `{ }`,** declared as `hurt{amount : 0}` and built as a record is (D27, D35,
+- **A case may carry values, named in `{ }`,** declared as `` hurt{amount `0`} `` and built as a record is (D27, D35,
   D231).
 - **A case is written as a narrowing of its type,** as `Event.hurt{amount: 5}` and `State.idle`; one the type doesn't
   have is refused at load time (D35, Unio D41).
@@ -342,7 +348,7 @@ end
 ## `Maybe`
 
 Wax has no `nil`, `null` or `None`: a name of a type always holds a real value of that type (D38). "Might not be
-there" is `Maybe<T>`, a built-in `one_of` with the cases `none` and `some{value : T}`, read with `match` or given a
+there" is `Maybe<T>`, a built-in `one_of` with the cases `none` and `some{value T}`, read with `match` or given a
 fallback with `??`, and Rust's `Option<T>` at the doors (D38):
 
 ```
@@ -375,7 +381,7 @@ show_msg("Correct! You got it in {tries} tries")
   a calculation or a call; a name, field or fact that doesn't exist is refused at load time (D12, D28, Unio D29).
 - **Every value shows as it's written in Wax,** a list, record, `Dict` or `one_of` included, with text inside in its
   quotes and a `Float` with its `~` when it isn't exact: `"{bag}"` with `{"Gem", "Key"}` shows `{"Gem", "Key"}`, and
-  `be.Text` gives the same (D100, Unio D155).
+  `` as `""` `` gives the same (D100, D247, Unio D155).
 - **`{newln}` and `{tab}` give a line break and a tab,** built-in names filled in like any other, as
   `"Game over{newln}Score: {score}"`; no name can be `newln` or `tab` (D71, D118). They exist only in braces, so the
   text holding just a line break is `"{newln}"`, as in `save |> split(by: "{newln}")` (D129).
@@ -392,12 +398,18 @@ show_msg("Speed: {speed, places: 2}")       // Speed: 0.30
 
 ## Converting
 
-`be.Int`, `be.Float` and `be.Text`, with `be.Int.floor`, `.trunc`, `.ceil`, `.nearest` and `.nearest.even` for a
-`Float`, as in Unio (D22, Unio D22, D153, D178). Unio's standard, chapter 7, has them in full.
+`as` turns a value into another type, written as any type is (D247):
 
-- **`be.Int` fails with `not_an_int`** on text that isn't an integer, in place of Unio D156's `not_a_whole` (D187).
-- **`be.Bool` reads `"true"` or `"false"`,** as a `Bool` shows, and fails with `not_a_bool` on any other text (D101).
-- **`be.Text` takes any value,** shown as it's written (D100).
+```
+guess = answer as `0` ?? 0
+speed = lives as `0.0`
+cost = answer as `exactly 0.0` ?? exactly 0.0
+```
+
+- **Text read as a whole number fails with `not_an_int`** when it isn't one (D187).
+- **Text read as `` `false` `` gives `true` for `"true"` and `false` for `"false"`,** and fails with `not_a_bool` on any
+  other text (D101).
+- **Any value can be turned into text,** shown as it's written (D100).
 - **The new number types take these operations** (D127):
 
   | | `HugeInt` | `Decimal` | `HugeDecimal` |
@@ -411,10 +423,13 @@ show_msg("Speed: {speed, places: 2}")       // Speed: 0.30
   | `lerp` | no | yes | no |
   | the angle built-ins | no | no | no |
 
-- **Between the number types,** `be.` converts every way that isn't automatic (D126): into an `Int` or `HugeInt`
-  from a decimal, saying how it rounds, as `be.Int.floor(price)`, as from a `Float`, failing with `too_big` when it
-  doesn't fit, as `be.Int(huge)` does; into a `Decimal` from a `HugeDecimal`, rounding to 34 digits; into a `Float`
-  from a decimal, to the nearest `Float`; and into a `Decimal` from a `Float` with `be.Decimal.shown`, the number the
-  `Float` shows, or `be.Decimal.nearest`, the nearest to what it holds, a bare `be.Decimal` on a `Float` refused.
-  `be.HugeInt`, `be.Decimal` and `be.HugeDecimal` read text as `be.Int` does, failing with `not_a_number`.
+- **Between the number types,** `as` converts every way that isn't automatic (D126): into an `Int` from a `HugeInt`,
+  failing with `too_big` when it doesn't fit; into a `Decimal` from a `HugeDecimal`, rounding to 34 digits; and into a
+  `Float` from a decimal, to the nearest `Float`. Text read as an exact number fails with `not_a_number`.
+- **A number with a part after its point is never turned into a whole number without saying which way it goes,** nor a
+  `Float` into a `Decimal` without saying which one (D126, Unio D178).
+
 - **Any other conversion is refused,** as text into a list, or an `Int` into a `Bool` (D101).
+
+**Not decided:** how rounding is written, and the two ways from a `Float` into a `Decimal`, in place of `be.Int.floor` and
+`be.Decimal.shown` (D247); how tightly `as` binds next to `*` and `+`.

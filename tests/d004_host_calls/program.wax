@@ -1,7 +1,7 @@
 mut hp <- 30
 show_msg("loaded")
 
-proc on_hit(amount : 0)
+proc on_hit(amount `0`)
     hp <- hp - amount
     show_msg("hit for {amount}, {hp} left")
 end

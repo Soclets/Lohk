@@ -1,8 +1,8 @@
-proc cooldown<?U: time>(left : 0.0 ?U, dt : 0.0 ?U) -> 0.0 ?U
+proc cooldown<?U: time>(left `0.0 ?U`, dt `0.0 ?U`) `0.0 ?U`
     return left - dt
 end
 
-proc first<?Item: any.type>(items : {?Item}) -> Maybe<?Item>
+proc first<?Item: any.type>(items {?Item}) Maybe<?Item>
     for_each item in items
         return Maybe.some{value: item}
     end
