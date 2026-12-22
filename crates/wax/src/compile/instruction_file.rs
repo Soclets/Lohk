@@ -25,201 +25,206 @@ pub fn write(instruction: Instruction, out: &mut Writer) {
             out.u16(to);
             out.u32(constant);
         }
-        Instruction::LoadText { to, text } => {
+        Instruction::LoadWhole { to, site } => {
             out.u8(3);
+            out.u16(to);
+            out.u16(site);
+        }
+        Instruction::LoadText { to, text } => {
+            out.u8(4);
             out.u16(to);
             out.u32(text);
         }
         Instruction::LoadPlainCase { to, case } => {
-            out.u8(4);
+            out.u8(5);
             out.u16(to);
             out.u32(case);
         }
         Instruction::GetGlobal { to, global } => {
-            out.u8(5);
+            out.u8(6);
             out.u16(to);
             out.u16(global);
         }
         Instruction::SetGlobal { global, from } => {
-            out.u8(6);
+            out.u8(7);
             out.u16(global);
             out.u16(from);
         }
         Instruction::Retain { register } => {
-            out.u8(7);
-            out.u16(register);
-        }
-        Instruction::Release { register } => {
             out.u8(8);
             out.u16(register);
         }
-        Instruction::AddInt { to, left, right } => {
+        Instruction::Release { register } => {
             out.u8(9);
-            out.u16(to);
-            out.u16(left);
-            out.u16(right);
+            out.u16(register);
         }
-        Instruction::SubtractInt { to, left, right } => {
+        Instruction::AddInt { to, left, right } => {
             out.u8(10);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::MultiplyInt { to, left, right } => {
+        Instruction::SubtractInt { to, left, right } => {
             out.u8(11);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::DivideInt { to, left, right } => {
+        Instruction::MultiplyInt { to, left, right } => {
             out.u8(12);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::DivideFloor { to, left, right } => {
+        Instruction::DivideInt { to, left, right } => {
             out.u8(13);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::DivideTrunc { to, left, right } => {
+        Instruction::DivideFloor { to, left, right } => {
             out.u8(14);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::RemainderFloor { to, left, right } => {
+        Instruction::DivideTrunc { to, left, right } => {
             out.u8(15);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::RemainderTrunc { to, left, right } => {
+        Instruction::RemainderFloor { to, left, right } => {
             out.u8(16);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::AddIntSmall { to, left, right } => {
+        Instruction::RemainderTrunc { to, left, right } => {
             out.u8(17);
+            out.u16(to);
+            out.u16(left);
+            out.u16(right);
+        }
+        Instruction::AddIntSmall { to, left, right } => {
+            out.u8(18);
             out.u16(to);
             out.u16(left);
             out.u16(right.cast_unsigned());
         }
         Instruction::AddIntConstant { to, left, constant } => {
-            out.u8(18);
-            out.u16(to);
-            out.u16(left);
-            out.u16(constant);
-        }
-        Instruction::MultiplyIntConstant { to, left, constant } => {
             out.u8(19);
             out.u16(to);
             out.u16(left);
             out.u16(constant);
         }
-        Instruction::DivideFloorConstant { to, left, constant } => {
+        Instruction::MultiplyIntConstant { to, left, constant } => {
             out.u8(20);
             out.u16(to);
             out.u16(left);
             out.u16(constant);
         }
-        Instruction::RemainderFloorConstant { to, left, constant } => {
+        Instruction::DivideFloorConstant { to, left, constant } => {
             out.u8(21);
             out.u16(to);
             out.u16(left);
             out.u16(constant);
         }
-        Instruction::NegateInt { to, from } => {
+        Instruction::RemainderFloorConstant { to, left, constant } => {
             out.u8(22);
+            out.u16(to);
+            out.u16(left);
+            out.u16(constant);
+        }
+        Instruction::NegateInt { to, from } => {
+            out.u8(23);
             out.u16(to);
             out.u16(from);
         }
         Instruction::AddFloat { to, left, right } => {
-            out.u8(23);
-            out.u16(to);
-            out.u16(left);
-            out.u16(right);
-        }
-        Instruction::SubtractFloat { to, left, right } => {
             out.u8(24);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::MultiplyFloat { to, left, right } => {
+        Instruction::SubtractFloat { to, left, right } => {
             out.u8(25);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::DivideFloat { to, left, right } => {
+        Instruction::MultiplyFloat { to, left, right } => {
             out.u8(26);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::NegateFloat { to, from } => {
+        Instruction::DivideFloat { to, left, right } => {
             out.u8(27);
             out.u16(to);
-            out.u16(from);
+            out.u16(left);
+            out.u16(right);
         }
-        Instruction::SquareRoot { to, from } => {
+        Instruction::NegateFloat { to, from } => {
             out.u8(28);
             out.u16(to);
             out.u16(from);
         }
-        Instruction::AddFloatConstant { to, left, constant } => {
+        Instruction::SquareRoot { to, from } => {
             out.u8(29);
             out.u16(to);
-            out.u16(left);
-            out.u16(constant);
+            out.u16(from);
         }
-        Instruction::MultiplyFloatConstant { to, left, constant } => {
+        Instruction::AddFloatConstant { to, left, constant } => {
             out.u8(30);
             out.u16(to);
             out.u16(left);
             out.u16(constant);
         }
-        Instruction::DivideFloatConstant { to, left, constant } => {
+        Instruction::MultiplyFloatConstant { to, left, constant } => {
             out.u8(31);
             out.u16(to);
             out.u16(left);
             out.u16(constant);
         }
-        Instruction::DivideConstantByFloat { to, constant, right } => {
+        Instruction::DivideFloatConstant { to, left, constant } => {
             out.u8(32);
+            out.u16(to);
+            out.u16(left);
+            out.u16(constant);
+        }
+        Instruction::DivideConstantByFloat { to, constant, right } => {
+            out.u8(33);
             out.u16(to);
             out.u16(constant);
             out.u16(right);
         }
         Instruction::EqualInt { to, left, right } => {
-            out.u8(33);
-            out.u16(to);
-            out.u16(left);
-            out.u16(right);
-        }
-        Instruction::NotEqualInt { to, left, right } => {
             out.u8(34);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::LessInt { to, left, right } => {
+        Instruction::NotEqualInt { to, left, right } => {
             out.u8(35);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::AtMostInt { to, left, right } => {
+        Instruction::LessInt { to, left, right } => {
             out.u8(36);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::FloatFused { shape, ops, to, a, b, c, d } => {
+        Instruction::AtMostInt { to, left, right } => {
             out.u8(37);
+            out.u16(to);
+            out.u16(left);
+            out.u16(right);
+        }
+        Instruction::FloatFused { shape, ops, to, a, b, c, d } => {
+            out.u8(38);
             out.u8(shape);
             out.u8(ops);
             out.u8(to);
@@ -229,310 +234,310 @@ pub fn write(instruction: Instruction, out: &mut Writer) {
             out.u8(d);
         }
         Instruction::PlaceOnly => {
-            out.u8(38);
+            out.u8(39);
         }
         Instruction::UnpackItemAtPosition { base, list, index } => {
-            out.u8(39);
-            out.u16(base);
-            out.u16(list);
-            out.u16(index);
-        }
-        Instruction::UnpackItemAtOffset { base, list, index } => {
             out.u8(40);
             out.u16(base);
             out.u16(list);
             out.u16(index);
         }
-        Instruction::ItemFieldAtPosition { to, list, index, field } => {
+        Instruction::UnpackItemAtOffset { base, list, index } => {
             out.u8(41);
-            out.u16(to);
+            out.u16(base);
             out.u16(list);
             out.u16(index);
-            out.u8(field);
         }
-        Instruction::ItemFieldAtOffset { to, list, index, field } => {
+        Instruction::ItemFieldAtPosition { to, list, index, field } => {
             out.u8(42);
             out.u16(to);
             out.u16(list);
             out.u16(index);
             out.u8(field);
         }
-        Instruction::SetItemFieldAtPosition { list, index, field, value } => {
+        Instruction::ItemFieldAtOffset { to, list, index, field } => {
             out.u8(43);
+            out.u16(to);
             out.u16(list);
             out.u16(index);
             out.u8(field);
-            out.u16(value);
         }
-        Instruction::SetItemFieldAtOffset { list, index, field, value } => {
+        Instruction::SetItemFieldAtPosition { list, index, field, value } => {
             out.u8(44);
             out.u16(list);
             out.u16(index);
             out.u8(field);
             out.u16(value);
         }
-        Instruction::FitList { to, from, limit } => {
+        Instruction::SetItemFieldAtOffset { list, index, field, value } => {
             out.u8(45);
+            out.u16(list);
+            out.u16(index);
+            out.u8(field);
+            out.u16(value);
+        }
+        Instruction::FitList { to, from, limit } => {
+            out.u8(46);
             out.u16(to);
             out.u16(from);
             out.u16(limit);
         }
         Instruction::Own { register } => {
-            out.u8(46);
+            out.u8(47);
             out.u16(register);
         }
         Instruction::OwnField { to, record, field } => {
-            out.u8(47);
+            out.u8(48);
             out.u16(to);
             out.u16(record);
             out.u16(field);
         }
         Instruction::OwnItemAtPosition { to, list, index } => {
-            out.u8(48);
-            out.u16(to);
-            out.u16(list);
-            out.u16(index);
-        }
-        Instruction::OwnItemAtOffset { to, list, index } => {
             out.u8(49);
             out.u16(to);
             out.u16(list);
             out.u16(index);
         }
-        Instruction::TextLength { to, from, unit } => {
+        Instruction::OwnItemAtOffset { to, list, index } => {
             out.u8(50);
+            out.u16(to);
+            out.u16(list);
+            out.u16(index);
+        }
+        Instruction::TextLength { to, from, unit } => {
+            out.u8(51);
             out.u16(to);
             out.u16(from);
             out.u8(unit);
         }
         Instruction::GraphemeAtPosition { to, text, index } => {
-            out.u8(51);
-            out.u16(to);
-            out.u16(text);
-            out.u16(index);
-        }
-        Instruction::GraphemeAtOffset { to, text, index } => {
             out.u8(52);
             out.u16(to);
             out.u16(text);
             out.u16(index);
         }
-        Instruction::Graphemes { to, from } => {
+        Instruction::GraphemeAtOffset { to, text, index } => {
             out.u8(53);
+            out.u16(to);
+            out.u16(text);
+            out.u16(index);
+        }
+        Instruction::Graphemes { to, from } => {
+            out.u8(54);
             out.u16(to);
             out.u16(from);
         }
         Instruction::SplitText { to, text, by } => {
-            out.u8(54);
-            out.u16(to);
-            out.u16(text);
-            out.u16(by);
-        }
-        Instruction::SplitTextNoEmpty { to, text, by } => {
             out.u8(55);
             out.u16(to);
             out.u16(text);
             out.u16(by);
         }
-        Instruction::EqualText { to, left, right } => {
+        Instruction::SplitTextNoEmpty { to, text, by } => {
             out.u8(56);
             out.u16(to);
-            out.u16(left);
-            out.u16(right);
+            out.u16(text);
+            out.u16(by);
         }
-        Instruction::NotEqualText { to, left, right } => {
+        Instruction::EqualText { to, left, right } => {
             out.u8(57);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::EqualFloat { to, left, right } => {
+        Instruction::NotEqualText { to, left, right } => {
             out.u8(58);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::NotEqualFloat { to, left, right } => {
+        Instruction::EqualFloat { to, left, right } => {
             out.u8(59);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::LessFloat { to, left, right } => {
+        Instruction::NotEqualFloat { to, left, right } => {
             out.u8(60);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::AtMostFloat { to, left, right } => {
+        Instruction::LessFloat { to, left, right } => {
             out.u8(61);
             out.u16(to);
             out.u16(left);
             out.u16(right);
         }
-        Instruction::Not { to, from } => {
+        Instruction::AtMostFloat { to, left, right } => {
             out.u8(62);
+            out.u16(to);
+            out.u16(left);
+            out.u16(right);
+        }
+        Instruction::Not { to, from } => {
+            out.u8(63);
             out.u16(to);
             out.u16(from);
         }
         Instruction::Jump { offset } => {
-            out.u8(63);
+            out.u8(64);
             out.u32(offset.cast_unsigned());
         }
         Instruction::JumpIfTrue { register, offset } => {
-            out.u8(64);
-            out.u16(register);
-            out.u32(offset.cast_unsigned());
-        }
-        Instruction::JumpIfFalse { register, offset } => {
             out.u8(65);
             out.u16(register);
             out.u32(offset.cast_unsigned());
         }
-        Instruction::JumpIfEqualInt { left, right, offset } => {
+        Instruction::JumpIfFalse { register, offset } => {
             out.u8(66);
-            out.u16(left);
-            out.u16(right);
-            out.u16(offset.cast_unsigned());
+            out.u16(register);
+            out.u32(offset.cast_unsigned());
         }
-        Instruction::JumpIfNotEqualInt { left, right, offset } => {
+        Instruction::JumpIfEqualInt { left, right, offset } => {
             out.u8(67);
             out.u16(left);
             out.u16(right);
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfLessInt { left, right, offset } => {
+        Instruction::JumpIfNotEqualInt { left, right, offset } => {
             out.u8(68);
             out.u16(left);
             out.u16(right);
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfAtMostInt { left, right, offset } => {
+        Instruction::JumpIfLessInt { left, right, offset } => {
             out.u8(69);
             out.u16(left);
             out.u16(right);
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfEqualIntSmall { left, right, offset } => {
+        Instruction::JumpIfAtMostInt { left, right, offset } => {
             out.u8(70);
             out.u16(left);
-            out.u16(right.cast_unsigned());
+            out.u16(right);
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfNotEqualIntSmall { left, right, offset } => {
+        Instruction::JumpIfEqualIntSmall { left, right, offset } => {
             out.u8(71);
             out.u16(left);
             out.u16(right.cast_unsigned());
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfLessIntSmall { left, right, offset } => {
+        Instruction::JumpIfNotEqualIntSmall { left, right, offset } => {
             out.u8(72);
             out.u16(left);
             out.u16(right.cast_unsigned());
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfAtMostIntSmall { left, right, offset } => {
+        Instruction::JumpIfLessIntSmall { left, right, offset } => {
             out.u8(73);
             out.u16(left);
             out.u16(right.cast_unsigned());
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfGreaterIntSmall { left, right, offset } => {
+        Instruction::JumpIfAtMostIntSmall { left, right, offset } => {
             out.u8(74);
             out.u16(left);
             out.u16(right.cast_unsigned());
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfAtLeastIntSmall { left, right, offset } => {
+        Instruction::JumpIfGreaterIntSmall { left, right, offset } => {
             out.u8(75);
             out.u16(left);
             out.u16(right.cast_unsigned());
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfEqualFloat { left, right, offset } => {
+        Instruction::JumpIfAtLeastIntSmall { left, right, offset } => {
             out.u8(76);
             out.u16(left);
-            out.u16(right);
+            out.u16(right.cast_unsigned());
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfNotEqualFloat { left, right, offset } => {
+        Instruction::JumpIfEqualFloat { left, right, offset } => {
             out.u8(77);
             out.u16(left);
             out.u16(right);
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfLessFloat { left, right, offset } => {
+        Instruction::JumpIfNotEqualFloat { left, right, offset } => {
             out.u8(78);
             out.u16(left);
             out.u16(right);
             out.u16(offset.cast_unsigned());
         }
-        Instruction::JumpIfAtMostFloat { left, right, offset } => {
+        Instruction::JumpIfLessFloat { left, right, offset } => {
             out.u8(79);
             out.u16(left);
             out.u16(right);
             out.u16(offset.cast_unsigned());
         }
-        Instruction::Call { base, procedure } => {
+        Instruction::JumpIfAtMostFloat { left, right, offset } => {
             out.u8(80);
+            out.u16(left);
+            out.u16(right);
+            out.u16(offset.cast_unsigned());
+        }
+        Instruction::Call { base, procedure } => {
+            out.u8(81);
             out.u16(base);
             out.u32(procedure);
         }
         Instruction::CallAdding { base, procedure, from, add } => {
-            out.u8(81);
+            out.u8(82);
             out.u16(base);
             out.u16(procedure);
             out.u16(from);
             out.u8(add.cast_unsigned());
         }
         Instruction::Return { from } => {
-            out.u8(82);
+            out.u8(83);
             out.u16(from);
         }
         Instruction::ReturnIfIntSmall { from, left, right, compare } => {
-            out.u8(83);
+            out.u8(84);
             out.u16(from);
             out.u16(left);
             out.u16(right.cast_unsigned());
             out.u8(compare as u8);
         }
         Instruction::ReturnAddInt { left, right } => {
-            out.u8(84);
+            out.u8(85);
             out.u16(left);
             out.u16(right);
         }
         Instruction::ReturnNothing => {
-            out.u8(85);
+            out.u8(86);
         }
         Instruction::CallDoor { base, site } => {
-            out.u8(86);
+            out.u8(87);
             out.u16(base);
             out.u32(site);
         }
         Instruction::Fail { failure } => {
-            out.u8(87);
+            out.u8(88);
             out.u16(failure);
         }
         Instruction::PassFailureUp => {
-            out.u8(88);
+            out.u8(89);
         }
         Instruction::JumpUnlessFailed { offset } => {
-            out.u8(89);
+            out.u8(90);
             out.u32(offset.cast_unsigned());
         }
         Instruction::JumpUnlessFailureIs { failure, offset } => {
-            out.u8(90);
+            out.u8(91);
             out.u16(failure);
             out.u32(offset.cast_unsigned());
         }
         Instruction::ClearFailure => {
-            out.u8(91);
-        }
-        Instruction::Crash => {
             out.u8(92);
         }
-        Instruction::EqualValues { to, left, site } => {
+        Instruction::Crash => {
             out.u8(93);
+        }
+        Instruction::EqualValues { to, left, site } => {
+            out.u8(94);
             out.u16(to);
             out.u16(left);
             out.u16(site);
@@ -901,41 +906,42 @@ pub fn read(input: &mut Reader) -> Result<Instruction, FileError> {
         0 => Instruction::Move { to: input.u16()?, from: input.u16()? },
         1 => Instruction::LoadSmall { to: input.u16()?, value: input.u32()?.cast_signed() },
         2 => Instruction::LoadConstant { to: input.u16()?, constant: input.u32()? },
-        3 => Instruction::LoadText { to: input.u16()?, text: input.u32()? },
-        4 => Instruction::LoadPlainCase { to: input.u16()?, case: input.u32()? },
-        5 => Instruction::GetGlobal { to: input.u16()?, global: input.u16()? },
-        6 => Instruction::SetGlobal { global: input.u16()?, from: input.u16()? },
-        7 => Instruction::Retain { register: input.u16()? },
-        8 => Instruction::Release { register: input.u16()? },
-        9 => Instruction::AddInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        10 => Instruction::SubtractInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        11 => Instruction::MultiplyInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        12 => Instruction::DivideInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        13 => Instruction::DivideFloor { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        14 => Instruction::DivideTrunc { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        15 => Instruction::RemainderFloor { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        16 => Instruction::RemainderTrunc { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        17 => Instruction::AddIntSmall { to: input.u16()?, left: input.u16()?, right: input.u16()?.cast_signed() },
-        18 => Instruction::AddIntConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
-        19 => Instruction::MultiplyIntConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
-        20 => Instruction::DivideFloorConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
-        21 => Instruction::RemainderFloorConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
-        22 => Instruction::NegateInt { to: input.u16()?, from: input.u16()? },
-        23 => Instruction::AddFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        24 => Instruction::SubtractFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        25 => Instruction::MultiplyFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        26 => Instruction::DivideFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        27 => Instruction::NegateFloat { to: input.u16()?, from: input.u16()? },
-        28 => Instruction::SquareRoot { to: input.u16()?, from: input.u16()? },
-        29 => Instruction::AddFloatConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
-        30 => Instruction::MultiplyFloatConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
-        31 => Instruction::DivideFloatConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
-        32 => Instruction::DivideConstantByFloat { to: input.u16()?, constant: input.u16()?, right: input.u16()? },
-        33 => Instruction::EqualInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        34 => Instruction::NotEqualInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        35 => Instruction::LessInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        36 => Instruction::AtMostInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        37 => Instruction::FloatFused {
+        3 => Instruction::LoadWhole { to: input.u16()?, site: input.u16()? },
+        4 => Instruction::LoadText { to: input.u16()?, text: input.u32()? },
+        5 => Instruction::LoadPlainCase { to: input.u16()?, case: input.u32()? },
+        6 => Instruction::GetGlobal { to: input.u16()?, global: input.u16()? },
+        7 => Instruction::SetGlobal { global: input.u16()?, from: input.u16()? },
+        8 => Instruction::Retain { register: input.u16()? },
+        9 => Instruction::Release { register: input.u16()? },
+        10 => Instruction::AddInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        11 => Instruction::SubtractInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        12 => Instruction::MultiplyInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        13 => Instruction::DivideInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        14 => Instruction::DivideFloor { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        15 => Instruction::DivideTrunc { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        16 => Instruction::RemainderFloor { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        17 => Instruction::RemainderTrunc { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        18 => Instruction::AddIntSmall { to: input.u16()?, left: input.u16()?, right: input.u16()?.cast_signed() },
+        19 => Instruction::AddIntConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
+        20 => Instruction::MultiplyIntConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
+        21 => Instruction::DivideFloorConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
+        22 => Instruction::RemainderFloorConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
+        23 => Instruction::NegateInt { to: input.u16()?, from: input.u16()? },
+        24 => Instruction::AddFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        25 => Instruction::SubtractFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        26 => Instruction::MultiplyFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        27 => Instruction::DivideFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        28 => Instruction::NegateFloat { to: input.u16()?, from: input.u16()? },
+        29 => Instruction::SquareRoot { to: input.u16()?, from: input.u16()? },
+        30 => Instruction::AddFloatConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
+        31 => Instruction::MultiplyFloatConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
+        32 => Instruction::DivideFloatConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
+        33 => Instruction::DivideConstantByFloat { to: input.u16()?, constant: input.u16()?, right: input.u16()? },
+        34 => Instruction::EqualInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        35 => Instruction::NotEqualInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        36 => Instruction::LessInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        37 => Instruction::AtMostInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        38 => Instruction::FloatFused {
             shape: input.u8()?,
             ops: input.u8()?,
             to: input.u8()?,
@@ -944,140 +950,140 @@ pub fn read(input: &mut Reader) -> Result<Instruction, FileError> {
             c: input.u8()?,
             d: input.u8()?,
         },
-        38 => Instruction::PlaceOnly,
-        39 => Instruction::UnpackItemAtPosition { base: input.u16()?, list: input.u16()?, index: input.u16()? },
-        40 => Instruction::UnpackItemAtOffset { base: input.u16()?, list: input.u16()?, index: input.u16()? },
-        41 => Instruction::ItemFieldAtPosition {
+        39 => Instruction::PlaceOnly,
+        40 => Instruction::UnpackItemAtPosition { base: input.u16()?, list: input.u16()?, index: input.u16()? },
+        41 => Instruction::UnpackItemAtOffset { base: input.u16()?, list: input.u16()?, index: input.u16()? },
+        42 => Instruction::ItemFieldAtPosition {
             to: input.u16()?,
             list: input.u16()?,
             index: input.u16()?,
             field: input.u8()?,
         },
-        42 => Instruction::ItemFieldAtOffset {
+        43 => Instruction::ItemFieldAtOffset {
             to: input.u16()?,
             list: input.u16()?,
             index: input.u16()?,
             field: input.u8()?,
         },
-        43 => Instruction::SetItemFieldAtPosition {
+        44 => Instruction::SetItemFieldAtPosition {
             list: input.u16()?,
             index: input.u16()?,
             field: input.u8()?,
             value: input.u16()?,
         },
-        44 => Instruction::SetItemFieldAtOffset {
+        45 => Instruction::SetItemFieldAtOffset {
             list: input.u16()?,
             index: input.u16()?,
             field: input.u8()?,
             value: input.u16()?,
         },
-        45 => Instruction::FitList { to: input.u16()?, from: input.u16()?, limit: input.u16()? },
-        46 => Instruction::Own { register: input.u16()? },
-        47 => Instruction::OwnField { to: input.u16()?, record: input.u16()?, field: input.u16()? },
-        48 => Instruction::OwnItemAtPosition { to: input.u16()?, list: input.u16()?, index: input.u16()? },
-        49 => Instruction::OwnItemAtOffset { to: input.u16()?, list: input.u16()?, index: input.u16()? },
-        50 => Instruction::TextLength { to: input.u16()?, from: input.u16()?, unit: input.u8()? },
-        51 => Instruction::GraphemeAtPosition { to: input.u16()?, text: input.u16()?, index: input.u16()? },
-        52 => Instruction::GraphemeAtOffset { to: input.u16()?, text: input.u16()?, index: input.u16()? },
-        53 => Instruction::Graphemes { to: input.u16()?, from: input.u16()? },
-        54 => Instruction::SplitText { to: input.u16()?, text: input.u16()?, by: input.u16()? },
-        55 => Instruction::SplitTextNoEmpty { to: input.u16()?, text: input.u16()?, by: input.u16()? },
-        56 => Instruction::EqualText { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        57 => Instruction::NotEqualText { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        58 => Instruction::EqualFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        59 => Instruction::NotEqualFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        60 => Instruction::LessFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        61 => Instruction::AtMostFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
-        62 => Instruction::Not { to: input.u16()?, from: input.u16()? },
-        63 => Instruction::Jump { offset: input.u32()?.cast_signed() },
-        64 => Instruction::JumpIfTrue { register: input.u16()?, offset: input.u32()?.cast_signed() },
-        65 => Instruction::JumpIfFalse { register: input.u16()?, offset: input.u32()?.cast_signed() },
-        66 => {
+        46 => Instruction::FitList { to: input.u16()?, from: input.u16()?, limit: input.u16()? },
+        47 => Instruction::Own { register: input.u16()? },
+        48 => Instruction::OwnField { to: input.u16()?, record: input.u16()?, field: input.u16()? },
+        49 => Instruction::OwnItemAtPosition { to: input.u16()?, list: input.u16()?, index: input.u16()? },
+        50 => Instruction::OwnItemAtOffset { to: input.u16()?, list: input.u16()?, index: input.u16()? },
+        51 => Instruction::TextLength { to: input.u16()?, from: input.u16()?, unit: input.u8()? },
+        52 => Instruction::GraphemeAtPosition { to: input.u16()?, text: input.u16()?, index: input.u16()? },
+        53 => Instruction::GraphemeAtOffset { to: input.u16()?, text: input.u16()?, index: input.u16()? },
+        54 => Instruction::Graphemes { to: input.u16()?, from: input.u16()? },
+        55 => Instruction::SplitText { to: input.u16()?, text: input.u16()?, by: input.u16()? },
+        56 => Instruction::SplitTextNoEmpty { to: input.u16()?, text: input.u16()?, by: input.u16()? },
+        57 => Instruction::EqualText { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        58 => Instruction::NotEqualText { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        59 => Instruction::EqualFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        60 => Instruction::NotEqualFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        61 => Instruction::LessFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        62 => Instruction::AtMostFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
+        63 => Instruction::Not { to: input.u16()?, from: input.u16()? },
+        64 => Instruction::Jump { offset: input.u32()?.cast_signed() },
+        65 => Instruction::JumpIfTrue { register: input.u16()?, offset: input.u32()?.cast_signed() },
+        66 => Instruction::JumpIfFalse { register: input.u16()?, offset: input.u32()?.cast_signed() },
+        67 => {
             Instruction::JumpIfEqualInt { left: input.u16()?, right: input.u16()?, offset: input.u16()?.cast_signed() }
         }
-        67 => Instruction::JumpIfNotEqualInt {
+        68 => Instruction::JumpIfNotEqualInt {
             left: input.u16()?,
             right: input.u16()?,
             offset: input.u16()?.cast_signed(),
         },
-        68 => {
+        69 => {
             Instruction::JumpIfLessInt { left: input.u16()?, right: input.u16()?, offset: input.u16()?.cast_signed() }
         }
-        69 => {
+        70 => {
             Instruction::JumpIfAtMostInt { left: input.u16()?, right: input.u16()?, offset: input.u16()?.cast_signed() }
         }
-        70 => Instruction::JumpIfEqualIntSmall {
+        71 => Instruction::JumpIfEqualIntSmall {
             left: input.u16()?,
             right: input.u16()?.cast_signed(),
             offset: input.u16()?.cast_signed(),
         },
-        71 => Instruction::JumpIfNotEqualIntSmall {
+        72 => Instruction::JumpIfNotEqualIntSmall {
             left: input.u16()?,
             right: input.u16()?.cast_signed(),
             offset: input.u16()?.cast_signed(),
         },
-        72 => Instruction::JumpIfLessIntSmall {
+        73 => Instruction::JumpIfLessIntSmall {
             left: input.u16()?,
             right: input.u16()?.cast_signed(),
             offset: input.u16()?.cast_signed(),
         },
-        73 => Instruction::JumpIfAtMostIntSmall {
+        74 => Instruction::JumpIfAtMostIntSmall {
             left: input.u16()?,
             right: input.u16()?.cast_signed(),
             offset: input.u16()?.cast_signed(),
         },
-        74 => Instruction::JumpIfGreaterIntSmall {
+        75 => Instruction::JumpIfGreaterIntSmall {
             left: input.u16()?,
             right: input.u16()?.cast_signed(),
             offset: input.u16()?.cast_signed(),
         },
-        75 => Instruction::JumpIfAtLeastIntSmall {
+        76 => Instruction::JumpIfAtLeastIntSmall {
             left: input.u16()?,
             right: input.u16()?.cast_signed(),
             offset: input.u16()?.cast_signed(),
         },
-        76 => Instruction::JumpIfEqualFloat {
+        77 => Instruction::JumpIfEqualFloat {
             left: input.u16()?,
             right: input.u16()?,
             offset: input.u16()?.cast_signed(),
         },
-        77 => Instruction::JumpIfNotEqualFloat {
+        78 => Instruction::JumpIfNotEqualFloat {
             left: input.u16()?,
             right: input.u16()?,
             offset: input.u16()?.cast_signed(),
         },
-        78 => {
+        79 => {
             Instruction::JumpIfLessFloat { left: input.u16()?, right: input.u16()?, offset: input.u16()?.cast_signed() }
         }
-        79 => Instruction::JumpIfAtMostFloat {
+        80 => Instruction::JumpIfAtMostFloat {
             left: input.u16()?,
             right: input.u16()?,
             offset: input.u16()?.cast_signed(),
         },
-        80 => Instruction::Call { base: input.u16()?, procedure: input.u32()? },
-        81 => Instruction::CallAdding {
+        81 => Instruction::Call { base: input.u16()?, procedure: input.u32()? },
+        82 => Instruction::CallAdding {
             base: input.u16()?,
             procedure: input.u16()?,
             from: input.u16()?,
             add: input.u8()?.cast_signed(),
         },
-        82 => Instruction::Return { from: input.u16()? },
-        83 => Instruction::ReturnIfIntSmall {
+        83 => Instruction::Return { from: input.u16()? },
+        84 => Instruction::ReturnIfIntSmall {
             from: input.u16()?,
             left: input.u16()?,
             right: input.u16()?.cast_signed(),
             compare: input.compare()?,
         },
-        84 => Instruction::ReturnAddInt { left: input.u16()?, right: input.u16()? },
-        85 => Instruction::ReturnNothing,
-        86 => Instruction::CallDoor { base: input.u16()?, site: input.u32()? },
-        87 => Instruction::Fail { failure: input.u16()? },
-        88 => Instruction::PassFailureUp,
-        89 => Instruction::JumpUnlessFailed { offset: input.u32()?.cast_signed() },
-        90 => Instruction::JumpUnlessFailureIs { failure: input.u16()?, offset: input.u32()?.cast_signed() },
-        91 => Instruction::ClearFailure,
-        92 => Instruction::Crash,
-        93 => Instruction::EqualValues { to: input.u16()?, left: input.u16()?, site: input.u16()? },
+        85 => Instruction::ReturnAddInt { left: input.u16()?, right: input.u16()? },
+        86 => Instruction::ReturnNothing,
+        87 => Instruction::CallDoor { base: input.u16()?, site: input.u32()? },
+        88 => Instruction::Fail { failure: input.u16()? },
+        89 => Instruction::PassFailureUp,
+        90 => Instruction::JumpUnlessFailed { offset: input.u32()?.cast_signed() },
+        91 => Instruction::JumpUnlessFailureIs { failure: input.u16()?, offset: input.u32()?.cast_signed() },
+        92 => Instruction::ClearFailure,
+        93 => Instruction::Crash,
+        94 => Instruction::EqualValues { to: input.u16()?, left: input.u16()?, site: input.u16()? },
         95 => Instruction::PowerInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
         96 => Instruction::PowerFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
         97 => Instruction::Maths { to: input.u16()?, base: input.u16()?, function: input.u8()? },
@@ -1185,6 +1191,7 @@ pub fn facts(instruction: Instruction) -> Facts {
         Instruction::LoadConstant { to, constant, .. } => {
             Facts { registers: [to, 0, 0], numbered: [Some((Table::Constant, constant))], jump: None }
         }
+        Instruction::LoadWhole { to, .. } => Facts { registers: [to, 0, 0], numbered: [None], jump: None },
         Instruction::LoadText { to, .. } => Facts { registers: [to, 0, 0], numbered: [None], jump: None },
         Instruction::LoadPlainCase { to, .. } => Facts { registers: [to, 0, 0], numbered: [None], jump: None },
         Instruction::GetGlobal { to, global, .. } => {

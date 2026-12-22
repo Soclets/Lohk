@@ -53,6 +53,13 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// trace: D243. A whole number past 64 bits, written out.
+    fn big_whole(digits: &str, negative: bool, place: Place) -> Expression {
+        let Some(value) = crate::big::Big::parse(digits) else { return Self::error(place) };
+        let value = if negative { value.negated() } else { value };
+        Expression { kind: ExpressionKind::Number(crate::decimal::Number::Huge(value)), type_id: INT, place }
+    }
+
     #[allow(clippy::too_many_lines)] // one case per kind of expression
     pub(super) fn expression_as_written(
         &mut self,
@@ -71,12 +78,7 @@ impl<'a> Checker<'a> {
                 if let Ok(value) = digits.parse::<i64>() {
                     Expression { kind: ExpressionKind::Int(value), type_id: INT, place }
                 } else {
-                    self.refuse_why(
-                        place,
-                        format!("`{digits}` is too big for a whole number"),
-                        "a whole number (`Int`, 64-bit two's complement) goes up to 9223372036854775807.",
-                    );
-                    Self::error(place)
+                    Self::big_whole(digits, false, place)
                 }
             }
             Kind::Float { text, approximate } => self.float_literal(text, *approximate, false, place),
@@ -216,12 +218,7 @@ impl<'a> Checker<'a> {
                     if let Ok(value) = format!("-{digits}").parse::<i64>() {
                         Expression { kind: ExpressionKind::Int(value), type_id: INT, place }
                     } else {
-                        self.refuse_why(
-                            place,
-                            format!("`-{digits}` is too small for a whole number"),
-                            "a whole number (`Int`, 64-bit two's complement) goes down to -9223372036854775808.",
-                        );
-                        Self::error(place)
+                        Self::big_whole(digits, true, place)
                     }
                 }
                 Kind::Float { text, approximate } => self.float_literal(text, *approximate, true, place),

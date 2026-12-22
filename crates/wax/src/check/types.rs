@@ -20,11 +20,10 @@ pub const FLOAT: TypeId = TypeId(3);
 pub const BOOL: TypeId = TypeId(4);
 pub const TEXT: TypeId = TypeId(5);
 /// An integer of any size (D115).
-pub const HUGE_INT: TypeId = TypeId(6);
 /// IEEE 754's decimal128 (D116).
-pub const DECIMAL: TypeId = TypeId(7);
+pub const DECIMAL: TypeId = TypeId(6);
 /// An exact decimal of any size (D116).
-pub const HUGE_DECIMAL: TypeId = TypeId(8);
+pub const HUGE_DECIMAL: TypeId = TypeId(7);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
@@ -37,7 +36,6 @@ pub enum Type {
     Bool,
     Text,
     /// An integer of any size (D115).
-    HugeInt,
     /// IEEE 754's decimal128 (D116).
     Decimal,
     /// An exact decimal of any size (D116).
@@ -277,8 +275,14 @@ pub struct Limits {
     pub max: Option<Edge>,
     /// The values are `Float`s' bits, not `Int`s'.
     pub float: bool,
-    /// The value is a `HugeInt`'s handle, its edges `Int`s (D115).
-    pub huge: bool,
+}
+
+impl Limits {
+    /// trace: D115, D243. Whether an edge is past 64 bits.
+    #[must_use]
+    pub fn has_big_edge(&self) -> bool {
+        [self.min, self.max].iter().flatten().any(|edge| edge.big)
+    }
 }
 
 /// One edge of a ranged number (D107).
@@ -286,7 +290,7 @@ pub struct Limits {
 pub struct Edge {
     pub bits: u64,
     pub clamp: bool,
-    /// A `HugeInt`'s edge past an `Int`'s range (D115): `bits` is then its place among the table's big edges.
+    /// An `Int`'s edge past 64 bits (D115, D243): `bits` is then its place among the table's big edges.
     pub big: bool,
 }
 
@@ -333,7 +337,7 @@ pub struct TypeTable {
     pub one_ofs: Vec<OneOfType>,
     /// Wax's unit groups, then the host's and the script's own (D113, D123), shared until one is added.
     pub unit_groups: std::sync::Arc<Vec<UnitGroupType>>,
-    /// The `HugeInt` edges past an `Int`'s range, each once, so equal limits make the same type (D115).
+    /// The `Int` edges past 64 bits, each once, so equal limits make the same type (D115).
     big_edges: Vec<crate::big::Big>,
     /// Each generic procedure's type parameters, as written, `?` and all, each a [`Type::Parameter`] (D161).
     pub parameters: Vec<String>,
@@ -380,9 +384,9 @@ impl Default for TypeTable {
 }
 
 impl TypeTable {
-    /// A `HugeInt`'s edge with this value (D115): an `Int`'s bits when it's in an `Int`'s range, and otherwise
+    /// An `Int`'s edge with this value (D107, D115, D243): its bits when it fits in 64, and otherwise
     /// its place among the big edges.
-    pub fn huge_edge(&mut self, value: &crate::big::Big, clamp: bool) -> Edge {
+    pub fn whole_edge(&mut self, value: &crate::big::Big, clamp: bool) -> Edge {
         if let Some(small) = value.to_i64() {
             return Edge { bits: small.cast_unsigned(), clamp, big: false };
         }
@@ -394,7 +398,7 @@ impl TypeTable {
         Edge { bits: u64::try_from(place).unwrap_or(u64::MAX), clamp, big: true }
     }
 
-    /// A `HugeInt` edge's value (D115).
+    /// An `Int` edge's value (D115).
     #[must_use]
     pub fn edge_value(&self, edge: Edge) -> crate::big::Big {
         if edge.big {
@@ -460,7 +464,6 @@ impl TypeTable {
             Type::Float,
             Type::Bool,
             Type::Text,
-            Type::HugeInt,
             Type::Decimal,
             Type::HugeDecimal,
         ]);
@@ -482,7 +485,6 @@ impl TypeTable {
             Type::Float => Some(FLOAT),
             Type::Bool => Some(BOOL),
             Type::Text => Some(TEXT),
-            Type::HugeInt => Some(HUGE_INT),
             Type::Decimal => Some(DECIMAL),
             Type::HugeDecimal => Some(HUGE_DECIMAL),
             _ => None,
@@ -546,7 +548,7 @@ impl TypeTable {
             };
         }
         if requirement == NUMBER {
-            return matches!(self.get(id), Type::Int | Type::Float | Type::HugeInt | Type::Decimal | Type::HugeDecimal);
+            return matches!(self.get(id), Type::Int | Type::Float | Type::Decimal | Type::HugeDecimal);
         }
         let id = self.resolve(id);
         self.meets.iter().any(|&(meets, what)| self.resolve(meets) == id && what == requirement)
@@ -1263,10 +1265,9 @@ impl TypeTable {
             Type::Variable(_) => "a value whose type isn't worked out yet".to_owned(),
             Type::Error => "a value whose type isn't known".to_owned(),
             Type::Nothing => "nothing".to_owned(),
-            Type::Int => format!("a whole number{} (`Int`, 64-bit two's complement)", like(id)),
+            Type::Int => format!("a whole number{} (`Int`, any size)", like(id)),
             Type::Float => format!("a number written with a point{} (`Float`, IEEE 754 binary64)", like(id)),
             Type::Decimal => format!("an exact number{} (`Decimal`, IEEE 754 decimal128)", like(id)),
-            Type::HugeInt => "a whole number of any size (`HugeInt`)".to_owned(),
             Type::HugeDecimal => "an exact number of any size (`HugeDecimal`)".to_owned(),
             Type::Text => {
                 let (major, _, _) = crate::text::UNICODE_VERSION;
@@ -1288,9 +1289,8 @@ impl TypeTable {
                 let (what, based_on) = match self.get(*base) {
                     Type::Float => ("a number written with a point", "`Float`, IEEE 754 binary64"),
                     Type::Decimal => ("an exact number", "`Decimal`, IEEE 754 decimal128"),
-                    Type::HugeInt => ("a whole number of any size", "`HugeInt`"),
                     Type::HugeDecimal => ("an exact number of any size", "`HugeDecimal`"),
-                    _ => ("a whole number", "`Int`, 64-bit two's complement"),
+                    _ => ("a whole number", "`Int`, any size"),
                 };
                 if example {
                     format!("{what} with a unit, like `{}` ({based_on})", self.example(id))
@@ -1311,7 +1311,7 @@ impl TypeTable {
     /// type itself (D241, D242).
     fn example(&self, id: TypeId) -> String {
         match self.get(id) {
-            Type::Int | Type::HugeInt => "5".to_owned(),
+            Type::Int => "5".to_owned(),
             Type::Float => "1.0".to_owned(),
             Type::Decimal | Type::HugeDecimal => "exactly 4.99".to_owned(),
             Type::Text => "\"hi\"".to_owned(),
@@ -1388,9 +1388,7 @@ impl TypeTable {
     /// trace: D247. Whether a type written out has a plainest value anywhere in it.
     fn holds_a_value(&self, id: TypeId) -> bool {
         match self.get(id) {
-            Type::Int | Type::Float | Type::Bool | Type::Text | Type::Decimal | Type::HugeInt | Type::HugeDecimal => {
-                true
-            }
+            Type::Int | Type::Float | Type::Bool | Type::Text | Type::Decimal | Type::HugeDecimal => true,
             Type::Measured { base, .. } => *base != NOTHING,
             Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => self.holds_a_value(*item),
             Type::Dict { key, value } => self.holds_a_value(*key) || self.holds_a_value(*value),
@@ -1412,7 +1410,6 @@ impl TypeTable {
             Type::Float => "0.0".to_owned(),
             Type::Bool => "false".to_owned(),
             Type::Text => "\"\"".to_owned(),
-            Type::HugeInt => "HugeInt".to_owned(),
             Type::Decimal => "exactly 0.0".to_owned(),
             Type::HugeDecimal => "HugeDecimal".to_owned(),
             Type::List { item, max } => {
@@ -1453,7 +1450,6 @@ impl TypeTable {
     pub fn is_reference(&self, id: TypeId) -> bool {
         match self.get(id) {
             Type::Text
-            | Type::HugeInt
             | Type::Decimal
             | Type::HugeDecimal
             | Type::List { .. }
@@ -1465,7 +1461,7 @@ impl TypeTable {
                 .one_ofs
                 .get(*one_of as usize)
                 .is_some_and(|one_of| one_of.cases.iter().any(|case| !case.fields.is_empty())),
-            // A number with a unit is held as its number is: a `HugeInt` on the heap (D115).
+            // A number with a unit is held as its number is: an exact one on the heap (D116).
             Type::Measured { base, .. } => self.is_reference(*base),
             _ => false,
         }
@@ -1475,7 +1471,7 @@ impl TypeTable {
 // ---- in a `.waxc` file (D141) ----
 
 /// How many types Wax's own table starts with, each at its fixed number.
-const FIXED_TYPES: usize = 9;
+const FIXED_TYPES: usize = HUGE_DECIMAL.0 as usize + 1;
 
 /// The lists [`TypeTable::verify`] works in: each type's parts, how deep each is, which are being walked, and the
 /// walk itself.
@@ -1529,7 +1525,6 @@ impl TypeTable {
                 Type::Float => out.u8(4),
                 Type::Bool => out.u8(5),
                 Type::Text => out.u8(6),
-                Type::HugeInt => out.u8(7),
                 Type::Decimal => out.u8(8),
                 Type::HugeDecimal => out.u8(9),
                 Type::List { item, max } => {
@@ -1667,7 +1662,6 @@ impl TypeTable {
                 4 => Type::Float,
                 5 => Type::Bool,
                 6 => Type::Text,
-                7 => Type::HugeInt,
                 8 => Type::Decimal,
                 9 => Type::HugeDecimal,
                 10 => {
@@ -1836,7 +1830,6 @@ impl TypeTable {
             Type::Float,
             Type::Bool,
             Type::Text,
-            Type::HugeInt,
             Type::Decimal,
             Type::HugeDecimal,
         ];

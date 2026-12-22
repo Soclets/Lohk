@@ -85,7 +85,6 @@ pub fn describe(crossing: &Crossing) -> String {
         Crossing::Float => plain::FLOAT.to_owned(),
         Crossing::Bool => plain::BOOL.to_owned(),
         Crossing::Text => plain::TEXT.to_owned(),
-        Crossing::HugeInt => plain::HUGE_INT.to_owned(),
         Crossing::Decimal => plain::DECIMAL.to_owned(),
         Crossing::HugeDecimal => plain::HUGE_DECIMAL.to_owned(),
         Crossing::List(_) => plain::LIST.to_owned(),
@@ -104,10 +103,11 @@ fn wrong(crossing: &Crossing, value: &Value) -> CrossingError {
 /// A plain number, `Bool` or nothing going into a script: no heap is needed, so it's done on the spot.
 #[must_use]
 #[inline]
-pub fn plain_slot(value: &Value, crossing: &Crossing) -> Option<u64> {
+pub fn plain_slot(value: &Value, crossing: &Crossing, heap: &Heap) -> Option<u64> {
     match (crossing, value) {
         (Crossing::Nothing, Value::Nothing) => Some(0),
-        (Crossing::Int, Value::Int(whole)) => Some(whole.cast_unsigned()),
+        // trace: D243. Once bigger ones are kept, `to_slot` sees that it doesn't look like one.
+        (Crossing::Int, Value::Int(whole)) if !heap.has_wholes() => Some(whole.cast_unsigned()),
         (Crossing::Float, Value::Float(float)) if float.is_finite() => Some(float.to_bits()),
         (Crossing::Bool, Value::Bool(flag)) => Some(u64::from(*flag)),
         _ => None,
@@ -117,10 +117,11 @@ pub fn plain_slot(value: &Value, crossing: &Crossing) -> Option<u64> {
 /// A plain number or `Bool` coming out of a script, done on the spot.
 #[must_use]
 #[inline]
-pub fn plain_value(slot: u64, crossing: &Crossing) -> Option<Value> {
+pub fn plain_value(slot: u64, crossing: &Crossing, heap: &Heap) -> Option<Value> {
     match crossing {
         Crossing::Nothing => Some(Value::Nothing),
-        Crossing::Int => Some(Value::Int(slot.cast_signed())),
+        // trace: D243. One that may be past 64 bits is looked at by `to_value`.
+        Crossing::Int if !heap.has_wholes() => Some(Value::Int(slot.cast_signed())),
         Crossing::Float => Some(Value::Float(f64::from_bits(slot))),
         Crossing::Bool => Some(Value::Bool(slot != 0)),
         _ => None,
@@ -188,15 +189,12 @@ fn copy_in(
                 let deeper = depth + 1;
                 match (crossing, value) {
                     (Crossing::Nothing, Value::Nothing) => made.push((0, false)),
-                    (Crossing::Int, Value::Int(whole)) => made.push((whole.cast_unsigned(), false)),
+                    (Crossing::Int, Value::Int(whole)) => made.push((heap.whole_slot(*whole)?, false)),
                     (Crossing::Float, Value::Float(float)) if float.is_finite() => made.push((float.to_bits(), false)),
                     (Crossing::Bool, Value::Bool(flag)) => made.push((u64::from(*flag), false)),
                     (Crossing::Text, Value::Text(text)) => {
                         heap.work = heap.work.saturating_add(text.len() as u64);
                         made.push((heap.new_text(text, text.len())?, true));
-                    }
-                    (Crossing::HugeInt, Value::HugeInt(value)) => {
-                        made.push((heap.new_number(Number::Huge(value.clone()))?, true));
                     }
                     (Crossing::Decimal, Value::Decimal(value)) => {
                         made.push((heap.new_number(Number::Decimal(*value))?, true));
@@ -339,7 +337,7 @@ fn dict_together(
         }
         let probe = match key {
             Value::Text(text) => Probe::of_text(text),
-            Value::Int(whole) => Probe::of_bits(whole.cast_unsigned()),
+            Value::Int(_) => heap.whole_probe(key_slot),
             Value::Bool(flag) => Probe::of_bits(u64::from(*flag)),
             _ => {
                 failed = Some(wrong(key_crossing, key));
@@ -349,7 +347,7 @@ fn dict_together(
         };
         let found = match key {
             Value::Text(text) => dict.find(&probe, |stored| heap.text(stored).is_ok_and(|stored| stored == text)).0,
-            _ => dict.find(&probe, |_| true).0,
+            _ => dict.find(&probe, |stored| heap.same_whole(stored, key_slot)).0,
         };
         if let Some(found) = found {
             if let Some(old) = dict.replace_value(found, value_slot)
@@ -423,13 +421,13 @@ pub fn to_value(slot: u64, root: &Crossing, heap: &Heap, layouts: &[Layout]) -> 
                 match crossing {
                     Crossing::Itself { .. } => return Err(HeapError::Broken("a type met again inside itself, twice")),
                     Crossing::Nothing => made.push(Value::Nothing),
-                    Crossing::Int => made.push(Value::Int(slot.cast_signed())),
+                    Crossing::Int => made.push(Value::Int(heap.host_whole(slot)?)),
                     Crossing::Float => made.push(Value::Float(f64::from_bits(slot))),
                     Crossing::Bool => made.push(Value::Bool(slot != 0)),
                     Crossing::Text => made.push(Value::Text(heap.text(slot)?.to_owned())),
-                    Crossing::HugeInt | Crossing::Decimal | Crossing::HugeDecimal => {
+                    Crossing::Decimal | Crossing::HugeDecimal => {
                         made.push(match heap.number(slot)? {
-                            NumberRef::Huge(value) => Value::HugeInt(value.clone()),
+                            NumberRef::Huge(_) => return Err(HeapError::Broken("a whole number on its own")),
                             NumberRef::Decimal(value) => Value::Decimal(value),
                             NumberRef::HugeDecimal(value) => Value::HugeDecimal(value.clone()),
                         });

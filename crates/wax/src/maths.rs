@@ -715,6 +715,12 @@ pub fn scale_int(x: i64, numerator: u128, denominator: u128, pi: i8) -> f64 {
     scale(&Big::from_i64(x), 0, numerator, denominator, pi)
 }
 
+/// As [`scale_int`], for a whole number of any size (D243).
+#[must_use]
+pub fn scale_big(x: &Big, numerator: u128, denominator: u128, pi: i8) -> f64 {
+    scale(x, 0, numerator, denominator, pi)
+}
+
 /// `x × numerator / denominator × π^pi` for a `Float` `x`, correctly rounded: a unit conversion (D120).
 #[must_use]
 pub fn scale_float(x: f64, numerator: u128, denominator: u128, pi: i8) -> f64 {

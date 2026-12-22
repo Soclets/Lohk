@@ -40,6 +40,11 @@ pub enum Instruction {
         to: Register,
         constant: u32,
     },
+    /// trace: D243. A whole number written in the script that's past 64 bits, from [`Compiled::wholes`].
+    LoadWhole {
+        to: Register,
+        site: u16,
+    },
     /// One of the script's texts, which lives as long as the script does, so the register only borrows it.
     LoadText {
         to: Register,
@@ -531,12 +536,12 @@ pub enum Instruction {
         base: Register,
         function: u8,
     },
-    /// A `HugeInt`, `Decimal` or `HugeDecimal` written in the script: `numbers` at `site` (D115, D116).
+    /// A `Decimal` or `HugeDecimal` written in the script: `numbers` at `site` (D116).
     LoadNumber {
         to: Register,
         site: u16,
     },
-    /// An operation on `HugeInt`s, `Decimal`s or `HugeDecimal`s (D115, D116, D127): `operation` is the type
+    /// An operation on `Decimal`s or `HugeDecimal`s (D116, D127): `operation` is the type
     /// times 32 plus the operation, as [`number_operation`] numbers them. A built-in with more than two values
     /// takes them from `left` on.
     NumberOperation {
@@ -545,7 +550,7 @@ pub enum Instruction {
         right: Register,
         operation: u8,
     },
-    /// `target = target op right` on a `HugeInt`, `Decimal` or `HugeDecimal`, with `operation` as
+    /// `target = target op right` on a `Decimal` or `HugeDecimal`, with `operation` as
     /// `NumberOperation` has it: changed where it is when nothing else holds it, or else made anew, the old one
     /// released (Building rule 5, D15).
     NumberUpdate {
@@ -911,7 +916,6 @@ pub enum Crossing {
     Float,
     Bool,
     Text,
-    HugeInt,
     Decimal,
     HugeDecimal,
     List(Box<Crossing>),
@@ -1311,8 +1315,12 @@ pub struct Compiled {
     pub scales: Vec<(crate::check::types::Size, bool)>,
     /// The limits each `CheckLimits` holds a value to, by its site (D107).
     pub limits: Vec<crate::check::types::Limits>,
-    /// The `HugeInt`s, `Decimal`s and `HugeDecimal`s written in the script (D115, D116).
+    /// The `Decimal`s and `HugeDecimal`s written in the script (D116).
     pub numbers: Vec<crate::decimal::Number>,
+    /// trace: D243. The whole numbers past 64 bits written in the script.
+    pub wholes: Vec<crate::big::Big>,
+    /// Which instructions change a big whole number where it is, once a script has needed to know.
+    pub changed_in_place: std::sync::OnceLock<std::sync::Arc<crate::vm::whole::InPlace>>,
     /// Each `ConvertNumber`'s conversion, and the number of the failure it gives, 0 when it gives none (D126).
     pub number_conversions: Vec<(crate::check::tree::NumberConversion, u16)>,
     /// The jumps too long for their instruction, by the instruction's place in `code`.
@@ -1497,7 +1505,7 @@ pub mod number_operation {
     pub const SQRT: u8 = 18;
     /// `a`, `to:` and `by:` in three registers from `left`.
     pub const LERP: u8 = 19;
-    /// What the type adds: a `HugeInt` 0, a `Decimal` 1, a `HugeDecimal` 2, each times this.
+    /// What the type adds: a `Decimal` 1, a `HugeDecimal` 2, each times this.
     pub const TYPE: u8 = 32;
     /// Added when `right` holds a plain `Int`, standing for the same number of the operation's type, so it's never
     /// made on the heap (Building rule 5).

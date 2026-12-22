@@ -799,7 +799,15 @@ impl Generator {
             "99999999999999999999999999999999999.5",
         ];
         let pick = |random: &mut Random, items: &[&'static str]| random.pick(items).copied().unwrap_or("0");
-        let huge = |random: &mut Random| format!("huge_int(\"{}\")", pick(random, &INTS));
+        // trace: D243. A whole number of any size, written out or read from text.
+        let huge = |random: &mut Random| {
+            let digits = pick(random, &INTS);
+            if digits.trim_start_matches('-').bytes().all(|digit| digit.is_ascii_digit()) && random.chance(1, 2) {
+                format!("({digits})")
+            } else {
+                format!("(\"{digits}\" as `0` ?? 0)")
+            }
+        };
         let decimal = |random: &mut Random| {
             if random.chance(1, 3) {
                 format!("exactly {}", pick(random, &["4.99", "0.1", "10.00", "0", "2.25"]))
@@ -814,14 +822,14 @@ impl Generator {
         let power = self.random.below(40);
         if kind == Kind::Int {
             return match self.random.below(8) {
-                0 => format!("(({h1} * {h2} + 5) as `0` ?? 0)"),
-                1 => format!("(({h1} div.floor {h2}) as `0` ?? 0)"),
-                2 => format!("(({d1} * {d2}) as.floor `0` ?? 0)"),
-                3 => format!("(sqrt({e1} * {e1}) as.nearest `0` ?? 0)"),
-                4 => format!("(({e1} rem.trunc {e2}) as.trunc `0` ?? 0)"),
-                5 => format!("((({h1} * 1 secs + 500 ms) to ms) as `0` ?? 0)"),
-                6 => format!("(((exactly 1.5 px + exactly 0.25 px * {power}) to px) as.ceil `0` ?? 0)"),
-                _ => format!("(({h1} ** {power} rem.floor 1000) as `0` ?? 0)"),
+                0 => format!("({h1} * {h2} + 5)"),
+                1 => format!("({h1} div.floor {h2})"),
+                2 => format!("(({d1} * {d2}) as.floor `0`)"),
+                3 => format!("(sqrt({e1} * {e1}) as.nearest `0`)"),
+                4 => format!("(({e1} rem.trunc {e2}) as.trunc `0`)"),
+                5 => format!("(({h1} * 1 secs + 500 ms) to ms)"),
+                6 => format!("(((exactly 1.5 px + exactly 0.25 px * {power}) to px) as.ceil `0`)"),
+                _ => format!("({h1} ** {power} rem.floor 1000)"),
             };
         }
         match self.random.below(8) {
@@ -1510,7 +1518,7 @@ impl Generator {
                     }
                 }
             }
-            // trace: D107, D115. A `HugeInt` whose limits are past an `Int`'s range.
+            // trace: D107, D115, D243. A whole number whose limits are past 64 bits.
             20 if self.wax() && self.random.chance(1, 3) => self.ranged_huge(),
             _ => {
                 let kind = if self.wax() {
@@ -1529,7 +1537,7 @@ impl Generator {
         }
     }
 
-    /// A ranged `HugeInt` with edges past an `Int`'s range, given by a door, changed with `_`, and shown: it's
+    /// A whole number with edges past 64 bits, read from text, changed with `_`, and shown: it's
     /// checked or pulled back as it lands (D107, D115, D147).
     fn ranged_huge(&mut self) {
         const EDGES: [&str; 3] = [
@@ -1542,7 +1550,7 @@ impl Generator {
         let edges = self.random.pick(&EDGES).copied().unwrap_or("");
         let start = self.random.pick(&STARTS).copied().unwrap_or("0");
         let factor = self.random.pick(&["2", "-1000", "9223372036854775807", "0"]).copied().unwrap_or("2");
-        self.line(&format!("mut {name}{edges} <- huge_int(\"{start}\")"));
+        self.line(&format!("mut {name}{edges} <- \"{start}\" as `0` ?? 0"));
         self.line(&format!("{name} <- _ * {factor}"));
         self.line(&format!("show_msg(\"{name}: {{{name}}}\")"));
     }

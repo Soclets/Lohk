@@ -908,8 +908,7 @@ impl DoorOptions<'_> {
 /// A door's number with a unit (D111, D244), the unit's spelling checked here and its name when a script loads.
 fn measured(door: &str, base: HostType, unit: &str) -> Result<HostType, Message> {
     // trace: D111, D244. Every kind of number can have a unit.
-    if !matches!(base, HostType::Int | HostType::Float | HostType::HugeInt | HostType::Decimal | HostType::HugeDecimal)
-    {
+    if !matches!(base, HostType::Int | HostType::Float | HostType::Decimal | HostType::HugeDecimal) {
         return Err(door_refusal(
             door,
             format!("only a number has a unit, but `{door}` is given `{unit}` for another type"),

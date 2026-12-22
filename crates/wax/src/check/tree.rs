@@ -279,7 +279,7 @@ pub enum Conversion {
         to: super::types::Unit,
         from_int: bool,
     },
-    /// Into or out of `HugeInt`, `Decimal` or `HugeDecimal`: by itself where nothing can be lost, or with `be.`
+    /// Into or out of `Decimal` or `HugeDecimal`: by itself where nothing can be lost, or with `be.`
     /// (D115, D116, D126).
     Number(NumberConversion),
 }
@@ -298,7 +298,6 @@ pub enum NumberType {
     Int,
     Float,
     Text,
-    Huge,
     Decimal,
     HugeDecimal,
 }
@@ -322,8 +321,9 @@ impl NumberConversion {
     pub fn failure(&self) -> Option<&'static str> {
         match (self.from, self.to) {
             (NumberType::Text, _) => Some("not_a_number"),
-            (NumberType::Huge | NumberType::Decimal | NumberType::HugeDecimal, NumberType::Int | NumberType::Float)
-            | (NumberType::Huge | NumberType::HugeDecimal, NumberType::Decimal) => Some("too_big"),
+            // trace: D243. A whole number of any size holds any of them once it's rounded.
+            (NumberType::Decimal | NumberType::HugeDecimal, NumberType::Float)
+            | (NumberType::HugeDecimal, NumberType::Decimal) => Some("too_big"),
             _ => None,
         }
     }
@@ -412,7 +412,7 @@ pub enum ExpressionKind {
         value: Box<Expression>,
     },
     Sqrt(Box<Expression>),
-    /// A `HugeInt`, `Decimal` or `HugeDecimal` written out (D115, D116, D119).
+    /// An `Int` past 64 bits, a `Decimal` or a `HugeDecimal` written out (D116, D119, D243).
     Number(crate::decimal::Number),
     /// One of the maths built-ins, its arguments in their declared order (D107, D109, D114).
     Maths {

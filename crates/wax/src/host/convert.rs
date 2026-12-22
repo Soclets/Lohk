@@ -118,7 +118,6 @@ plain!(i64, Int, Int, |whole| whole.cast_unsigned(), |bits| bits.cast_signed());
 plain!(f64, Float, Float, |float| float.to_bits(), f64::from_bits);
 plain!(bool, Bool, Bool, |flag| u64::from(*flag), |bits| bits != 0);
 plain!(String, Text, Text);
-plain!(crate::big::Big, HugeInt, HugeInt);
 plain!(crate::decimal::Decimal, Decimal, Decimal);
 plain!(crate::decimal::HugeDecimal, HugeDecimal, HugeDecimal);
 

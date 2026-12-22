@@ -241,7 +241,7 @@ static void test_messages(void) {
     CHECK(wax_message_line(0) == 1 && wax_message_column(0) == 1 && wax_message_width(0) == 1);
     CHECK(wax_message_what(99) == NULL && wax_message_line(99) == 0);
     /* A script that stops: a failed check, with its place. */
-    const char *stops = "proc boom `0`\n    return 9223372036854775807 + 1\nend\n";
+    const char *stops = "proc boom `0`\n    return 1 div.floor (1 - 1)\nend\n";
     CHECK(wax_script_load("stops.wax", stops, strlen(stops), doors, LIMITS, &script) == WAX_OK);
     wax_arg result;
     wax_task task;

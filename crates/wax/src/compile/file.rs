@@ -111,7 +111,7 @@ pub fn hash(bytes: &[u8]) -> u64 {
 pub fn fingerprint() -> u64 {
     static FINGERPRINT: OnceLock<u64> = OnceLock::new();
     *FINGERPRINT.get_or_init(|| {
-        let parts: [&str; 13] = [
+        let parts: [&str; 15] = [
             env!("CARGO_PKG_VERSION"),
             include_str!("bytecode.rs"),
             include_str!("compiler.rs"),
@@ -123,6 +123,8 @@ pub fn fingerprint() -> u64 {
             include_str!("../vm/show.rs"),
             include_str!("../vm/crossing.rs"),
             include_str!("../vm/dict.rs"),
+            include_str!("../vm/whole.rs"),
+            include_str!("../big.rs"),
             include_str!("../decimal.rs"),
             include_str!("../check/types.rs"),
         ];
@@ -554,6 +556,10 @@ fn write_compiled(compiled: &Compiled, out: &mut Writer) {
     for &limits in &compiled.limits {
         write_limits(limits, out);
     }
+    out.count(compiled.wholes.len());
+    for whole in &compiled.wholes {
+        whole.write_file(out);
+    }
     out.count(compiled.numbers.len());
     for number in &compiled.numbers {
         write_number(number, out);
@@ -692,6 +698,11 @@ fn read_compiled(input: &mut Reader, blob: &Arc<[u8]>) -> Result<Compiled, FileE
         limits.push(read_limits(input)?);
     }
     let count = input.count(1)?;
+    let mut wholes = Vec::with_capacity(count);
+    for _ in 0..count {
+        wholes.push(crate::big::Big::read_file(input)?);
+    }
+    let count = input.count(1)?;
     let mut numbers = Vec::with_capacity(count);
     for _ in 0..count {
         numbers.push(read_number(input)?);
@@ -738,6 +749,8 @@ fn read_compiled(input: &mut Reader, blob: &Arc<[u8]>) -> Result<Compiled, FileE
         scales,
         limits,
         numbers,
+        wholes,
+        changed_in_place: std::sync::OnceLock::new(),
         number_conversions,
         far_jumps,
         fused_places: Kept::in_file(&lists, FileLists::fused_places, kept.fused_places, read_fused_places),
@@ -1013,7 +1026,6 @@ fn write_crossing(crossing: &Crossing, out: &mut Writer) {
         Crossing::Float => out.u8(2),
         Crossing::Bool => out.u8(3),
         Crossing::Text => out.u8(4),
-        Crossing::HugeInt => out.u8(5),
         Crossing::Decimal => out.u8(6),
         Crossing::HugeDecimal => out.u8(7),
         Crossing::List(item) => {
@@ -1087,7 +1099,6 @@ fn read_crossing_inside(input: &mut Reader, depth: u32) -> Result<Crossing, File
         2 => Crossing::Float,
         3 => Crossing::Bool,
         4 => Crossing::Text,
-        5 => Crossing::HugeInt,
         6 => Crossing::Decimal,
         7 => Crossing::HugeDecimal,
         8 => Crossing::List(Box::new(read_crossing(input, depth + 1)?)),
@@ -1191,7 +1202,6 @@ pub(crate) fn write_limits(limits: Limits, out: &mut Writer) {
         }
     }
     out.flag(limits.float);
-    out.flag(limits.huge);
 }
 
 pub(crate) fn read_limits(input: &mut Reader) -> Result<Limits, FileError> {
@@ -1203,7 +1213,7 @@ pub(crate) fn read_limits(input: &mut Reader) -> Result<Limits, FileError> {
         })
     };
     let (min, max) = (edge()?, edge()?);
-    Ok(Limits { min, max, float: input.flag()?, huge: input.flag()? })
+    Ok(Limits { min, max, float: input.flag()? })
 }
 
 fn write_number(number: &Number, out: &mut Writer) {
@@ -1250,7 +1260,6 @@ fn write_conversion(conversion: NumberConversion, out: &mut Writer) {
         NumberType::Int => 0,
         NumberType::Float => 1,
         NumberType::Text => 2,
-        NumberType::Huge => 3,
         NumberType::Decimal => 4,
         NumberType::HugeDecimal => 5,
     };
@@ -1280,7 +1289,6 @@ fn read_conversion(input: &mut Reader) -> Result<NumberConversion, FileError> {
             0 => NumberType::Int,
             1 => NumberType::Float,
             2 => NumberType::Text,
-            3 => NumberType::Huge,
             4 => NumberType::Decimal,
             5 => NumberType::HugeDecimal,
             _ => return Err(FileError::Damaged("a number type that isn't one")),
@@ -1319,10 +1327,6 @@ fn write_value(value: &Value, out: &mut Writer) {
         Value::Text(text) => {
             out.u8(4);
             out.text(text);
-        }
-        Value::HugeInt(value) => {
-            out.u8(5);
-            write_number(&Number::Huge(value.clone()), out);
         }
         Value::Decimal(value) => {
             out.u8(6);
@@ -1395,10 +1399,6 @@ fn read_value(input: &mut Reader, depth: u32) -> Result<Value, FileError> {
         2 => Value::Float(f64::from_bits(input.u64()?)),
         3 => Value::Bool(input.flag()?),
         4 => Value::Text(input.text()?),
-        5 => match number(input, 0)? {
-            Number::Huge(value) => Value::HugeInt(value),
-            _ => return Err(FileError::Damaged("a number of the wrong type")),
-        },
         6 => match number(input, 1)? {
             Number::Decimal(value) => Value::Decimal(value),
             _ => return Err(FileError::Damaged("a number of the wrong type")),
@@ -1583,6 +1583,7 @@ fn check_tables(instruction: Instruction, compiled: &Compiled, door_count: usize
         Instruction::CallDoor { site, .. } => within(site, compiled.door_sites.len(), "a door's site")
             .and_then(|()| within(0, door_count.max(1), "a door")),
         Instruction::EqualValues { site, .. } => within(u32::from(site), compiled.compared_types.len(), "a comparison"),
+        Instruction::LoadWhole { site, .. } => within(u32::from(site), compiled.wholes.len(), "a whole number"),
         Instruction::LoadNumber { site, .. } => within(u32::from(site), compiled.numbers.len(), "a number"),
         Instruction::ConvertNumber { site, .. } => {
             within(u32::from(site), compiled.number_conversions.len(), "a conversion")

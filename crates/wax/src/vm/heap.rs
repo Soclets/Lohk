@@ -27,6 +27,11 @@ pub enum HeapError {
     Broken(&'static str),
     /// A value going to the host is nested deeper than a copy may go (D72).
     TooDeep,
+    /// trace: D243. A whole number past 64 bits where the script can't hold one yet, or where letting go of unused
+    /// ones would make room: the script is made ready, and the instruction run again.
+    Widen,
+    /// trace: D243. A whole number going to the host that's too big for the host's own, as it's written.
+    PastHost(String),
 }
 
 /// A text's hash for a `Dict`, kept once worked out; 0 stands for not yet, so a text whose hash is 0 is hashed each
@@ -106,6 +111,8 @@ pub struct Heap {
     /// small value, so making a script costs nothing more, and kept apart from the heap, whose own size and layout
     /// the run loop's speed turned out to depend on.
     spare_slots: Option<Box<[Vec<Vec<u64>>; POOLED_SLOTS]>>,
+    /// trace: D243. The whole numbers past 64 bits, once the script has had one.
+    pub wholes: Option<Box<super::whole::Wholes>>,
 }
 
 /// What a copy holds that its original held: nothing, the values listed, or what's in the copy itself.
@@ -307,6 +314,11 @@ impl Heap {
         text
     }
 
+    /// Every value on the heap.
+    pub fn objects(&self) -> impl Iterator<Item = &Object> {
+        self.entries.iter().map(|entry| &entry.object)
+    }
+
     #[inline]
     fn entry(&self, handle: u64) -> Option<&Entry> {
         self.entries.get(usize::try_from(handle).ok()?)
@@ -386,7 +398,7 @@ impl Heap {
         }
     }
 
-    /// trace: D15, Building rule 5. Changes a `HugeInt` or `HugeDecimal` held by nothing else where it is, with
+    /// trace: D15, Building rule 5. Changes a `HugeDecimal` held by nothing else where it is, with
     /// the number in `other` to read when there's one, counting what it costs afterwards. `change` says whether it
     /// could. Nothing when it couldn't, the target is shared or isn't one of those, or `other` is the target itself.
     ///

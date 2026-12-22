@@ -1,9 +1,9 @@
-//! `HugeInt`, `Decimal` and `HugeDecimal` in a script (D115, D116, D119, D125 to D127): where a number becomes a
+//! `Decimal` and `HugeDecimal` in a script (D116, D119, D125 to D127): where a number becomes a
 //! bigger type by itself, what a number written out becomes beside one, the operations each takes, and `as`, which
 //! turns a value into another type (D247, D248, D250).
 
 use super::tree::{Conversion, Expression, ExpressionKind, NumberConversion, NumberHow, NumberType, Rounding};
-use super::types::{BOOL, DECIMAL, ERROR, FLOAT, HUGE_DECIMAL, HUGE_INT, INT, TEXT, TypeId};
+use super::types::{BOOL, DECIMAL, ERROR, FLOAT, HUGE_DECIMAL, INT, TEXT, TypeId};
 use super::{Checker, Requirement};
 use crate::decimal::{Decimal, HugeDecimal, Number};
 use crate::message::{Message, Place};
@@ -21,7 +21,6 @@ fn type_of(number: NumberType) -> TypeId {
         NumberType::Int => INT,
         NumberType::Float => FLOAT,
         NumberType::Text => TEXT,
-        NumberType::Huge => HUGE_INT,
         NumberType::Decimal => DECIMAL,
         NumberType::HugeDecimal => HUGE_DECIMAL,
     }
@@ -31,8 +30,8 @@ fn type_of(number: NumberType) -> TypeId {
 fn widens(from: NumberType, to: NumberType) -> bool {
     matches!(
         (from, to),
-        (NumberType::Int, NumberType::Huge | NumberType::Decimal | NumberType::HugeDecimal)
-            | (NumberType::Huge | NumberType::Decimal, NumberType::HugeDecimal)
+        (NumberType::Int, NumberType::Decimal | NumberType::HugeDecimal)
+            | (NumberType::Decimal, NumberType::HugeDecimal)
     )
 }
 
@@ -40,7 +39,6 @@ fn widens(from: NumberType, to: NumberType) -> bool {
 pub(super) fn type_widens(from: TypeId, to: TypeId) -> bool {
     let number = |type_id: TypeId| match type_id {
         INT => Some(NumberType::Int),
-        HUGE_INT => Some(NumberType::Huge),
         DECIMAL => Some(NumberType::Decimal),
         HUGE_DECIMAL => Some(NumberType::HugeDecimal),
         _ => None,
@@ -53,8 +51,7 @@ pub(super) fn constant(amount: crate::big::Big, type_id: TypeId, place: Place) -
     let exact = HugeDecimal::from_big(amount);
     let number = match type_id {
         DECIMAL => Decimal::rounded(&exact).map_or_else(|_| Number::HugeDecimal(exact), Number::Decimal),
-        HUGE_DECIMAL => Number::HugeDecimal(exact),
-        _ => Number::Huge(exact.coefficient),
+        _ => Number::HugeDecimal(exact),
     };
     Expression { kind: ExpressionKind::Number(number), type_id, place }
 }
@@ -90,7 +87,6 @@ fn widened_constant(value: &ExpressionKind, to: NumberType) -> Option<Number> {
         _ => return None,
     };
     Some(match to {
-        NumberType::Huge => Number::Huge(exact.coefficient),
         NumberType::Decimal => Number::Decimal(Decimal::rounded(&exact).ok()?),
         NumberType::HugeDecimal => Number::HugeDecimal(exact),
         _ => return None,
@@ -104,17 +100,15 @@ impl<'a> Checker<'a> {
             INT => Some(NumberType::Int),
             FLOAT => Some(NumberType::Float),
             TEXT => Some(NumberType::Text),
-            HUGE_INT => Some(NumberType::Huge),
             DECIMAL => Some(NumberType::Decimal),
             HUGE_DECIMAL => Some(NumberType::HugeDecimal),
             _ => None,
         }
     }
 
-    /// Which of the three new number types a type is, when it's one.
+    /// Which of the exact number types a type is, when it's one.
     pub(super) fn big_number(&mut self, type_id: TypeId) -> Option<NumberType> {
-        self.number_type(type_id)
-            .filter(|number| matches!(number, NumberType::Huge | NumberType::Decimal | NumberType::HugeDecimal))
+        self.number_type(type_id).filter(|number| matches!(number, NumberType::Decimal | NumberType::HugeDecimal))
     }
 
     /// A value made the bigger number type it fits in exactly (D115, D116).
@@ -140,8 +134,8 @@ impl<'a> Checker<'a> {
         if widens(from, to) { Self::widen(value, from, to) } else { value }
     }
 
-    /// trace: D115, D116, D119. A number written out where a `HugeInt`, `Decimal` or `HugeDecimal` is wanted is
-    /// one, exactly as written; nothing when none is wanted, or a `HugeInt` is wanted and it has a point.
+    /// trace: D115, D116, D119. A number written out where a `Decimal` or `HugeDecimal` is wanted is one,
+    /// exactly as written; nothing when none is wanted.
     pub(super) fn number_literal(
         &mut self,
         literal: &syntax::ExpressionKind<'a>,
@@ -152,7 +146,6 @@ impl<'a> Checker<'a> {
         let to = self.big_number(wanted?)?;
         let (text, approximate) = match literal {
             syntax::ExpressionKind::Int(digits) => (*digits, false),
-            syntax::ExpressionKind::Float { .. } if to == NumberType::Huge => return None,
             syntax::ExpressionKind::Float { text, approximate } => (*text, *approximate),
             _ => return None,
         };
@@ -167,7 +160,6 @@ impl<'a> Checker<'a> {
         let Some(exact) = HugeDecimal::read(text) else { return Some(Self::error(place)) };
         let exact = if negative { exact.negated() } else { exact };
         let number = match to {
-            NumberType::Huge => Number::Huge(exact.coefficient),
             NumberType::Decimal => match Decimal::rounded(&exact) {
                 Ok(decimal) if decimal.exact().compare(&exact) == std::cmp::Ordering::Equal => Number::Decimal(decimal),
                 _ => {
@@ -184,7 +176,7 @@ impl<'a> Checker<'a> {
         Some(Expression { kind: ExpressionKind::Number(number), type_id: type_of(to), place })
     }
 
-    /// trace: D115, D116, D127. Maths and comparisons where one side is a `HugeInt`, `Decimal` or `HugeDecimal`:
+    /// trace: D115, D116, D127. Maths and comparisons where one side is a `Decimal` or `HugeDecimal`:
     /// the other side becomes its type when it fits exactly, and each operation is one the type takes.
     pub(super) fn number_binary(
         &mut self,
@@ -225,7 +217,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// trace: D127. `**` on a `HugeInt`, `Decimal` or `HugeDecimal`: a whole power.
+    /// trace: D127. `**` on a `Decimal` or `HugeDecimal`: a whole power.
     pub(super) fn number_power(
         &mut self,
         left: Expression,
@@ -240,18 +232,6 @@ impl<'a> Checker<'a> {
                 operator_place,
                 format!("`**` on an exact number takes a whole power, but this is {found}"),
                 "an exact number is raised to a whole number, as `price ** 2`.",
-            );
-            return Self::error(place);
-        }
-        if let ExpressionKind::Int(power) = right.kind
-            && power < 0
-            && self.big_number(left.type_id) == Some(NumberType::Huge)
-        {
-            // trace: D108, D127. A negative power of an integer isn't an integer.
-            self.refuse_why(
-                right.place,
-                "a whole number to a negative power isn't a whole number",
-                "a negative power is one over the number, as `2 ** -3` is `1 / 8`.",
             );
             return Self::error(place);
         }
@@ -424,10 +404,9 @@ impl<'a> Checker<'a> {
                 Some(self.number_conversion(value, NumberType::Float, NumberType::Decimal, how, place))
             }
             (Some(from), Some(target @ (NumberType::Int | NumberType::Decimal)))
-            | (
-                Some(from @ (NumberType::Huge | NumberType::Decimal | NumberType::HugeDecimal)),
-                Some(target @ NumberType::Float),
-            ) => Some(self.number_conversion(value, from, target, NumberHow::Exact, place)),
+            | (Some(from @ (NumberType::Decimal | NumberType::HugeDecimal)), Some(target @ NumberType::Float)) => {
+                Some(self.number_conversion(value, from, target, NumberHow::Exact, place))
+            }
             _ => {
                 // trace: D101
                 let (found, wanted) = (self.found(value.place, value.type_id), self.describe(to));
@@ -454,14 +433,15 @@ impl<'a> Checker<'a> {
         place: Place,
     ) -> Expression {
         let target = match path.get(1).copied() {
-            Some("Int") => Some((INT, "`0`")),
+            // trace: D243. An `Int` holds any whole number, so `HugeInt` is gone too.
+            Some("Int" | "HugeInt") => Some((INT, "`0`")),
             Some("Float") => Some((FLOAT, "`0.0`")),
             Some("Text") => Some((TEXT, "`\"\"`")),
             Some("Bool") => Some((BOOL, "`false`")),
             Some("Decimal") => Some((DECIMAL, "`exactly 0.0`")),
-            Some(name @ ("HugeInt" | "HugeDecimal")) => {
+            Some("HugeDecimal") => {
                 // trace: D243, D245
-                self.not_designed(place, format!("how a `{name}` is written as a type"));
+                self.not_designed(place, "how a `HugeDecimal` is written as a type");
                 None
             }
             _ => {

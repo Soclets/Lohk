@@ -1,69 +1,67 @@
-// trace: D115, D188. The fixed set's `HugeInt` rows (PROGRESS.md, C42), Purpose: one operation on numbers of one
+// trace: D115, D243. The fixed set's big whole number rows (PROGRESS.md, C42), Purpose: one operation on numbers of one
 // size, over and over. `run` takes its row: the operation times 100,000 plus the digits: 1 adding, 2 multiplying, 3 dividing,
 // 4 powers, 5 showing as text. Each gives a checksum, so every engine's answer is checked.
 
 // Two numbers of `digits` digits, 142857… and 076923….
-proc operands(digits : Int) -> List<HugeInt>
-    ten : HugeInt = 10
-    top : _ = ten ** digits - 1
+proc operands(digits `0`) `{0}`
+    top = 10 ** digits - 1
     return {top div.floor 7, top div.floor 13}
 end
 
-proc adding(digits : Int, rounds : Int) -> Int
-    pair : _ = operands(digits)
-    mut a : _ = pair[pos: 1]
-    mut b : _ = pair[pos: 2]
+proc adding(digits `0`, rounds `0`) `0`
+    pair = operands(digits)
+    mut a <- pair[pos: 1]
+    mut b <- pair[pos: 2]
     for unused round from 1 to rounds
-        sum : _ = a + b
-        a = b
-        b = sum - a
+        sum = a + b
+        a <- b
+        b <- sum - a
     end
-    return be.Int(a rem.floor 1000003) ?? 0
+    return a rem.floor 1000003
 end
 
-proc multiplying(digits : Int, rounds : Int) -> Int
-    pair : _ = operands(digits)
-    mut product : HugeInt = 0
+proc multiplying(digits `0`, rounds `0`) `0`
+    pair = operands(digits)
+    mut product <- 0
     for unused round from 1 to rounds
-        product = pair[pos: 1] * pair[pos: 2]
+        product <- pair[pos: 1] * pair[pos: 2]
     end
-    return be.Int(product rem.floor 1000003) ?? 0
+    return product rem.floor 1000003
 end
 
-proc dividing(digits : Int, rounds : Int) -> Int
-    pair : _ = operands(digits)
-    product : _ = pair[pos: 1] * pair[pos: 2] + 12345
-    mut quotient : HugeInt = 0
+proc dividing(digits `0`, rounds `0`) `0`
+    pair = operands(digits)
+    product = pair[pos: 1] * pair[pos: 2] + 12345
+    mut quotient <- 0
     for unused round from 1 to rounds
-        quotient = product div.floor pair[pos: 2]
+        quotient <- product div.floor pair[pos: 2]
     end
-    return be.Int(quotient rem.floor 1000003) ?? 0
+    return quotient rem.floor 1000003
 end
 
-proc powers(digits : Int, rounds : Int) -> Int
-    three : HugeInt = 3
-    exponent : _ = digits * 2 + 1
-    mut power : HugeInt = 0
+proc powers(digits `0`, rounds `0`) `0`
+    exponent = digits * 2 + 1
+    mut power <- 0
     for unused round from 1 to rounds
-        power = three ** exponent
+        power <- 3 ** exponent
     end
-    return be.Int(power rem.floor 1000003) ?? 0
+    return power rem.floor 1000003
 end
 
-proc showing(digits : Int, rounds : Int) -> Int
-    pair : _ = operands(digits)
-    mut total : _ = 0
+proc showing(digits `0`, rounds `0`) `0`
+    pair = operands(digits)
+    mut total <- 0
     for unused round from 1 to rounds
-        total = total + be.Text(pair[pos: 1]).len
+        total <- total + (pair[pos: 1] as `""`).len
     end
     return total
 end
 
-proc run(row : Int) -> Int
-    operation : _ = row div.floor 100000
-    digits : _ = row rem.floor 100000
-    light : _ = 600000000 div.floor (digits + 300)
-    heavy : _ = 1000000000 div.floor (digits * digits div.floor 16 + digits * 4 + 200)
+proc run(row `0`) `0`
+    operation = row div.floor 100000
+    digits = row rem.floor 100000
+    light = 600000000 div.floor (digits + 300)
+    heavy = 1000000000 div.floor (digits * digits div.floor 16 + digits * 4 + 200)
     if operation eq 1
         return adding(digits, light)
     elif operation eq 2

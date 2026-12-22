@@ -161,7 +161,6 @@ fn holds_a_value(host_type: &HostType) -> bool {
         HostType::List(inner) | HostType::Maybe(inner) => holds_a_value(inner),
         HostType::Dict(key, value) => holds_a_value(key) || holds_a_value(value),
         HostType::Nothing
-        | HostType::HugeInt
         | HostType::HugeDecimal
         | HostType::Record { .. }
         | HostType::OneOf { .. }
@@ -169,7 +168,7 @@ fn holds_a_value(host_type: &HostType) -> bool {
     }
 }
 
-/// The type without its backticks. How a `HugeInt` or a `HugeDecimal` is written isn't decided (D243, D245), so each is
+/// The type without its backticks. How a `HugeDecimal` is written isn't decided (D243, D245), so each is
 /// its name, which reading the description back stops at.
 fn inside_text(host_type: &HostType) -> String {
     match host_type {
@@ -178,7 +177,6 @@ fn inside_text(host_type: &HostType) -> String {
         HostType::Float => "0.0".to_owned(),
         HostType::Bool => "false".to_owned(),
         HostType::Text => "\"\"".to_owned(),
-        HostType::HugeInt => "HugeInt".to_owned(),
         HostType::Decimal => "exactly 0.0".to_owned(),
         HostType::HugeDecimal => "HugeDecimal".to_owned(),
         HostType::List(item) => format!("{{{}}}", inside_text(item)),

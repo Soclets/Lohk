@@ -16,7 +16,6 @@ use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use wax::big::Big;
 use wax::decimal::{Decimal, HugeDecimal};
 use wax::vm::machine::DoorAnswer;
 use wax::{Argument, Called, Doors, Error, HostType, Limits, Message, MessageKind, Script, TaskId, Value};
@@ -39,7 +38,6 @@ const INT: wax_kind = 1;
 const FLOAT: wax_kind = 2;
 const BOOL: wax_kind = 3;
 const TEXT: wax_kind = 4;
-const HUGE_INT: wax_kind = 5;
 const DECIMAL: wax_kind = 6;
 const HUGE_DECIMAL: wax_kind = 7;
 const LIST: wax_kind = 8;
@@ -392,7 +390,6 @@ fn kind_name(kind: wax_kind) -> &'static str {
         FLOAT => "`WAX_FLOAT`",
         BOOL => "`WAX_BOOL`",
         TEXT => "`WAX_TEXT`",
-        HUGE_INT => "`WAX_HUGE_INT`",
         DECIMAL => "`WAX_DECIMAL`",
         HUGE_DECIMAL => "`WAX_HUGE_DECIMAL`",
         LIST => "`WAX_LIST`",
@@ -411,7 +408,6 @@ fn kind_of(value: &Value) -> wax_kind {
         Value::Float(_) => FLOAT,
         Value::Bool(_) => BOOL,
         Value::Text(_) => TEXT,
-        Value::HugeInt(_) => HUGE_INT,
         Value::Decimal(_) => DECIMAL,
         Value::HugeDecimal(_) => HUGE_DECIMAL,
         Value::List(_) => LIST,
@@ -436,7 +432,7 @@ fn receive(argument: wax_arg, take: bool) -> Result<Value, String> {
         }
         // A C `int` is the low four bytes; the others may be anything.
         BOOL => Value::Bool(argument.bits & 0xffff_ffff != 0),
-        TEXT | HUGE_INT | DECIMAL | HUGE_DECIMAL | LIST | MAYBE | DICT | RECORD | CASE => {
+        TEXT | DECIMAL | HUGE_DECIMAL | LIST | MAYBE | DICT | RECORD | CASE => {
             let number = usize::try_from(argument.bits).map_err(|_| "a handle that isn't one".to_owned())?;
             let value = VALUES.with(|values| {
                 let mut values = values.borrow_mut();
@@ -475,7 +471,6 @@ fn read_type(written: &str) -> Result<HostType, String> {
         "Float" => HostType::Float,
         "Bool" => HostType::Bool,
         "Text" => HostType::Text,
-        "HugeInt" => HostType::HugeInt,
         "Decimal" => HostType::Decimal,
         "HugeDecimal" => HostType::HugeDecimal,
         _ => {
@@ -514,7 +509,6 @@ fn fits(value: &Value, wanted: &HostType) -> bool {
         | (Value::Int(_), HostType::Int)
         | (Value::Bool(_), HostType::Bool)
         | (Value::Text(_), HostType::Text)
-        | (Value::HugeInt(_), HostType::HugeInt)
         | (Value::Decimal(_), HostType::Decimal)
         | (Value::HugeDecimal(_), HostType::HugeDecimal) => true,
         (Value::Float(float), HostType::Float) => float.is_finite(),
@@ -535,7 +529,6 @@ fn crossing_kind(host_type: &HostType) -> wax_kind {
         HostType::Float => FLOAT,
         HostType::Bool => BOOL,
         HostType::Text => TEXT,
-        HostType::HugeInt => HUGE_INT,
         HostType::Decimal => DECIMAL,
         HostType::HugeDecimal => HUGE_DECIMAL,
         HostType::List(_) => LIST,
@@ -1366,7 +1359,7 @@ pub unsafe extern "C" fn wax_value_text(text: *const c_char, length: usize) -> *
     })
 }
 
-/// `wax_value_number`: a `HugeInt`, `Decimal` or `HugeDecimal` from its digits, as a script writes them.
+/// `wax_value_number`: a `Decimal` or `HugeDecimal` from its digits, as a script writes them.
 ///
 /// # Safety
 ///
@@ -1379,14 +1372,13 @@ pub unsafe extern "C" fn wax_value_number(kind: wax_kind, written: *const c_char
             return None;
         };
         let value = match kind {
-            HUGE_INT => Big::parse(written).map(Value::HugeInt),
             DECIMAL => {
                 HugeDecimal::from_text(written).and_then(|exact| Decimal::rounded(&exact).ok()).map(Value::Decimal)
             }
             HUGE_DECIMAL => HugeDecimal::from_text(written).map(Value::HugeDecimal),
             _ => {
                 mistake(&format!(
-                    "`wax_value_number`: `kind` is {kind}, but it makes only `WAX_HUGE_INT`, `WAX_DECIMAL` or \
+                    "`wax_value_number`: `kind` is {kind}, but it makes only `WAX_DECIMAL` or \
                      `WAX_HUGE_DECIMAL`; a plain number goes in a `wax_arg` itself"
                 ));
                 return None;
@@ -1502,7 +1494,6 @@ pub unsafe extern "C" fn wax_value_get_text(
             let held = values.get_mut(number_of(value))?;
             let written = match &held.value {
                 Value::Text(text) => text.clone(),
-                Value::HugeInt(big) => big.to_decimal(),
                 Value::Decimal(decimal) => decimal.to_text(),
                 Value::HugeDecimal(exact) => exact.to_text(),
                 other => return Some(Err(kind_of(other))),

@@ -29,7 +29,7 @@ const EXACT_POWER_DIGITS: u64 = 4000;
 pub enum NumberError {
     /// Dividing by zero.
     ByZero,
-    /// A `HugeDecimal` or `HugeInt` operation with no exact answer, as `1 / 3`.
+    /// A `HugeDecimal` operation with no exact answer, as `1 / 3`.
     Inexact,
     /// Too big for the type.
     TooBig,
@@ -945,7 +945,7 @@ fn reciprocal(value: &HugeDecimal, precision: u64, up: bool) -> HugeDecimal {
     HugeDecimal::new(quotient, -(shift as i64) - value.exponent)
 }
 
-/// A number too big for a slot: a `HugeInt`, a `Decimal` or a `HugeDecimal` (D115, D116). Each is made once and
+/// A number too big for a slot: an `Int` past 64 bits, a `Decimal` or a `HugeDecimal` (D116, D243). Each is made once and
 /// never changed: an operation makes a new one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Number {
@@ -971,7 +971,7 @@ impl Number {
     }
 }
 
-/// A number as the heap holds it, to read: a `HugeInt` or `HugeDecimal` where it lies, a `Decimal` copied out,
+/// A number as the heap holds it, to read: an `Int` past 64 bits or a `HugeDecimal` where it lies, a `Decimal` copied out,
 /// since it's small enough to live in the heap's own entry.
 #[derive(Clone, Copy, Debug)]
 pub enum NumberRef<'a> {

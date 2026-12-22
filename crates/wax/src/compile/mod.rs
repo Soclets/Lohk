@@ -3,4 +3,4 @@
 pub mod bytecode;
 pub mod compiler;
 pub mod file;
-mod instruction_file;
+pub(crate) mod instruction_file;

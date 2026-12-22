@@ -7,8 +7,7 @@
 use super::Checker;
 use super::tree::{Conversion, Expression, ExpressionKind};
 use super::types::{
-    DECIMAL, FLOAT, HUGE_DECIMAL, HUGE_INT, INT, Size, Type, TypeId, TypeTable, Unit, UnitGroupType, UnitMemberType,
-    UnitRef,
+    DECIMAL, FLOAT, HUGE_DECIMAL, INT, Size, Type, TypeId, TypeTable, Unit, UnitGroupType, UnitMemberType, UnitRef,
 };
 use crate::big::Big;
 use crate::message::{Message, Place};
@@ -16,7 +15,7 @@ use crate::syntax::tree::{self as syntax, BinaryOperator};
 
 /// Whether a number type is one kept on the heap: an exact number, or one of any size (D115, D116).
 pub(super) fn is_big(base: TypeId) -> bool {
-    matches!(base, HUGE_INT | DECIMAL | HUGE_DECIMAL)
+    matches!(base, DECIMAL | HUGE_DECIMAL)
 }
 
 /// trace: D116, D244. An exact number or one of any size times a unit's size: multiplied by what's over the line, then
@@ -422,8 +421,7 @@ impl<'a> Checker<'a> {
         let Some(size) = self.factor(from, to) else {
             return Err(format!("`{from_text}` doesn't convert to `{to_text}` by itself"));
         };
-        let fits = if to_base == HUGE_INT { size.is_int() } else { size.ends_in_tens() };
-        if !fits {
+        if !size.ends_in_tens() {
             return Err(format!("`{from_text}` in `{to_text}` isn't always exact"));
         }
         Ok(scaled_exactly(value, size, to_base, target))
@@ -638,15 +636,7 @@ impl<'a> Checker<'a> {
             return Self::error(place);
         };
         if is_big(base) {
-            // trace: D115, D244. One of any size is measured in a finer unit by a whole number of times; an exact number
-            // divides as its own `/` does (D116).
-            if base == HUGE_INT && !size.is_int() {
-                self.not_designed(
-                    unit.place,
-                    "a whole number of any size measured in a unit it isn't always a whole number of",
-                );
-                return Self::error(place);
-            }
+            // trace: D244. An exact number divides as its own `/` does (D116).
             if size.inexact || size.pi != 0 {
                 self.not_designed(unit.place, "an exact number measured in a unit whose size isn't exact");
                 return Self::error(place);

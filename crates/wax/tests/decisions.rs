@@ -14,11 +14,7 @@ fn run(source: &str) -> Result<Vec<String>, String> {
     doors
         .add("show_msg", move |text: String| into.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(text))
         .map_err(|message| message.text())?;
-    // How a `HugeInt` or a `HugeDecimal` is written as a type isn't decided (D243), so scripts get them from doors.
-    let zero = || wax::big::Big::from_i64(0);
-    doors
-        .add("huge_int", move |digits: String| wax::big::Big::parse(&digits).unwrap_or_else(zero))
-        .map_err(|message| message.text())?;
+    // How a `HugeDecimal` is written as a type isn't decided, so scripts get them from a door.
     doors
         .add("huge_decimal", |digits: String| {
             wax::decimal::HugeDecimal::from_text(&digits).unwrap_or_else(|| wax::decimal::HugeDecimal::from_int(0))
@@ -216,7 +212,7 @@ fn d108_d109_d114_maths() {
         shows(script),
         ["9 18 ~1.4142135623730951 ~3.141592653589793 ~0.7853981633974483 ~0.8414709848078965 7 2.5 9 100 2.5"]
     );
-    assert!(refusal("big = 2 ** 70\nshow_msg(\"{big}\")\n").contains("too big for a whole number"));
+    assert_eq!(shows("big = 2 ** 70\nshow_msg(\"{big}\")\n"), ["1180591620717411303424"]);
     assert!(refusal("half = 2 ** -1\nshow_msg(\"{half}\")\n").contains("negative power"));
     assert!(refusal("x = asin(2.0)\nshow_msg(\"{x}\")\n").contains("from -1 to 1"));
     assert!(refusal("pi = 3.0\nshow_msg(\"{pi}\")\n").contains("one of Wax's own words"));
@@ -304,21 +300,21 @@ fn d133_d134_angles_from_plain_numbers_stay_plain() {
     assert_eq!(shows(script), ["0.0 ~0.2853981633974483 ~1.5707963267948966 ~3.141592653589793 0.0 rads"]);
 }
 
+// trace: D115, D243
 #[test]
-fn d115_huge_int_never_overflows() {
-    let script = "mut cookies <- huge_int(\"0\")\nclicks = 9223372036854775807\ncookies <- cookies + clicks\ncookies <- cookies * clicks\nbest = cookies as `0` ?? 0\nsmall = huge_int(\"42\")\nback = small as `0` ?? 0\nbig = huge_int(\"2\")\npower = big ** 100\nread = huge_int(\"123456789012345678901234567890\")\nwritten = read - read + 100000000000000000000000\nshow_msg(\"{cookies} {best} {back} {power} {read} {written}\")\n";
+fn d243_a_whole_number_never_overflows() {
+    let script = "mut cookies <- 0\nclicks = 9223372036854775807\ncookies <- cookies + clicks\ncookies <- cookies * clicks\nbest = cookies div.floor 1000\nsmall = 42\nback = small + 1\nbig = 2\npower = big ** 100\nread = 123456789012345678901234567890\nwritten = read - read + 100000000000000000000000\nshow_msg(\"{cookies} {best} {back} {power} {read} {written}\")\n";
     assert_eq!(
         shows(script),
         [
-            "85070591730234615847396907784232501249 0 42 1267650600228229401496703205376 123456789012345678901234567890 100000000000000000000000"
+            "85070591730234615847396907784232501249 85070591730234615847396907784232501 43 1267650600228229401496703205376 123456789012345678901234567890 100000000000000000000000"
         ]
     );
-    assert!(refusal("x = 100000000000000000000000\nshow_msg(\"{x}\")\n").contains("too big for a whole number"));
     assert!(
-        refusal("x = huge_int(\"2\")\ny = x + 0.5\nshow_msg(\"{y}\")\n")
-            .contains("on its left, but a number written with a point")
+        refusal("x = 2\ny = x + 0.5\nshow_msg(\"{y}\")\n")
+            .contains("has a whole number on one side and a number written with a point on the other")
     );
-    assert!(refusal("x = huge_int(\"7\")\ny = x / 2\nshow_msg(\"{y}\")\n").contains("leaves a remainder"));
+    assert!(refusal("x = 7\ny = x / 2\nshow_msg(\"{y}\")\n").contains("leaves a remainder"));
 }
 
 #[test]
@@ -339,7 +335,7 @@ fn d116_d119_d124_d125_decimals_are_exact_and_keep_their_places() {
 
 #[test]
 fn d126_converting_between_number_types() {
-    let script = "price = exactly 4.99\nf = price as.floor `0` ?? 0\nn = price as.nearest `0` ?? 0\nfloat = price as `0.0` ?? 0.0\nshown = ~0.1 as.shown `exactly 0.0`\nnearest = ~0.1 as.nearest `exactly 0.0`\nread = \" 12.50 \" as `exactly 0.0` ?? 0.0\nbad = \"twelve\" as `exactly 0.0` ?? 0.0\nhuge = huge_decimal(\"1.25\")\nback = huge as `exactly 0.0` ?? 0.0\nwhole = huge as.ceil `0` ?? 0\nshow_msg(\"{f} {n} {float} {shown} {nearest} {read} {bad} {back} {whole}\")\n";
+    let script = "price = exactly 4.99\nf = price as.floor `0`\nn = price as.nearest `0`\nfloat = price as `0.0` ?? 0.0\nshown = ~0.1 as.shown `exactly 0.0`\nnearest = ~0.1 as.nearest `exactly 0.0`\nread = \" 12.50 \" as `exactly 0.0` ?? 0.0\nbad = \"twelve\" as `exactly 0.0` ?? 0.0\nhuge = huge_decimal(\"1.25\")\nback = huge as `exactly 0.0` ?? 0.0\nwhole = huge as.ceil `0`\nshow_msg(\"{f} {n} {float} {shown} {nearest} {read} {bad} {back} {whole}\")\n";
     assert_eq!(shows(script), ["4 5 ~4.99 0.1 0.1000000000000000055511151231257827 12.50 0.0 1.25 2"]);
     assert!(
         refusal("x = ~0.1 as `exactly 0.0`\nshow_msg(\"{x}\")\n")
@@ -361,15 +357,15 @@ fn d127_operations_on_the_new_number_types() {
             .unwrap_or_default()
             .contains("no exact decimal answer")
     );
-    assert!(refusal("x = huge_int(\"4\")\ny = sqrt(x)\nshow_msg(\"{y}\")\n").contains("`sqrt` takes"));
+    assert!(refusal("x = 4\ny = sqrt(x)\nshow_msg(\"{y}\")\n").contains("`sqrt` takes"));
 }
 
 // trace: D107, D115, D120
 #[test]
-fn d115_a_huge_int_takes_units_and_limits() {
-    let script = "mut x[min.clamp: 0, max.clamp: 1000] <- huge_int(\"5\")\nx <- x * 1000\nbig = huge_int(\"99999999999999999999\")\ny[max.clamp: 7] = big\nmut gold <- huge_int(\"250\") * 1 cents\ngold <- gold + 2 dollars\nw = gold to cents\nmore = gold > 3 dollars\nshow_msg(\"{x} {y} {gold} {w} {more}\")\ngroup.unit money\n    _::cents base\n    _::dollars = 100 cents\nend\n";
+fn d243_a_big_whole_number_takes_units_and_limits() {
+    let script = "mut x[min.clamp: 0, max.clamp: 1000] <- 5\nx <- x * 1000\nbig = 99999999999999999999\ny[max.clamp: 7] = big\nmut gold <- 250 * 1 cents\ngold <- gold + 2 dollars\nw = gold to cents\nmore = gold > 3 dollars\nshow_msg(\"{x} {y} {gold} {w} {more}\")\ngroup.unit money\n    _::cents base\n    _::dollars = 100 cents\nend\n";
     assert_eq!(shows(script), ["1000 7 450 cents 450 true"]);
-    assert!(refusal("h[min: 0] = huge_int(\"-5\")\nshow_msg(\"{h}\")\n").contains("below its type's `min: 0`"));
+    assert!(refusal("h[min: 0] = -5\nshow_msg(\"{h}\")\n").contains("below its type's `min: 0`"));
     assert!(refusal("d[min: 0] = exactly 5\nshow_msg(\"{d}\")\n").contains("isn't decided yet"));
 }
 
@@ -430,32 +426,35 @@ fn d148_d149_measuring_is_written_to_and_maths_before_it_is_bracketed() {
     assert!(refused.contains("c = (a + b) to ms"), "{refused}");
 }
 
-// trace: D17. A check failing in an instruction made of two points at its maths, as it did when they were two.
+// trace: D17. A check failing in an instruction made of a whole loop points at its maths, as it did when they were two.
 #[test]
 fn d17_a_fused_instruction_points_at_its_maths() {
-    let call = "proc down(n `0`) `0`\n    if n < -9223372036854775806\n        return n\n    else\n        return down(n - 3)\n    end\nend\na = down(-9223372036854775800)\nshow_msg(\"{a}\")\n";
-    assert!(refusal(call).contains("test.wax:5:21"), "{}", refusal(call));
-    let sum = "proc add(a `0`, b `0`) `0`\n    return a + b\nend\nc = add(9223372036854775807, 1)\nshow_msg(\"{c}\")\n";
-    assert!(refusal(sum).contains("test.wax:2:12"), "{}", refusal(sum));
+    let sum = "proc total(xs `{0.0}`) `0.0`\n    mut sum <- 10.0 ** 308.0\n    for_each x in xs\n        sum <- _ + x\n    end\n    return sum\nend\nc = total({1.0, 10.0 ** 308.0})\nshow_msg(\"{c}\")\n";
+    assert!(refusal(sum).contains("test.wax:4:16"), "{}", refusal(sum));
 }
 
-// trace: D115, D107. A `HugeInt`'s limits may be past an `Int`'s range.
+// trace: D243. Maths and a call, or a return, in one instruction grow past 64 bits as they would apart.
 #[test]
-fn d115_a_huge_int_limit_past_an_int() {
-    let clamped = "mut x[max.clamp: 100000000000000000000] <- huge_int(\"5\")\nx <- x * 100000000000000000000\nshow_msg(\"{x}\")\n";
+fn d243_fused_instructions_grow_too() {
+    let call = "proc down(n `0`) `0`\n    if n < -9223372036854775806\n        return n\n    else\n        return down(n - 3)\n    end\nend\na = down(-9223372036854775800)\nshow_msg(\"{a}\")\n";
+    assert_eq!(shows(call), ["-9223372036854775809"]);
+    let sum = "proc add(a `0`, b `0`) `0`\n    return a + b\nend\nc = add(9223372036854775807, 1)\nd = add(c, -1)\nshow_msg(\"{c} {d}\")\n";
+    assert_eq!(shows(sum), ["9223372036854775808 9223372036854775807"]);
+}
+
+// trace: D107, D115, D243. An `Int`'s limits may be past 64 bits.
+#[test]
+fn d243_a_limit_past_64_bits() {
+    let clamped = "mut x[max.clamp: 100000000000000000000] <- 5\nx <- x * 100000000000000000000\nshow_msg(\"{x}\")\n";
     assert_eq!(shows(clamped), ["100000000000000000000"]);
-    let checked = "mut y[max: 100000000000000000000] <- huge_int(\"1\")\ny <- y * 10000000000\nshow_msg(\"{y}\")\ny <- y * 100000000000\n";
+    let checked =
+        "mut y[max: 100000000000000000000] <- 1\ny <- y * 10000000000\nshow_msg(\"{y}\")\ny <- y * 100000000000\n";
     assert!(refusal(checked).contains("above its type's `max: 100000000000000000000`"), "{}", refusal(checked));
-    let written = "z[max: 100000000000000000000] = huge_int(\"200000000000000000000\")\nshow_msg(\"{z}\")\n";
-    assert!(
-        refusal(written).contains("this value is above its type's `max: 100000000000000000000`"),
-        "{}",
-        refusal(written)
-    );
-    let crossed = "w[min: 100000000000000000000, max: 5] = huge_int(\"7\")\nshow_msg(\"{w}\")\n";
+    let written = "z[max: 100000000000000000000] = 200000000000000000000\nshow_msg(\"{z}\")\n";
+    assert!(refusal(written).contains("this is above its type's `max: 100000000000000000000`"), "{}", refusal(written));
+    let crossed = "w[min: 100000000000000000000, max: 5] = 7\nshow_msg(\"{w}\")\n";
     assert!(refusal(crossed).contains("lowest edge is above its highest"), "{}", refusal(crossed));
-    let same =
-        "a[max: 100000000000000000000] = huge_int(\"5\")\nb[max: 100000000000000000000] = a\nshow_msg(\"{b}\")\n";
+    let same = "a[max: 100000000000000000000] = 5\nb[max: 100000000000000000000] = a\nshow_msg(\"{b}\")\n";
     assert_eq!(shows(same), ["5"]);
 }
 
@@ -555,7 +554,7 @@ fn d165_a_mut_first_parameter_changes_the_variable_it_is_called_on() {
 // and ordering, checked at each call; ones listing methods, and meeting them, wait on how they're written.
 #[test]
 fn d166_d167_requirements_on_type_parameters() {
-    let script = "proc spread<?Item: Number>(a ?Item, b ?Item) ?Item\n    return max(a, b) - min(a, b) + abs(a - a)\nend\nproc same<?Item: any.type>(a ?Item, b ?Item) `false`\n    show_msg(\"{a}\")\n    return a eq b\nend\nx = spread(3, 9)\ny = spread(2.5, 4.5)\nbig = huge_int(\"10\")\nz = spread(big, big)\nw = same({1}, {1})\nshow_msg(\"{x} {y} {z} {w}\")\n";
+    let script = "proc spread<?Item: Number>(a ?Item, b ?Item) ?Item\n    return max(a, b) - min(a, b) + abs(a - a)\nend\nproc same<?Item: any.type>(a ?Item, b ?Item) `false`\n    show_msg(\"{a}\")\n    return a eq b\nend\nx = spread(3, 9)\ny = spread(2.5, 4.5)\nbig = 10\nz = spread(big, big)\nw = same({1}, {1})\nshow_msg(\"{x} {y} {z} {w}\")\n";
     assert_eq!(shows(script), ["{1}", "6 2.0 0 true"]);
     let text = "proc spread<?Item: Number>(a ?Item, b ?Item) ?Item\n    return max(a, b)\nend\nx = spread(\"a\", \"b\")\nshow_msg(x)\n";
     assert!(
@@ -911,7 +910,8 @@ fn d247_types_are_plainest_values_in_backticks() {
     assert_eq!(fix("proc a(who Maybe<`0`>)"), "proc a(who `Maybe<0>`)");
     assert_eq!(fix("proc a(who Enemy) -> Maybe<Int>"), "proc a(who Enemy) `Maybe<0>`");
     assert_eq!(fix("proc a -> List<Enemy>"), "`proc a {Enemy}`");
-    assert!(refusal("proc a(n HugeInt)\nend\n").contains("how a `HugeInt` is written as a type isn't decided yet"));
+    assert!(refusal("proc a(n HugeInt)\nend\n").contains("one kind of whole number (`Int`), of any size"));
+    assert!(refusal("proc a(n HugeInt)\nend\n").contains("fix:     proc a(n `0`)"));
     assert!(refusal("proc a(n `0)\nend\n").contains("this backtick is never closed"));
     assert!(refusal("proc a(n `{}`)\nend\n").contains("doesn't say what it holds"));
     assert!(refusal("record A\n    b{Enemy}\nend\n").contains("    b {Enemy}"));
@@ -1063,11 +1063,49 @@ fn d227_an_int_with_a_unit_goes_into_a_float_only_written_out() {
 /// trace: D241, D242. Checks that fail while a script runs describe a built-in type as the ones before it runs do.
 #[test]
 fn d241_failed_checks_describe_types_by_how_they_are_written() {
-    let message = refusal("mut n <- 9000000000000000000\nn <- _ * 2\n");
-    assert!(message.contains("too big for a whole number"), "{message}");
-    assert!(message.contains("a whole number (`Int`, 64-bit two's complement) goes from"), "{message}");
     let message = refusal("mut n <- 10.0 ** 300.0\nn <- _ * n\n");
     assert!(message.contains("too big, or isn't a real number"), "{message}");
-    let message = refusal("mut n <- 10.0 ** 30.0\nn <- _ * 1.0\nm = n as.floor `0`\nshow_msg(\"{m}\")\n");
-    assert!(message.contains("`as.floor` on `"), "{message}");
+}
+
+/// trace: D243. Everything a script does with whole numbers works the same past 64 bits, and going back below them.
+#[test]
+fn d243_whole_numbers_of_any_size() {
+    let script = "mut score <- 9223372036854775807\nscore <- _ + 1\nup = score\nscore <- _ - 1\nshow_msg(\"{up} {score}\")\nbig = 2 ** 100\nneg = -big\nleft = big rem.floor 1000\ndown = neg div.floor 7\ncut = neg div.trunc 7\nsize = abs(neg)\nlow = min(big, 5)\nhigh = max(neg, 5)\nheld = clamp(big, low: 0, high: 9)\nshow_msg(\"{neg} {left} {down} {cut} {size} {low} {high} {held}\")\nsame = big eq 2 ** 100\nmore = 5 < big\nless = neg < 5\ndiffer = big not_eq neg\nshow_msg(\"{same} {more} {less} {differ}\")\n";
+    assert_eq!(
+        shows(script),
+        [
+            "9223372036854775808 9223372036854775807",
+            "-1267650600228229401496703205376 376 -181092942889747057356671886483 -181092942889747057356671886482 1267650600228229401496703205376 5 5 9",
+            "true true true true"
+        ]
+    );
+    let held = "big = 2 ** 70\nfor i from big to big + 1\n    show_msg(\"{i}\")\nend\nfor i from big before big - 5 step_by -3\n    show_msg(\"{i}\")\nend\nmut counts <- {:}\ncounts[key: big] <- 7\ncounts[key: 2 ** 70] <- 8\ncounts[key: 3] <- 9\nfound = counts[key: 2 ** 70] ?? 0\nlist = {big, 1}\nalike = list eq {2 ** 70, 1}\nshow_msg(\"{found} {counts} {alike}\")\n";
+    assert_eq!(
+        shows(held),
+        [
+            "1180591620717411303424",
+            "1180591620717411303425",
+            "1180591620717411303424",
+            "1180591620717411303421",
+            "8 {1180591620717411303424: 8, 3: 9} true"
+        ]
+    );
+    let turned = "read = \" -123456789012345678901234567890 \" as `0` ?? 0\nbad = \"12x\" as `0` ?? 7\nspeed = 10.0 ** 30.0\nwhole = speed as.floor `0`\nback = (2 ** 70) as `0.0`\nprice = exactly 0.5 * 2 ** 70\nroom = (2 ** 70 * 1 dozens) to each\nshow_msg(\"{read} {bad} {whole} {back} {price} {room}\")\ngroup.unit packs\n    _::each base\n    _::dozens = 12 each\nend\n";
+    assert_eq!(
+        shows(turned),
+        [
+            "-123456789012345678901234567890 7 1000000000000000019884624838656 ~1180591620717411300000.0 590295810358705651712.0 14167099448608935641088"
+        ]
+    );
+}
+
+/// trace: D14, D243. Numbers nothing uses any more are let go, so a loop making them stays within its memory cap, and
+/// one that keeps growing ends at it.
+#[test]
+fn d243_unused_big_numbers_are_let_go() {
+    let loops = "mut n <- 2 ** 200\nkept = n\nfor unused i from 1 to 50000\n    n <- _ + 1\nend\nn <- _ - kept\nshow_msg(\"{n}\")\n";
+    assert_eq!(shows(loops), ["50000"]);
+    let grows = "mut n <- 3\nwhile true\n    n <- _ * n\nend\n";
+    let why = refusal(grows);
+    assert!(why.contains("limit reached"), "{why}");
 }

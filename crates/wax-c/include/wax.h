@@ -32,7 +32,6 @@ typedef enum {
     WAX_FLOAT = 2,
     WAX_BOOL = 3,
     WAX_TEXT = 4,
-    WAX_HUGE_INT = 5,
     WAX_DECIMAL = 6,
     WAX_HUGE_DECIMAL = 7,
     WAX_LIST = 8,
@@ -66,7 +65,7 @@ typedef wax_status (*wax_door_function)(void *host_data, const wax_arg *args, si
 /* ---- doors ---- */
 wax_doors *wax_doors_new(void);
 void wax_doors_free(wax_doors *doors);
-/* Types are written as a script writes them: "Int", "Float", "Bool", "Text", "HugeInt", "Decimal",
+/* Types are written as a script writes them: "Int", "Float", "Bool", "Text", "Decimal",
  * "HugeDecimal", "List<Int>", "Maybe<Text>", "Dict<key: Text, value: Int>", and "Nothing" for no result. */
 wax_status wax_doors_add(wax_doors *doors, const char *name, const char *const *value_types, size_t count,
                            const char *result_type, const char *const *failures, size_t failure_count,
@@ -130,7 +129,7 @@ uint32_t wax_message_width(size_t index);
 
 /* ---- values that aren't plain ---- */
 wax_value *wax_value_text(const char *text, size_t length); /* NULL, with a message, unless UTF-8 */
-wax_value *wax_value_number(wax_kind kind, const char *written); /* a HugeInt, Decimal or HugeDecimal */
+wax_value *wax_value_number(wax_kind kind, const char *written); /* a Decimal or HugeDecimal */
 wax_value *wax_value_list(const wax_arg *items, size_t count);   /* takes the items' handles over */
 wax_value *wax_value_maybe(const wax_arg *inner);                /* NULL for none; takes its handle over */
 void wax_value_free(wax_value *value);

@@ -102,6 +102,14 @@ fn compare(source: &str) -> Compared {
     if ralph_run.unsupported() {
         return Compared::Skipped("Ralph doesn't support it yet");
     }
+    // trace: D243. A whole number of Wax's grows where one of Unio's stops the program, after the same start.
+    let outgrown = ["the result is too big for a `Whole`", "the result is too small for a `Whole`"];
+    if ralph_run.status == 4
+        && outgrown.iter().any(|what| ralph_run.messages.contains(what))
+        && wax_run.output.starts_with(&ralph_run.output)
+    {
+        return Compared::Skipped("Unio stops where a whole number passes 64 bits");
+    }
     if ralph_run.status != wanted_status {
         return Compared::Different(format!(
             "Wax ends with `{}`, and Ralph with status {}\n--- Wax says\n{}--- Ralph says\n{}--- the Unio program\n{unio}",
