@@ -134,8 +134,6 @@ pub struct Task {
     pub pc: usize,
     pub base: usize,
     pub waiting: Option<Waiting>,
-    /// trace: D243. The failure not yet dealt with where a run stopped for [`Outcome::Widen`], or 0.
-    pub failure: u32,
 }
 
 /// What every task of a script shares (D51).
@@ -150,8 +148,6 @@ pub struct Machine {
     pub numbers: Vec<u64>,
     /// Where a door's arguments are put for the call, kept from one call to the next.
     pub door_arguments: Vec<Value>,
-    /// trace: D243. What [`whole::InPlace`] found, once the script needed it.
-    pub changed_in_place: Option<std::sync::Arc<whole::InPlace>>,
 }
 
 /// How a run of a task ended.
@@ -272,7 +268,7 @@ fn text_list(heap: &mut Heap, pieces: &[String], work: usize, layouts: &[Layout]
 
 /// Joins a text from its pieces into register `to`, or onto the text already there when `appending` (D75, D94,
 /// D100). It's kept apart from [`run`]'s loop, whose speed depends on how little code sits in it.
-#[inline]
+#[inline(never)]
 fn join_pieces(
     registers: &mut [u64],
     heap: &mut Heap,
@@ -288,19 +284,24 @@ fn join_pieces(
     let Some(pieces) = compiled.joins.get(site as usize) else {
         return Err(broken("a join that isn't there"));
     };
+    let wide = heap.has_wholes();
     // How long the pieces are together, so the text is given its room once.
     let mut extra = 0usize;
     for piece in pieces {
         extra = extra.saturating_add(match *piece {
             JoinPiece::Constant(text) => compiled.texts.get(text as usize).map_or(0, String::len),
             JoinPiece::Text(register) => heap.text(get(registers, register)?)?.len(),
-            JoinPiece::Int(register) => match heap.whole(get(registers, register)?) {
-                Whole::Slot(value) => {
-                    value.unsigned_abs().checked_ilog10().map_or(1, |digits| digits as usize + 1)
-                        + usize::from(value < 0)
+            JoinPiece::Int(register) => {
+                let slot = get(registers, register)?;
+                let value = slot.cast_signed();
+                match wide.then(|| heap.whole(slot)) {
+                    Some(Whole::Kept(value)) => value.size().saturating_mul(3).saturating_add(2),
+                    _ => {
+                        value.unsigned_abs().checked_ilog10().map_or(1, |digits| digits as usize + 1)
+                            + usize::from(value < 0)
+                    }
                 }
-                Whole::Kept(value) => value.size().saturating_mul(3).saturating_add(2),
-            },
+            }
             JoinPiece::Bool(_) => 5,
             JoinPiece::Float(_) => 24,
             JoinPiece::Places(_, places) => 24 + usize::from(places),
@@ -485,10 +486,6 @@ fn rare_instruction(
                 _ => return Ok(Some(u32::from(failure))),
             }
         }
-        Instruction::JoinPieces { to, site } | Instruction::AppendPieces { to, site } => {
-            let appending = matches!(instruction, Instruction::AppendPieces { .. });
-            join_pieces(registers, heap, compiled, to, site, appending).map_err(stop)?;
-        }
         // trace: D115, D116
         Instruction::ConvertNumber { to, from, site } => {
             let Some(&(conversion, failure)) = compiled.number_conversions.get(usize::from(site)) else {
@@ -647,6 +644,7 @@ fn write_pieces(
             .copied()
             .ok_or_else(|| Stop::Internal("a register outside its frame".to_owned()))
     };
+    let wide = heap.has_wholes();
     for piece in pieces {
         match *piece {
             JoinPiece::Constant(text) => built.push_str(compiled.texts.get(text as usize).map_or("", String::as_str)),
@@ -661,7 +659,8 @@ fn write_pieces(
                     _ => built.push_str(heap.text(source)?),
                 }
             }
-            JoinPiece::Int(register) => heap.write_whole(get(register)?, built),
+            JoinPiece::Int(register) if wide => heap.write_whole(get(register)?, built),
+            JoinPiece::Int(register) => append_int(built, get(register)?.cast_signed()),
             JoinPiece::Bool(register) => built.push_str(if get(register)? == 0 { "false" } else { "true" }),
             JoinPiece::Float(register) => built.push_str(&float_to_text(f64::from_bits(get(register)?))),
             JoinPiece::Places(register, places) => {
@@ -686,32 +685,58 @@ fn item_place(index: i64, zero_based: bool, length: usize) -> Option<usize> {
     usize::try_from(offset).ok().filter(|&offset| offset < length)
 }
 
+#[inline(always)]
+#[allow(clippy::inline_always)] // called out of line, it cost joining text 6% (D251)
 pub(super) fn append_int(text: &mut String, value: i64) {
     let mut digits = [0u8; 20];
     let mut place = digits.len();
     let mut left = value.unsigned_abs();
-    // Two digits at a time, since dividing is what costs (Building rule 5).
-    while left >= 100 {
-        #[allow(clippy::cast_possible_truncation)] // under 100
-        let pair = (left % 100) as u8;
-        left /= 100;
-        place -= 2;
-        if let Some(two) = digits.get_mut(place..place + 2) {
-            two.copy_from_slice(&[b'0' + pair / 10, b'0' + pair % 10]);
-        }
+    // A long number's last digits, four at a time, since dividing one as wide is what costs (Building rule 5).
+    if left >= 1_000_000 {
+        (place, left) = last_digits(&mut digits, left);
     }
-    #[allow(clippy::cast_possible_truncation)] // under 100
-    let pair = left as u8;
-    for digit in [Some(pair % 10), (pair >= 10).then_some(pair / 10)].into_iter().flatten() {
+    loop {
         place -= 1;
-        if let Some(slot) = digits.get_mut(place) {
-            *slot = b'0' + digit;
+        if let Some(digit) = digits.get_mut(place) {
+            // `left % 10` is a single digit.
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                *digit = b'0' + (left % 10) as u8;
+            }
+        }
+        left /= 10;
+        if left == 0 || place == 0 {
+            break;
         }
     }
     if value < 0 {
         text.push('-');
     }
-    text.push_str(digits.get(place..).and_then(|digits| std::str::from_utf8(digits).ok()).unwrap_or(""));
+    for digit in digits.get(place..).unwrap_or(&[]) {
+        text.push(char::from(*digit));
+    }
+}
+
+/// Writes a number's last digits at the end of `digits`, four at a time, giving where they start and what's left.
+#[inline(never)]
+fn last_digits(digits: &mut [u8; 20], mut left: u64) -> (usize, u64) {
+    let mut place = digits.len();
+    while left >= 1_000_000 {
+        #[allow(clippy::cast_possible_truncation)] // under 10,000
+        let four = (left % 10_000) as u32;
+        left /= 10_000;
+        place = place.saturating_sub(4);
+        if let Some(written) = digits.get_mut(place..place + 4) {
+            #[allow(clippy::cast_possible_truncation)] // single digits
+            written.copy_from_slice(&[
+                b'0' + (four / 1000) as u8,
+                b'0' + (four / 100 % 10) as u8,
+                b'0' + (four / 10 % 10) as u8,
+                b'0' + (four % 10) as u8,
+            ]);
+        }
+    }
+    (place, left)
 }
 
 /// Copies a record's fields, as many in `to` as in `from`: up to 16 with plain stores the compiler writes out in
@@ -1313,6 +1338,7 @@ fn debug_line(
 /// # Errors
 ///
 /// Returns why the script stopped, with the instruction it stopped at.
+#[inline]
 pub fn run(
     machine: &mut Machine,
     task: &mut Task,
@@ -1323,23 +1349,27 @@ pub fn run(
 ) -> Result<Outcome, Stopped> {
     // trace: D243, D57. A script that never had a whole number past 64 bits runs in a loop that knows of none.
     if machine.heap.has_wholes() {
-        run_in::<true>(machine, task, compiled, doors, step_budget, failures)
+        run_in::<true>(machine, compiled, doors, step_budget, failures, task)
     } else {
-        run_in::<false>(machine, task, compiled, doors, step_budget, failures)
+        run_in::<false>(machine, compiled, doors, step_budget, failures, task)
     }
 }
 
 /// The loop itself. `WIDE` is whether the script may hold whole numbers past 64 bits (D243).
+///
+/// `task` comes last on purpose (D251). After `machine`, the compiler kept it on the host's stack beside `base`, and read
+/// both at once in every call right after a return had written one of them, which the processor waits for: `fib(32)`
+/// took 15% more cycles.
 #[inline(never)]
 #[allow(clippy::too_many_lines)] // the VM's loop: one case per instruction, kept in one place so it stays fast
 #[allow(clippy::float_cmp)] // comparisons on two `Float`s are exact (Unio D184)
 fn run_in<const WIDE: bool>(
     machine: &mut Machine,
-    task: &mut Task,
     compiled: &Compiled,
     doors: &dyn DoorCaller,
     step_budget: u64,
     failures: [u32; 3],
+    task: &mut Task,
 ) -> Result<Outcome, Stopped> {
     // Only what nearly every instruction uses is kept as a name of its own; the rest is reached through `machine` and
     // `compiled` where it's used, so the loop's own values stay in the processor's registers.
@@ -1351,7 +1381,7 @@ fn run_in<const WIDE: bool>(
     let mut base = task.base;
     let mut steps_left = step_budget;
     // The failure the last call or instruction gave, or 0. It's dealt with by the very next instruction.
-    let mut failure: u32 = std::mem::take(&mut task.failure);
+    let mut failure: u32 = 0;
     // trace: D243. A slot past this one, by up to 2^32, leads to a kept whole number. It stays the same while running.
     let band = if WIDE { heap.band() } else { 0 };
     let stack = &mut task.stack;
@@ -1472,12 +1502,12 @@ fn run_in<const WIDE: bool>(
             }
         };
     }
-    // Stops before the instruction just read, for the script to be made ready for a big whole number (D243).
+    // Stops before the instruction just read, for the script to be made ready for a big whole number (D243). A failure is
+    // dealt with by the instructions right after what gave it, none of which gets here, so there's none to keep.
     macro_rules! widen {
         ($pc:expr) => {{
             task.pc = $pc;
             task.base = base;
-            task.failure = failure;
             return Ok(Outcome::Widen { steps_left });
         }};
     }
@@ -2083,6 +2113,14 @@ fn run_in<const WIDE: bool>(
                 }
                 Instruction::ClearFailure => failure = 0,
                 Instruction::Crash => return Err((Stop::Crashed { failure }, pc)),
+                // Joining text has a function to itself, since many scripts do little else (D251).
+                Instruction::JoinPieces { to, site } | Instruction::AppendPieces { to, site } => {
+                    let appending = matches!(instruction, Instruction::AppendPieces { .. });
+                    if let Err(stop) = join_pieces(registers, heap, compiled, to, site, appending) {
+                        return Err((stop, pc));
+                    }
+                    count_work!();
+                }
                 // The instructions a script meets rarely, or that do a lot at once, share one case here and are worked
                 // in a function of their own, so the loop's own machine code stays small and its hot paths fast.
                 Instruction::EqualValues { .. }
@@ -2094,8 +2132,6 @@ fn run_in<const WIDE: bool>(
                 | Instruction::CrashIfNone { .. }
                 | Instruction::Scale { .. }
                 | Instruction::TextToBool { .. }
-                | Instruction::JoinPieces { .. }
-                | Instruction::AppendPieces { .. }
                 | Instruction::ConvertNumber { .. } => {
                     match rare_instruction(instruction, registers, heap, compiled, pc, steps_left) {
                         Ok(Some(failed)) => failure = failed,

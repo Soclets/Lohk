@@ -1319,6 +1319,8 @@ pub struct Compiled {
     pub numbers: Vec<crate::decimal::Number>,
     /// trace: D243. The whole numbers past 64 bits written in the script.
     pub wholes: Vec<crate::big::Big>,
+    /// Which instructions change a big whole number where it is, once a script has needed to know.
+    pub changed_in_place: std::sync::OnceLock<std::sync::Arc<crate::vm::whole::InPlace>>,
     /// Each `ConvertNumber`'s conversion, and the number of the failure it gives, 0 when it gives none (D126).
     pub number_conversions: Vec<(crate::check::tree::NumberConversion, u16)>,
     /// The jumps too long for their instruction, by the instruction's place in `code`.

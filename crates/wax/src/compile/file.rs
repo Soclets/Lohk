@@ -750,6 +750,7 @@ fn read_compiled(input: &mut Reader, blob: &Arc<[u8]>) -> Result<Compiled, FileE
         limits,
         numbers,
         wholes,
+        changed_in_place: std::sync::OnceLock::new(),
         number_conversions,
         far_jumps,
         fused_places: Kept::in_file(&lists, FileLists::fused_places, kept.fused_places, read_fused_places),

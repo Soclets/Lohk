@@ -251,6 +251,7 @@ impl Heap {
     }
 
     /// The whole number a slot holds, written onto the end of `out`.
+    #[inline(never)]
     pub fn write_whole(&self, slot: u64, out: &mut String) {
         match self.whole(slot) {
             Whole::Slot(value) => super::machine::append_int(out, value),
@@ -542,7 +543,7 @@ impl Machine {
             self.let_go(&used, looked.get());
         } else {
             let band = free_band(&each).ok_or_else(|| Stop::Internal("no band left for big numbers".to_owned()))?;
-            let changed_in_place = self.changed_in_place.get_or_insert_with(|| Arc::new(InPlace::of(compiled))).clone();
+            let changed_in_place = compiled.changed_in_place.get_or_init(|| Arc::new(InPlace::of(compiled))).clone();
             self.heap.wholes =
                 Some(Box::new(Wholes { band, enough: LEAST_FRESH, changed_in_place, ..Wholes::default() }));
         }
