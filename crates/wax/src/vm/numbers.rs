@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 use super::heap::{Heap, Number, NumberRef};
 use super::machine::Stop;
 use super::show::{compare_numbers, number_text};
+use super::whole::Whole;
 use crate::big::Big;
 use crate::check::tree::{NumberConversion, NumberHow, NumberType, Rounding};
 use crate::compile::bytecode::{Register, number_operation as op};
@@ -119,7 +120,7 @@ fn small_int_operation(
         let Ok(first) = heap.number(left_slot) else { return Ok(None) };
         let plain_right;
         let second = if int_right {
-            plain_right = int_as(code, right_slot.cast_signed());
+            plain_right = int_as(code, right_slot, heap)?;
             number_ref(&plain_right)
         } else {
             match heap.number(right_slot) {
@@ -166,11 +167,37 @@ fn small_int_operation(
 }
 
 /// The number of an operation's type that a plain `Int` stands for, when `right` holds one (`INT_RIGHT`).
-fn int_as(code: u8, whole: i64) -> Number {
-    match (code & !op::INT_RIGHT) / op::TYPE {
-        0 => Number::Huge(Big::from_i64(whole)),
-        1 => Number::Decimal(Decimal::from_int(whole)),
-        _ => Number::HugeDecimal(HugeDecimal::from_int(whole)),
+fn int_as(code: u8, slot: u64, heap: &Heap) -> Result<Number, Stop> {
+    let kind = if (code & !op::INT_RIGHT) / op::TYPE == 1 { NumberType::Decimal } else { NumberType::HugeDecimal };
+    whole_as(kind, slot, heap)
+}
+
+/// A whole number as a `Decimal`, rounded to its 34 digits when it's longer, or a `HugeDecimal` (D116, D243).
+fn whole_as(kind: NumberType, slot: u64, heap: &Heap) -> Result<Number, Stop> {
+    Ok(match (heap.whole(slot), kind) {
+        (Whole::Slot(whole), NumberType::Decimal) => Number::Decimal(Decimal::from_int(whole)),
+        (Whole::Slot(whole), _) => Number::HugeDecimal(HugeDecimal::from_int(whole)),
+        (Whole::Kept(whole), kind) => {
+            let exact = HugeDecimal::from_big(whole.clone());
+            if kind == NumberType::Decimal {
+                let when = || format!("`{}` becomes an exact number", whole.to_decimal());
+                Number::Decimal(Decimal::rounded(&exact).map_err(|error| decimal_stop(error, when()))?)
+            } else {
+                Number::HugeDecimal(exact)
+            }
+        }
+    })
+}
+
+/// A power as 64 bits hold it. Of one past them, only its sign and whether it's odd still matter: every number but
+/// 0, 1 and -1 is past any limit when raised to it.
+fn exponent(slot: u64, heap: &Heap) -> i64 {
+    match heap.whole(slot) {
+        Whole::Slot(power) => power,
+        Whole::Kept(power) => {
+            let most = i64::MAX - i64::from(!power.is_odd());
+            if power.is_negative() { -most } else { most }
+        }
     }
 }
 
@@ -200,6 +227,7 @@ pub fn update(code: u8, registers: &[u64], target: Register, right: Register, he
     let kind = (code & !op::INT_RIGHT) / op::TYPE;
     // Adding, taking away, or multiplying by a number with few digits, of a `HugeInt` or a `HugeDecimal`.
     let in_place = kind != 1
+        && (!int_right || matches!(heap.whole(right_slot), Whole::Slot(_)))
         && matches!(operation, op::ADD | op::SUBTRACT | op::MULTIPLY)
         && (int_right || right_slot != target_slot);
     if in_place {
@@ -270,7 +298,7 @@ fn worked_out(code: u8, registers: &[u64], left: Register, right: Register, heap
     let (left_size, right_size) = (size(left), if plain_right { 1 } else { size(right) });
     let mut work = left_size.saturating_add(right_size).saturating_pow(2);
     if operation == op::POWER {
-        let times = slot(right)?.cast_signed().unsigned_abs().min(u64::from(u32::MAX));
+        let times = exponent(slot(right)?, heap).unsigned_abs().min(u64::from(u32::MAX));
         work = if code / op::TYPE == 1 {
             // A `Decimal`'s power is worked out to a few dozen digits past 34, never in full.
             4096 * (u64::from(64 - times.leading_zeros()) + 1)
@@ -285,13 +313,13 @@ fn worked_out(code: u8, registers: &[u64], left: Register, right: Register, heap
     let room = heap.room_left();
     Ok(match operation {
         op::NEGATE | op::ABS | op::SQRT => one(operation, first)?,
-        op::POWER => power(first, slot(right)?.cast_signed(), room)?,
+        op::POWER => power(first, exponent(slot(right)?, heap), room)?,
         op::CLAMP | op::LERP => {
             let (second, third) = (number(right)?, number(right.wrapping_add(1))?);
             three(operation, first, second, third)?
         }
         _ if int_right => {
-            let whole = int_as(code, slot(right)?.cast_signed());
+            let whole = int_as(code, slot(right)?, heap)?;
             two(operation, first, number_ref(&whole), room)?
         }
         _ => two(operation, first, number(right)?, room)?,
@@ -474,11 +502,8 @@ pub fn convert(conversion: NumberConversion, failure: u16, slot: u64, heap: &mut
     let fail = Ok(Converted::Failed(u32::from(failure)));
     // An `Int` becomes any of the three exactly, so it's made straight away, with no exact decimal on the way.
     if conversion.from == NumberType::Int {
-        let whole = slot.cast_signed();
         let made = match conversion.to {
-            NumberType::Decimal => Some(Number::Decimal(Decimal::from_int(whole))),
-            NumberType::Huge => Some(Number::Huge(Big::from_i64(whole))),
-            NumberType::HugeDecimal => Some(Number::HugeDecimal(HugeDecimal::from_int(whole))),
+            NumberType::Decimal | NumberType::HugeDecimal => Some(whole_as(conversion.to, slot, heap)?),
             _ => None,
         };
         if let Some(made) = made {
@@ -491,7 +516,7 @@ pub fn convert(conversion: NumberConversion, failure: u16, slot: u64, heap: &mut
         afford(heap, size.saturating_pow(2))?;
     }
     let number = match conversion.from {
-        NumberType::Int => Number::HugeDecimal(HugeDecimal::from_int(slot.cast_signed())),
+        NumberType::Int => Number::HugeDecimal(HugeDecimal::from_big(heap.whole_big(slot))),
         NumberType::Float => Number::Decimal(
             match conversion.how {
                 NumberHow::Shown => Decimal::from_float_shown(f64::from_bits(slot)),
@@ -528,10 +553,8 @@ pub fn convert(conversion: NumberConversion, failure: u16, slot: u64, heap: &mut
     };
     let made = match conversion.to {
         NumberType::Int => {
-            return Ok(match whole(rounding).to_i64() {
-                Some(whole) => Converted::Slot(whole.cast_unsigned()),
-                None => Converted::Failed(u32::from(failure)),
-            });
+            // trace: D243. A whole number of any size holds it.
+            return heap.keep_whole(whole(rounding)).map(Converted::Slot).map_err(Stop::from);
         }
         NumberType::Float => {
             let float = value.to_float();
@@ -619,4 +642,197 @@ pub fn land(
         ));
     }
     Ok(slot)
+}
+
+// ---- whole numbers of any size (D243) ----
+
+/// Runs `work` with the whole numbers two slots hold.
+fn with_wholes<T>(left: u64, right: u64, heap: &Heap, work: impl FnOnce(&Big, &Big) -> T) -> T {
+    let (small_left, small_right);
+    let left = match heap.whole(left) {
+        Whole::Kept(left) => left,
+        Whole::Slot(left) => {
+            small_left = Big::from_i64(left);
+            &small_left
+        }
+    };
+    let right = match heap.whole(right) {
+        Whole::Kept(right) => right,
+        Whole::Slot(right) => {
+            small_right = Big::from_i64(right);
+            &small_right
+        }
+    };
+    work(left, right)
+}
+
+/// How many 32-bit pieces a slot's whole number has, for counting work.
+fn whole_pieces(slot: u64, heap: &Heap) -> u64 {
+    match heap.whole(slot) {
+        Whole::Slot(_) => 1,
+        Whole::Kept(value) => pieces(NumberRef::Huge(value)),
+    }
+}
+
+/// Counts what a whole number made just now takes, and gives its slot.
+fn kept(value: Big, heap: &mut Heap) -> Result<u64, Stop> {
+    heap.work = heap.work.saturating_add((value.size() as u64 / 4).max(1));
+    heap.keep_whole(value).map_err(Stop::from)
+}
+
+/// An operation on two slots' whole numbers, giving the slot of what it makes, or a `Bool`.
+///
+/// # Errors
+///
+/// As [`operation`].
+pub fn whole_operation(operation: u8, left: u64, right: u64, heap: &mut Heap) -> Result<u64, Stop> {
+    // Adding and comparing are linear in how long the numbers are, and the rest at most quadratic.
+    let pieces = whole_pieces(left, heap).saturating_add(whole_pieces(right, heap));
+    let linear = matches!(operation, op::ADD | op::SUBTRACT | op::EQUAL..=op::AT_MOST);
+    afford(heap, if linear { pieces } else { pieces.saturating_pow(2) })?;
+    let room = heap.room_left();
+    let answer = with_wholes(left, right, heap, |left, right| {
+        two(operation, NumberRef::Huge(left), NumberRef::Huge(right), room)
+    })?;
+    match answer {
+        Answer::Bool(flag) => Ok(u64::from(flag)),
+        Answer::Number(Number::Huge(value)) => kept(value, heap),
+        Answer::Number(_) => Err(internal("a whole number that isn't one")),
+    }
+}
+
+/// trace: D108. `left ** right` on two slots' whole numbers.
+///
+/// # Errors
+///
+/// A negative power, the memory cap or the step budget being reached.
+pub fn whole_power(left: u64, right: u64, heap: &mut Heap) -> Result<u64, Stop> {
+    if let (Whole::Slot(base), Whole::Slot(power)) = (heap.whole(left), heap.whole(right))
+        && let Some(answer) = u32::try_from(power).ok().and_then(|power| base.checked_pow(power))
+    {
+        return heap.whole_slot(answer).map_err(Stop::from);
+    }
+    let power = exponent(right, heap);
+    let times = power.unsigned_abs().min(u64::from(u32::MAX));
+    afford(heap, whole_pieces(left, heap).saturating_mul(times).saturating_pow(2).min(heap.work_allowance))?;
+    let room = heap.room_left();
+    match self::power(NumberRef::Huge(&heap.whole_big(left)), power, room)? {
+        Answer::Number(Number::Huge(value)) => kept(value, heap),
+        _ => Err(internal("a whole number's power that isn't one")),
+    }
+}
+
+/// `abs`, `min`, `max` and `clamp` on whole numbers, by their numbers, 0, 2, 4 and 6 (D107).
+///
+/// # Errors
+///
+/// A `clamp` whose edges cross, or the memory cap.
+pub fn whole_function(function: u8, arguments: &[u64], heap: &mut Heap) -> Result<u64, Stop> {
+    let slot = |index: usize| arguments.get(index).copied().unwrap_or(0);
+    let (first, second, third) = (slot(0), slot(1), slot(2));
+    let order = |left: u64, right: u64| match (heap.whole(left), heap.whole(right)) {
+        (Whole::Slot(left), Whole::Slot(right)) => left.cmp(&right),
+        _ => with_wholes(left, right, heap, Big::compare),
+    };
+    Ok(match function {
+        0 => {
+            if order(first, 0) != Ordering::Less {
+                return Ok(first);
+            }
+            return whole_operation(op::SUBTRACT, 0, first, heap);
+        }
+        2 if order(second, first) == Ordering::Less => second,
+        4 if order(second, first) == Ordering::Greater => second,
+        2 | 4 => first,
+        _ => {
+            if order(second, third) == Ordering::Greater {
+                return Err(Stop::NotDesigned("a `clamp` whose `low:` is more than its `high:`".to_owned()));
+            }
+            if order(first, second) == Ordering::Less {
+                second
+            } else if order(first, third) == Ordering::Greater {
+                third
+            } else {
+                first
+            }
+        }
+    })
+}
+
+/// How many passes a `for` over whole numbers of any size makes, given where it starts, its end and its step
+/// (D172), as many as 64 bits say, which is more than any script has steps for.
+///
+/// # Errors
+///
+/// A step of 0, or one that counts away from the end.
+pub fn passes([from, end, step]: &[Big; 3], inclusive: bool) -> Result<u64, Stop> {
+    let label = if inclusive { "to" } else { "before" };
+    let (from_text, end_text, step_text) = (from.to_decimal(), end.to_decimal(), step.to_decimal());
+    let when = format!("`for` from {from_text} {label} {end_text}, `step_by` {step_text}");
+    if step.is_zero() {
+        return Err(failed("this `for` counts by 0", when, "a `for` that counts by 0 never reaches its end."));
+    }
+    let away = if step.is_negative() { from.compare(end).is_lt() } else { from.compare(end).is_gt() };
+    if away {
+        return Err(failed(
+            &format!("this `for` counts by {step_text} from {from_text}, away from its end, {end_text}"),
+            when,
+            "a `for` counts towards its end; `step_by` with a negative number counts down.",
+        ));
+    }
+    let distance = end.subtract(from).abs();
+    let (whole, rest) = distance.divide_truncating(&step.abs()).ok_or_else(|| internal("a `for` that counts by 0"))?;
+    let more = inclusive || !rest.is_zero();
+    let passes = if more { whole.add(&Big::from_i64(1)) } else { whole };
+    Ok(passes.to_u128_magnitude().and_then(|passes| u64::try_from(passes).ok()).unwrap_or(u64::MAX))
+}
+
+/// trace: D107, D128, D243. A whole number landing where its type has limits, when it or an edge is past 64 bits.
+///
+/// # Errors
+///
+/// A hard edge passed, or the memory cap.
+pub fn land_whole(
+    slot: u64,
+    limits: &crate::check::types::Limits,
+    types: &crate::check::types::TypeTable,
+    heap: &mut Heap,
+) -> Result<u64, Stop> {
+    let value = heap.whole_big(slot);
+    for (edge, is_min) in [(limits.min, true), (limits.max, false)] {
+        let Some(edge) = edge else { continue };
+        // trace: D115. An edge may be past 64 bits itself.
+        let edge_value = types.edge_value(edge);
+        let order = value.compare(&edge_value);
+        let outside = if is_min { order == Ordering::Less } else { order == Ordering::Greater };
+        if !outside {
+            continue;
+        }
+        if edge.clamp {
+            return heap.keep_whole(edge_value).map_err(Stop::from);
+        }
+        let (word, side) = if is_min { ("min", "below") } else { ("max", "above") };
+        let edge_text = edge_value.to_decimal();
+        return Err(failed(
+            &format!("this value is {side} its type's `{word}: {edge_text}`"),
+            format!("`{}` lands where the type says `{word}: {edge_text}`", value.to_decimal()),
+            "a ranged number's `min:` and `max:` are hard limits; `min.clamp:` and `max.clamp:` pull a value back instead.",
+        ));
+    }
+    Ok(slot)
+}
+
+/// Text read as a whole number too long for 64 bits (Unio D95, D143), or nothing when it isn't one.
+///
+/// # Errors
+///
+/// The memory cap or the step budget being reached.
+pub fn whole_from_text(text: u64, heap: &mut Heap) -> Result<Option<u64>, Stop> {
+    // Reading digits into a number is quadratic in how many there are.
+    let length = heap.text(text).map_err(Stop::from)?.len() as u64;
+    afford(heap, (length / 8).saturating_add(1).saturating_pow(2))?;
+    match read_int(heap.text(text).map_err(Stop::from)?) {
+        Some(value) => kept(value, heap).map(Some),
+        None => Ok(None),
+    }
 }

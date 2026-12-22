@@ -719,7 +719,7 @@ impl Script {
                 self.top_pause = Some((task, site));
                 Ok(())
             }
-            Ok(Outcome::Paused | Outcome::Failed(_) | Outcome::DebugPaused { .. }) => Err(self
+            Ok(Outcome::Paused | Outcome::Failed(_) | Outcome::DebugPaused { .. } | Outcome::Widen { .. }) => Err(self
                 .stop(Stop::Internal("the top level paused or failed, which checking rules out".to_owned()), task.pc)),
             Err((stop, pc)) => Err(self.stop(stop, pc)),
         }
@@ -728,6 +728,27 @@ impl Script {
     /// Runs a task until it finishes, pauses or stops, with `steps` to spend: a fresh step budget (D53), or what a
     /// pause for the debugger left (D203). `loading` is for the top level.
     fn run(&mut self, task: &mut Task, steps: u64, loading: bool) -> Result<Outcome, (Stop, usize)> {
+        let mut outcome = self.run_once(task, steps, loading);
+        while let Ok(Outcome::Widen { steps_left }) = outcome {
+            self.widen(task)?;
+            outcome = self.run_once(task, steps_left, loading);
+        }
+        outcome
+    }
+
+    /// trace: D243. Makes the script able to hold whole numbers past 64 bits, or lets go of the ones nothing uses,
+    /// with every task's stack at hand.
+    #[cold]
+    #[inline(never)]
+    fn widen(&mut self, task: &Task) -> Result<(), (Stop, usize)> {
+        let mut stacks: Vec<&[u64]> = vec![&task.stack];
+        let parked = self.tasks.iter().filter_map(|slot| slot.running.as_ref());
+        stacks.extend(parked.map(|running| running.task.stack.as_slice()));
+        self.machine.widen(&stacks).map_err(|stop| (stop, task.pc))
+    }
+
+    /// As [`Script::run`], up to where the script must be made ready for a big number.
+    fn run_once(&mut self, task: &mut Task, steps: u64, loading: bool) -> Result<Outcome, (Stop, usize)> {
         let (machine, compiled, doors) = (&mut self.machine, &self.compiled, &self.doors);
         let (failures, source, limits) = (self.failures, &self.source, self.limits);
         // The script's text is read only when the debugger works out a new value (D204).
@@ -786,6 +807,10 @@ impl Script {
                     .with_why("`?? crash` stops the script when the call before it fails.")
             }
             Stop::NotDesigned(what) => Message::not_designed_yet(place, what),
+            // trace: D243. Only what a host passes gets here: a number kept with no room left for it.
+            Stop::Widen => Message::new(MessageKind::LimitReached, place, "the script ran out of memory")
+                .with_when(format!("its host allows {} bytes", self.limits.memory))
+                .with_why("a script that would hold more memory than its host allows is stopped."),
             // trace: D205. Only the debugger asks for this, and it runs the script again itself.
             Stop::Rewound => Message::new(MessageKind::LimitReached, place, REWOUND)
                 .with_why("stepping back runs the script again from its start, quietly, up to the earlier line."),
@@ -997,8 +1022,19 @@ impl Script {
 
     /// Runs a task with a fresh step budget (D53), with no debugger.
     fn run_without_debugger(&mut self, task: &mut Task) -> Result<Outcome, (Stop, usize)> {
+        let mut outcome = self.run_quickly(task, self.limits.steps);
+        while let Ok(Outcome::Widen { steps_left }) = outcome {
+            self.widen(task)?;
+            outcome = self.run_quickly(task, steps_left);
+        }
+        outcome
+    }
+
+    /// As [`Script::run_without_debugger`], up to where the script must be made ready for a big number.
+    #[inline]
+    fn run_quickly(&mut self, task: &mut Task, steps: u64) -> Result<Outcome, (Stop, usize)> {
         let (machine, compiled, doors) = (&mut self.machine, &self.compiled, &self.doors);
-        let (steps, failures) = (self.limits.steps, self.failures);
+        let failures = self.failures;
         match catch_unwind(AssertUnwindSafe(|| run(machine, task, compiled, doors, steps, failures))) {
             Ok(outcome) => outcome,
             Err(_) => Err((Stop::Internal("the VM went wrong while running".to_owned()), task.pc)),
@@ -1086,7 +1122,7 @@ impl Script {
                 let mut changed = Vec::new();
                 for (position, parameter) in procedure.parameters.iter().enumerate().filter(|(_, found)| found.lent) {
                     let slot = running.task.stack.get(position + 1).copied().unwrap_or(0);
-                    let value = match plain_value(slot, &parameter.crossing) {
+                    let value = match plain_value(slot, &parameter.crossing, &self.machine.heap) {
                         Some(value) => Ok(value),
                         None => to_value(slot, &parameter.crossing, &self.machine.heap, &self.compiled.layouts),
                     };
@@ -1101,7 +1137,7 @@ impl Script {
                 self.changed = changed;
                 let slot = running.task.stack.first().copied().unwrap_or(0);
                 // A plain number, a `Bool` or nothing is read straight from its bits; anything else is copied out.
-                let value = if let Some(value) = plain_value(slot, &procedure.result) {
+                let value = if let Some(value) = plain_value(slot, &procedure.result, &self.machine.heap) {
                     Ok(value)
                 } else {
                     let value = to_value(slot, &procedure.result, &self.machine.heap, &self.compiled.layouts);
@@ -1115,6 +1151,9 @@ impl Script {
                     Ok(value) => Ok(Called::Finished(value)),
                     Err(error) => Err(self.stop(Stop::from(error), 0)),
                 }
+            }
+            Ok(Outcome::Widen { .. }) => {
+                Err(self.stop(Stop::Internal("a run that stopped to hold a big number".to_owned()), running.task.pc))
             }
             Ok(Outcome::Failed(failure)) => {
                 // trace: D224, D226. A call that fails changes nothing: what its `mut` parameters held is let go.

@@ -7,6 +7,7 @@ use super::crossing::{CrossingError, DEEPEST, plain_slot, plain_value, to_slot, 
 use super::dict::{Dict, Probe};
 use super::heap::{Heap, HeapError, Object, SLOT_COST, TextHash};
 use super::show::{equal, show};
+use super::whole::{self, Next, Whole};
 use crate::check::tree::Rounding;
 use crate::check::types::{Limits, TypeId};
 use crate::compile::bytecode::{
@@ -66,6 +67,8 @@ pub enum Stop {
     Internal(String),
     /// The debugger stopped the run, to run the script again up to an earlier line (D205).
     Rewound,
+    /// trace: D243. As [`HeapError::Widen`]: never seen outside the VM, which runs the instruction again.
+    Widen,
 }
 
 impl From<HeapError> for Stop {
@@ -73,6 +76,12 @@ impl From<HeapError> for Stop {
         match error {
             HeapError::OutOfMemory { needed, in_use, cap } => Stop::OutOfMemory { needed, in_use, cap },
             HeapError::Broken(detail) => Stop::Internal(format!("the heap met {detail}")),
+            HeapError::Widen => Stop::Widen,
+            HeapError::PastHost(number) => Stop::CheckFailed {
+                what: "this whole number is too big to go to the host".to_owned(),
+                when: Some(format!("it's `{number}`")),
+                why: Some(HOST_RANGE.to_owned()),
+            },
             // trace: D72, Building rule 1
             HeapError::TooDeep => Stop::CheckFailed {
                 what: format!("this value is nested more than {DEEPEST} deep, too deep to go to the host"),
@@ -125,6 +134,8 @@ pub struct Task {
     pub pc: usize,
     pub base: usize,
     pub waiting: Option<Waiting>,
+    /// trace: D243. The failure not yet dealt with where a run stopped for [`Outcome::Widen`], or 0.
+    pub failure: u32,
 }
 
 /// What every task of a script shares (D51).
@@ -153,6 +164,9 @@ pub enum Outcome {
     /// trace: D203. The debugger paused the task at a statement's start, at this debug site, with this many steps
     /// left of its run: a paused script spends none (D14), so going on carries on with them.
     DebugPaused { site: u32, steps_left: u64 },
+    /// trace: D243. A whole number outgrew 64 bits, or enough bigger ones are kept to let go of the unused: the
+    /// script's [`Machine::widen`] is called, and the task goes on, with this many steps left of its run.
+    Widen { steps_left: u64 },
 }
 
 /// A stop, with the instruction it happened at.
@@ -172,16 +186,11 @@ fn check_failed(what: &str, when: String, why: &str, pc: usize) -> Stopped {
 /// check costs (D58): a script never runs without it (D17).
 const FLOAT_CHECKS: bool = !cfg!(wax_measure_without_float_checks);
 
+// trace: D243. What a host can be given, and give.
+const HOST_RANGE: &str =
+    "a host's whole numbers go from -9223372036854775808 up to 9223372036854775807; a script's own can be any size.";
 // trace: D241, D242
-const INT_RANGE: &str =
-    "a whole number (`Int`, 64-bit two's complement) goes from -9223372036854775808 up to 9223372036854775807.";
-const FLOAT_RANGE: &str = "a number written with a point (`Float`, IEEE 754 binary64) goes up to about 10 to the 308, and is never infinite or \"not a number\".";
-
-#[cold]
-fn overflow(left: i64, operator: &str, right: i64, pc: usize) -> Stopped {
-    // trace: D16, Unio D46, D92
-    check_failed("the result is too big for a whole number", format!("`{left} {operator} {right}`"), INT_RANGE, pc)
-}
+pub(super) const FLOAT_RANGE: &str = "a number written with a point (`Float`, IEEE 754 binary64) goes up to about 10 to the 308, and is never infinite or \"not a number\".";
 
 #[cold]
 fn divided_by_zero(left: &str, operator: &str, pc: usize) -> Stopped {
@@ -283,10 +292,13 @@ fn join_pieces(
         extra = extra.saturating_add(match *piece {
             JoinPiece::Constant(text) => compiled.texts.get(text as usize).map_or(0, String::len),
             JoinPiece::Text(register) => heap.text(get(registers, register)?)?.len(),
-            JoinPiece::Int(register) => {
-                let value = get(registers, register)?.cast_signed();
-                value.unsigned_abs().checked_ilog10().map_or(1, |digits| digits as usize + 1) + usize::from(value < 0)
-            }
+            JoinPiece::Int(register) => match heap.whole(get(registers, register)?) {
+                Whole::Slot(value) => {
+                    value.unsigned_abs().checked_ilog10().map_or(1, |digits| digits as usize + 1)
+                        + usize::from(value < 0)
+                }
+                Whole::Kept(value) => value.size().saturating_mul(3).saturating_add(2),
+            },
             JoinPiece::Bool(_) => 5,
             JoinPiece::Float(_) => 24,
             JoinPiece::Places(_, places) => 24 + usize::from(places),
@@ -390,8 +402,9 @@ fn rare_instruction(
             set(registers, to, u64::from(same))?;
         }
         Instruction::PowerInt { to, left, right } => {
-            let value = power_int(get(registers, left)?.cast_signed(), get(registers, right)?.cast_signed(), pc)?;
-            set(registers, to, value.cast_unsigned())?;
+            let value =
+                super::numbers::whole_power(get(registers, left)?, get(registers, right)?, heap).map_err(stop)?;
+            set(registers, to, value)?;
         }
         Instruction::PowerFloat { to, left, right } => {
             let (left, right) = (f64::from_bits(get(registers, left)?), f64::from_bits(get(registers, right)?));
@@ -407,7 +420,12 @@ fn rare_instruction(
             let Some(arguments) = registers.get(usize::from(base)..usize::from(base) + count) else {
                 return Err(broken("a register outside its frame", pc));
             };
-            let value = maths_function(function, arguments, pc)?;
+            // trace: D243
+            let value = if matches!(function, 0 | 2 | 4 | 6) {
+                super::numbers::whole_function(function, arguments, heap).map_err(stop)?
+            } else {
+                maths_function(function, arguments, pc)?
+            };
             set(registers, to, value)?;
         }
         Instruction::CheckLimits { register, site } => {
@@ -421,7 +439,12 @@ fn rare_instruction(
                     super::numbers::land(held, limits, &compiled.types, heap, &compiled.layouts).map_err(stop)?;
                 set(registers, register, value)?;
             } else {
-                let value = land(held, limits, pc)?;
+                let value = match heap.whole(held) {
+                    Whole::Kept(_) if !limits.float => {
+                        super::numbers::land_whole(held, limits, &compiled.types, heap).map_err(stop)?
+                    }
+                    _ => land(held, limits, pc)?,
+                };
                 set(registers, register, value)?;
             }
         }
@@ -430,7 +453,9 @@ fn rare_instruction(
                 return Err(broken("a unit conversion that isn't there", pc));
             };
             let bits = get(registers, from)?;
-            let value = if from_int {
+            let value = if from_int && matches!(heap.whole(bits), Whole::Kept(_)) {
+                maths::scale_big(&heap.whole_big(bits), size.numerator, size.denominator, size.pi)
+            } else if from_int {
                 maths::scale_int(bits.cast_signed(), size.numerator, size.denominator, size.pi)
             } else {
                 maths::scale_float(f64::from_bits(bits), size.numerator, size.denominator, size.pi)
@@ -518,38 +543,26 @@ pub(crate) fn land(bits: u64, limits: &Limits, pc: usize) -> Result<u64, Stopped
     Ok(bits)
 }
 
-/// How many arguments each of the maths built-ins takes, by its number in [`maths_function`].
-const MATHS_ARGUMENTS: [u8; 21] = [1, 1, 2, 2, 2, 2, 3, 3, 1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 1];
-
-/// `left ** right` on two `Int`s (D108). Kept out of [`run`]'s loop.
-#[inline(never)]
-fn power_int(left: i64, right: i64, pc: usize) -> Result<i64, Stopped> {
-    if right < 0 {
-        // trace: D108. A negative power of an `Int` isn't an integer; one written out is refused while loading.
-        return Err(check_failed(
-            "this raises a whole number to a negative power",
-            format!("`{left} ** {right}`"),
-            "a whole number's power (`Int`, 64-bit two's complement) is 0 or more, since a negative one gives a fraction; with a point, as `2.0 ** -1`, it can be negative.",
-            pc,
-        ));
-    }
-    let exponent = u32::try_from(right).unwrap_or(u32::MAX);
-    match left.checked_pow(exponent) {
-        Some(value) => Ok(value),
-        // 0, 1 and -1 never overflow, whatever the power.
-        None if left == 0 || left == 1 => Ok(left),
-        None if left == -1 => Ok(if right % 2 == 0 { 1 } else { -1 }),
-        None => Err(overflow(left, "**", right, pc)),
+/// How `FloatToInt` rounds, by its number, and the word for it.
+pub(super) fn float_rounding(rounding: u16) -> (Rounding, &'static str) {
+    match rounding {
+        0 => (Rounding::Floor, "floor"),
+        1 => (Rounding::Trunc, "trunc"),
+        2 => (Rounding::Ceil, "ceil"),
+        3 => (Rounding::Nearest, "nearest"),
+        _ => (Rounding::NearestEven, "nearest.even"),
     }
 }
 
-/// One of the maths built-ins on its arguments' bits, by its number: `abs`, `min`, `max` and `clamp` on `Int`s
-/// (0, 2, 4, 6) and `Float`s (1, 3, 5, 7), then `sin`, `cos`, `tan`, `asin`, `acos`, `atan2` and `lerp` (8 to 14),
+/// How many arguments each of the maths built-ins takes, by its number in [`maths_function`].
+const MATHS_ARGUMENTS: [u8; 21] = [1, 1, 2, 2, 2, 2, 3, 3, 1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 1];
+
+/// One of the maths built-ins on its arguments' bits, by its number: `abs`, `min`, `max` and `clamp` on `Float`s (1,
+/// 3, 5, 7; on `Int`s, 0, 2, 4 and 6 are [`super::numbers::whole_function`]'s), then `sin`, `cos`, `tan`, `asin`, `acos`, `atan2` and `lerp` (8 to 14),
 /// and `sin`, `cos` and `tan` in `degs` (15 to 17) and `turns` (18 to 20) (D107, D109, D113, D114). Kept out of
 /// [`run`]'s loop.
 #[inline(never)]
 fn maths_function(function: u8, arguments: &[u64], pc: usize) -> Result<u64, Stopped> {
-    let int = |index: usize| arguments.get(index).copied().unwrap_or(0).cast_signed();
     let float = |index: usize| f64::from_bits(arguments.get(index).copied().unwrap_or(0));
     let floats = |value: f64| Ok(value.to_bits());
     let not_real = |text: String, value: f64| {
@@ -561,28 +574,10 @@ fn maths_function(function: u8, arguments: &[u64], pc: usize) -> Result<u64, Sto
     };
     let crossed = || (Stop::NotDesigned("a `clamp` whose `low:` is more than its `high:`".to_owned()), pc);
     match function {
-        0 => match int(0).checked_abs() {
-            Some(value) => Ok(value.cast_unsigned()),
-            None => Err(check_failed(
-                "the result is too big for a whole number",
-                format!("`abs({})`", int(0)),
-                INT_RANGE,
-                pc,
-            )),
-        },
         1 => floats(float(0).abs()),
-        2 => Ok(int(0).min(int(1)).cast_unsigned()),
         // Two equal `Float`s, as 0.0 and -0.0, give the first, so the answer is the same everywhere (D50).
         3 => floats(if float(1) < float(0) { float(1) } else { float(0) }),
-        4 => Ok(int(0).max(int(1)).cast_unsigned()),
         5 => floats(if float(1) > float(0) { float(1) } else { float(0) }),
-        6 => {
-            let (value, low, high) = (int(0), int(1), int(2));
-            if low > high {
-                return Err(crossed());
-            }
-            Ok(value.clamp(low, high).cast_unsigned())
-        }
         7 => {
             let (value, low, high) = (float(0), float(1), float(2));
             if low > high {
@@ -671,7 +666,7 @@ fn write_pieces(
                     _ => built.push_str(heap.text(source)?),
                 }
             }
-            JoinPiece::Int(register) => append_int(built, get(register)?.cast_signed()),
+            JoinPiece::Int(register) => heap.write_whole(get(register)?, built),
             JoinPiece::Bool(register) => built.push_str(if get(register)? == 0 { "false" } else { "true" }),
             JoinPiece::Float(register) => built.push_str(&float_to_text(f64::from_bits(get(register)?))),
             JoinPiece::Places(register, places) => {
@@ -696,7 +691,7 @@ fn item_place(index: i64, zero_based: bool, length: usize) -> Option<usize> {
     usize::try_from(offset).ok().filter(|&offset| offset < length)
 }
 
-fn append_int(text: &mut String, value: i64) {
+pub(super) fn append_int(text: &mut String, value: i64) {
     let mut digits = [0u8; 20];
     let mut place = digits.len();
     let mut left = value.unsigned_abs();
@@ -926,10 +921,14 @@ fn outside_instruction(
                         let (text, hash) = heap_try!(heap.text_hashed($key));
                         Probe::of_text_hashed(text, hash)
                     } else {
-                        Probe::of_bits($key)
+                        heap.whole_probe($key)
                     };
                     let (found, looked) = dict.find(&probe, |stored| {
-                        heap.text(stored).is_ok_and(|stored| heap.text($key).is_ok_and(|wanted| stored == wanted))
+                        if dict.text_keys {
+                            heap.text(stored).is_ok_and(|stored| heap.text($key).is_ok_and(|wanted| stored == wanted))
+                        } else {
+                            heap.same_whole(stored, $key)
+                        }
                     });
                     (probe, found, looked, found.and_then(|number| dict.value_at(number)))
                 }
@@ -982,10 +981,21 @@ fn outside_instruction(
             count_work!();
             set!(to, u64::from(same == matches!(instruction, Instruction::EqualText { .. })));
         }
-        Instruction::TextToInt { to, from } => match text_to_int(heap_try!(heap.text(get!(from)))) {
-            Some(value) => set!(to, value.cast_unsigned()),
-            None => failure = not_an_int,
-        },
+        Instruction::TextToInt { to, from } => {
+            let text = heap_try!(heap.text(get!(from)));
+            if let Some(value) = text_to_int(text) {
+                let value = heap_try!(heap.whole_slot(value));
+                set!(to, value);
+            } else {
+                // trace: D243. Too long for 64 bits, or no number at all.
+                heap.work_allowance = steps_left.saturating_mul(BULK_UNIT);
+                match super::numbers::whole_from_text(get!(from), heap).map_err(|stop| (stop, pc))? {
+                    Some(value) => set!(to, value),
+                    None => failure = not_an_int,
+                }
+                count_work!();
+            }
+        }
         Instruction::RepeatList { to, value, count } | Instruction::RepeatReferenceList { to, value, count } => {
             let references = matches!(instruction, Instruction::RepeatReferenceList { .. });
             let value = get!(value);
@@ -1202,7 +1212,7 @@ fn call_door(
         let crossings = compiled.door_arguments.get(start..start + count).unwrap_or(&[]);
         for (register, crossing) in (call_base + 1..).zip(crossings) {
             let slot = get!(register);
-            door_arguments.push(match plain_value(slot, crossing) {
+            door_arguments.push(match plain_value(slot, crossing, heap) {
                 Some(_) => Value::Nothing,
                 None => heap_try!(to_value(slot, crossing, heap, layouts)),
             });
@@ -1211,6 +1221,16 @@ fn call_door(
     let Some(bits) = registers.get(first..first + count) else {
         return Err(broken("a door's arguments outside their frame", pc));
     };
+    // trace: D243. A number too big for the host never reaches it.
+    if door_site.plain && heap.has_wholes() {
+        let start = door_site.first_argument as usize;
+        let crossings = compiled.door_arguments.get(start..start + count).unwrap_or(&[]);
+        for (&slot, crossing) in bits.iter().zip(crossings) {
+            if matches!(crossing, Crossing::Int) {
+                heap_try!(heap.host_whole(slot));
+            }
+        }
+    }
     match doors.call_door(door_site.door, bits, door_arguments) {
         DoorAnswer::Plain(bits) => {
             let fits = match door_site.result {
@@ -1224,6 +1244,11 @@ fn call_door(
                     pc,
                 ));
             }
+            let bits = if matches!(door_site.result, Crossing::Int) && heap.has_wholes() {
+                heap_try!(heap.whole_slot(bits.cast_signed()))
+            } else {
+                bits
+            };
             set!(call_base, bits);
         }
         DoorAnswer::Value(value) => match plain_slot(&value, &door_site.result)
@@ -1287,9 +1312,27 @@ fn debug_line(
 /// # Errors
 ///
 /// Returns why the script stopped, with the instruction it stopped at.
+pub fn run(
+    machine: &mut Machine,
+    task: &mut Task,
+    compiled: &Compiled,
+    doors: &dyn DoorCaller,
+    step_budget: u64,
+    failures: [u32; 3],
+) -> Result<Outcome, Stopped> {
+    // trace: D243, D57. A script that never had a whole number past 64 bits runs in a loop that knows of none.
+    if machine.heap.has_wholes() {
+        run_in::<true>(machine, task, compiled, doors, step_budget, failures)
+    } else {
+        run_in::<false>(machine, task, compiled, doors, step_budget, failures)
+    }
+}
+
+/// The loop itself. `WIDE` is whether the script may hold whole numbers past 64 bits (D243).
+#[inline(never)]
 #[allow(clippy::too_many_lines)] // the VM's loop: one case per instruction, kept in one place so it stays fast
 #[allow(clippy::float_cmp)] // comparisons on two `Float`s are exact (Unio D184)
-pub fn run(
+fn run_in<const WIDE: bool>(
     machine: &mut Machine,
     task: &mut Task,
     compiled: &Compiled,
@@ -1307,7 +1350,9 @@ pub fn run(
     let mut base = task.base;
     let mut steps_left = step_budget;
     // The failure the last call or instruction gave, or 0. It's dealt with by the very next instruction.
-    let mut failure: u32 = 0;
+    let mut failure: u32 = std::mem::take(&mut task.failure);
+    // trace: D243. A slot past this one, by up to 2^32, leads to a kept whole number. It stays the same while running.
+    let band = if WIDE { heap.band() } else { 0 };
     let stack = &mut task.stack;
     let frames = &mut task.frames;
     // The running procedure's registers: the stack from its frame's start on. Kept as a slice of its own, so that
@@ -1401,13 +1446,38 @@ pub fn run(
             f64::from_bits(get!($register))
         };
     }
-    macro_rules! int_maths {
-        ($to:expr, $left:expr, $right:expr, $method:ident, $operator:expr) => {{
-            let (left, right) = (int!($left), int!($right));
-            match left.$method(right) {
-                Some(result) => set!($to, result.cast_unsigned()),
-                None => return Err(overflow(left, $operator, right, pc)),
+    // Whether a slot leads to a kept whole number (D243), which only the wide loop's can.
+    macro_rules! kept {
+        ($slot:expr) => {
+            WIDE && $slot.cast_unsigned().wrapping_sub(band) >> 32 == 0
+        };
+    }
+    // An `Int` the instruction needs in 64 bits: otherwise it's worked outside the loop.
+    macro_rules! plain_int {
+        ($slow:lifetime, $register:expr) => {{
+            let value = int!($register);
+            if kept!(value) {
+                break $slow;
             }
+            value
+        }};
+    }
+    // What `Int` maths gives, when it fits in 64 bits.
+    macro_rules! set_int {
+        ($slow:lifetime, $to:expr, $result:expr) => {
+            match $result {
+                Some(result) if !kept!(result) => set!($to, result.cast_unsigned()),
+                _ => break $slow,
+            }
+        };
+    }
+    // Stops before the instruction just read, for the script to be made ready for a big whole number (D243).
+    macro_rules! widen {
+        ($pc:expr) => {{
+            task.pc = $pc;
+            task.base = base;
+            task.failure = failure;
+            return Ok(Outcome::Widen { steps_left });
         }};
     }
     macro_rules! float_maths {
@@ -1462,10 +1532,14 @@ pub fn run(
                         let (text, hash) = heap_try!(heap.text_hashed($key));
                         Probe::of_text_hashed(text, hash)
                     } else {
-                        Probe::of_bits($key)
+                        if WIDE { heap.whole_probe($key) } else { Probe::of_bits($key) }
                     };
                     let (found, looked) = dict.find(&probe, |stored| {
-                        heap.text(stored).is_ok_and(|stored| heap.text($key).is_ok_and(|wanted| stored == wanted))
+                        if dict.text_keys {
+                            heap.text(stored).is_ok_and(|stored| heap.text($key).is_ok_and(|wanted| stored == wanted))
+                        } else {
+                            WIDE && heap.same_whole(stored, $key)
+                        }
                     });
                     (probe, found, looked, found.and_then(|number| dict.value_at(number)))
                 }
@@ -1505,388 +1579,1149 @@ pub fn run(
         }};
     }
 
-    loop {
+    'run: loop {
         let Some(&instruction) = code.get(pc) else {
             return Err(broken("running off the end of the script's instructions", pc));
         };
         pc += 1;
-        match instruction {
-            Instruction::Move { to, from } => set!(to, get!(from)),
-            Instruction::DebugLine { site } => {
-                let action = debug_line(doors, site, stack, frames, base, &mut machine.globals, heap, compiled);
-                reframe!();
-                match action {
-                    super::debug::DebugAction::Continue => {}
-                    super::debug::DebugAction::Rewind => return Err((Stop::Rewound, pc - 1)),
-                    super::debug::DebugAction::Pause => {
-                        task.pc = pc;
-                        task.base = base;
-                        return Ok(Outcome::DebugPaused { site, steps_left });
+        // Leaving this block early leaves the instruction for `whole::instruction`, on whole numbers of any size.
+        'slow: {
+            match instruction {
+                Instruction::Move { to, from } => set!(to, get!(from)),
+                Instruction::DebugLine { site } => {
+                    let action = debug_line(doors, site, stack, frames, base, &mut machine.globals, heap, compiled);
+                    reframe!();
+                    match action {
+                        super::debug::DebugAction::Continue => {}
+                        super::debug::DebugAction::Rewind => return Err((Stop::Rewound, pc - 1)),
+                        super::debug::DebugAction::Pause => {
+                            task.pc = pc;
+                            task.base = base;
+                            return Ok(Outcome::DebugPaused { site, steps_left });
+                        }
                     }
                 }
-            }
-            Instruction::LoadSmall { to, value } => set!(to, i64::from(value).cast_unsigned()),
-            Instruction::LoadConstant { to, constant } => match compiled.constants.get(constant as usize) {
-                Some(value) => set!(to, *value),
-                None => return Err(broken("a constant that isn't there", pc)),
-            },
-            Instruction::LoadText { to, text } => match machine.texts.get(text as usize) {
-                Some(handle) => set!(to, *handle),
-                None => return Err(broken("a text that isn't there", pc)),
-            },
-            // trace: D115, D116. Made when the script loaded, and borrowed here, as a text is.
-            Instruction::LoadNumber { to, site } => match machine.numbers.get(usize::from(site)) {
-                Some(handle) => set!(to, *handle),
-                None => return Err(broken("a number written out that isn't there", pc)),
-            },
-            Instruction::LoadPlainCase { to, case } => set!(to, PLAIN_CASE | u64::from(case)),
-            Instruction::GetGlobal { to, global } => match machine.globals.get(usize::from(global)) {
-                Some(value) => set!(to, *value),
-                None => return Err(broken("a top-level name that isn't there", pc)),
-            },
-            Instruction::SetGlobal { global, from } => {
-                let value = get!(from);
-                match machine.globals.get_mut(usize::from(global)) {
-                    Some(slot) => *slot = value,
+                Instruction::LoadSmall { to, value } => set!(to, i64::from(value).cast_unsigned()),
+                Instruction::LoadConstant { to, constant } => match compiled.constants.get(constant as usize) {
+                    Some(value) => set!(to, *value),
+                    None => return Err(broken("a constant that isn't there", pc)),
+                },
+                Instruction::LoadWhole { .. } => break 'slow,
+                Instruction::LoadText { to, text } => match machine.texts.get(text as usize) {
+                    Some(handle) => set!(to, *handle),
+                    None => return Err(broken("a text that isn't there", pc)),
+                },
+                // trace: D115, D116. Made when the script loaded, and borrowed here, as a text is.
+                Instruction::LoadNumber { to, site } => match machine.numbers.get(usize::from(site)) {
+                    Some(handle) => set!(to, *handle),
+                    None => return Err(broken("a number written out that isn't there", pc)),
+                },
+                Instruction::LoadPlainCase { to, case } => set!(to, PLAIN_CASE | u64::from(case)),
+                Instruction::GetGlobal { to, global } => match machine.globals.get(usize::from(global)) {
+                    Some(value) => set!(to, *value),
                     None => return Err(broken("a top-level name that isn't there", pc)),
+                },
+                Instruction::SetGlobal { global, from } => {
+                    let value = get!(from);
+                    match machine.globals.get_mut(usize::from(global)) {
+                        Some(slot) => *slot = value,
+                        None => return Err(broken("a top-level name that isn't there", pc)),
+                    }
                 }
-            }
-            Instruction::Retain { register } => heap.retain(get!(register)),
-            Instruction::ReleaseText { register } => heap.release_text(get!(register)),
-            Instruction::Release { register } => {
-                heap.release(get!(register), compiled.layouts.as_slice());
-                count_work!();
-            }
+                Instruction::Retain { register } => heap.retain(get!(register)),
+                Instruction::ReleaseText { register } => heap.release_text(get!(register)),
+                Instruction::Release { register } => {
+                    heap.release(get!(register), compiled.layouts.as_slice());
+                    count_work!();
+                }
 
-            Instruction::AddInt { to, left, right } => int_maths!(to, left, right, checked_add, "+"),
-            Instruction::SubtractInt { to, left, right } => int_maths!(to, left, right, checked_sub, "-"),
-            Instruction::MultiplyInt { to, left, right } => int_maths!(to, left, right, checked_mul, "*"),
-            Instruction::AddIntSmall { to, left, right } => {
-                let left = int!(left);
-                match left.checked_add(i64::from(right)) {
-                    Some(result) => set!(to, result.cast_unsigned()),
-                    None if right < 0 => return Err(overflow(left, "-", -i64::from(right), pc)),
-                    None => return Err(overflow(left, "+", i64::from(right), pc)),
+                Instruction::AddInt { to, left, right } => {
+                    let (left, right) = (plain_int!('slow, left), plain_int!('slow, right));
+                    set_int!('slow, to, left.checked_add(right));
                 }
-            }
-            Instruction::AddIntConstant { to, left, constant }
-            | Instruction::MultiplyIntConstant { to, left, constant } => {
-                let Some(right) = compiled.constants.get(usize::from(constant)).map(|bits| bits.cast_signed()) else {
-                    return Err(broken("a constant that isn't there", pc));
-                };
-                let left = int!(left);
-                let adding = matches!(instruction, Instruction::AddIntConstant { .. });
-                match if adding { left.checked_add(right) } else { left.checked_mul(right) } {
-                    Some(result) => set!(to, result.cast_unsigned()),
-                    None => return Err(overflow(left, if adding { "+" } else { "*" }, right, pc)),
+                Instruction::SubtractInt { to, left, right } => {
+                    let (left, right) = (plain_int!('slow, left), plain_int!('slow, right));
+                    set_int!('slow, to, left.checked_sub(right));
                 }
-            }
-            Instruction::DivideFloorConstant { to, left, constant }
-            | Instruction::RemainderFloorConstant { to, left, constant } => {
-                let Some(right) = compiled.constants.get(usize::from(constant)).map(|bits| bits.cast_signed()) else {
-                    return Err(broken("a constant that isn't there", pc));
-                };
-                let left = int!(left);
-                // The compiler only uses these for a constant that's neither 0 nor -1, so nothing here can fail.
-                let remainder = left.wrapping_rem(right);
-                let uneven = remainder != 0 && ((remainder < 0) != (right < 0));
-                let result = if matches!(instruction, Instruction::DivideFloorConstant { .. }) {
-                    // The quotient comes from the remainder already in hand, with no second division.
-                    let quotient = left.wrapping_sub(remainder).wrapping_div(right);
-                    if uneven { quotient.wrapping_sub(1) } else { quotient }
-                } else if uneven {
-                    remainder.wrapping_add(right)
-                } else {
-                    remainder
-                };
-                set!(to, result.cast_unsigned());
-            }
-            Instruction::DivideFloorByPowerOfTwo { to, left, shift } => {
-                set!(to, int!(left).wrapping_shr(u32::from(shift)).cast_unsigned());
-            }
-            Instruction::RemainderFloorByPowerOfTwo { to, left, bits } => {
-                let mask = 1u64.wrapping_shl(u32::from(bits)).wrapping_sub(1);
-                set!(to, get!(left) & mask);
-            }
-            Instruction::NegateInt { to, from } => {
-                let value = int!(from);
-                match value.checked_neg() {
-                    Some(result) => set!(to, result.cast_unsigned()),
-                    None => {
+                Instruction::MultiplyInt { to, left, right } => {
+                    let (left, right) = (plain_int!('slow, left), plain_int!('slow, right));
+                    set_int!('slow, to, left.checked_mul(right));
+                }
+                Instruction::AddIntSmall { to, left, right } => {
+                    let left = plain_int!('slow, left);
+                    set_int!('slow, to, left.checked_add(i64::from(right)));
+                }
+                Instruction::AddIntConstant { to, left, constant }
+                | Instruction::MultiplyIntConstant { to, left, constant } => {
+                    let Some(right) = compiled.constants.get(usize::from(constant)).map(|bits| bits.cast_signed())
+                    else {
+                        return Err(broken("a constant that isn't there", pc));
+                    };
+                    let left = plain_int!('slow, left);
+                    let adding = matches!(instruction, Instruction::AddIntConstant { .. });
+                    set_int!('slow, to, if adding { left.checked_add(right) } else { left.checked_mul(right) });
+                }
+                Instruction::DivideFloorConstant { to, left, constant }
+                | Instruction::RemainderFloorConstant { to, left, constant } => {
+                    let Some(right) = compiled.constants.get(usize::from(constant)).map(|bits| bits.cast_signed())
+                    else {
+                        return Err(broken("a constant that isn't there", pc));
+                    };
+                    let left = plain_int!('slow, left);
+                    // The compiler only uses these for a constant that's neither 0 nor -1, so nothing here can fail.
+                    let remainder = left.wrapping_rem(right);
+                    let uneven = remainder != 0 && ((remainder < 0) != (right < 0));
+                    let result = if matches!(instruction, Instruction::DivideFloorConstant { .. }) {
+                        // The quotient comes from the remainder already in hand, with no second division.
+                        let quotient = left.wrapping_sub(remainder).wrapping_div(right);
+                        if uneven { quotient.wrapping_sub(1) } else { quotient }
+                    } else if uneven {
+                        remainder.wrapping_add(right)
+                    } else {
+                        remainder
+                    };
+                    set!(to, result.cast_unsigned());
+                }
+                Instruction::DivideFloorByPowerOfTwo { to, left, shift } => {
+                    set!(to, plain_int!('slow, left).wrapping_shr(u32::from(shift)).cast_unsigned());
+                }
+                Instruction::RemainderFloorByPowerOfTwo { to, left, bits } => {
+                    let mask = 1u64.wrapping_shl(u32::from(bits)).wrapping_sub(1);
+                    set!(to, plain_int!('slow, left).cast_unsigned() & mask);
+                }
+                Instruction::NegateInt { to, from } => {
+                    let value = plain_int!('slow, from);
+                    set_int!('slow, to, value.checked_neg());
+                }
+                Instruction::DivideInt { to, left, right } => {
+                    let (left, right) = (plain_int!('slow, left), plain_int!('slow, right));
+                    if right == 0 {
+                        return Err(divided_by_zero(&left.to_string(), "/", pc));
+                    }
+                    if left.wrapping_rem(right) != 0 {
+                        // trace: Unio D70
                         return Err(check_failed(
-                            "the result is too big for a whole number",
-                            format!("`-({value})`"),
-                            INT_RANGE,
+                            "this division leaves a remainder",
+                            format!("`{left} / {right}`"),
+                            "`/` on two whole numbers (`Int`, any size) divides exactly; `div.floor` and `div.trunc` say how a fraction goes.",
                             pc,
                         ));
                     }
+                    set_int!('slow, to, left.checked_div(right));
                 }
-            }
-            Instruction::DivideInt { to, left, right } => {
-                let (left, right) = (int!(left), int!(right));
-                if right == 0 {
-                    return Err(divided_by_zero(&left.to_string(), "/", pc));
+                Instruction::DivideFloor { to, left, right } | Instruction::DivideTrunc { to, left, right } => {
+                    let floor = matches!(instruction, Instruction::DivideFloor { .. });
+                    let name = if floor { "div.floor" } else { "div.trunc" };
+                    let (left, right) = (plain_int!('slow, left), plain_int!('slow, right));
+                    if right == 0 {
+                        return Err(divided_by_zero(&left.to_string(), name, pc));
+                    }
+                    let Some(quotient) = left.checked_div(right) else { break 'slow };
+                    let remainder = left.wrapping_rem(right);
+                    // Rust divides towards zero; rounding down takes one more off when the signs differ (Unio D70).
+                    let down = floor && remainder != 0 && ((remainder < 0) != (right < 0));
+                    set!(to, (if down { quotient - 1 } else { quotient }).cast_unsigned());
                 }
-                if left.wrapping_rem(right) != 0 {
-                    // trace: Unio D70
-                    return Err(check_failed(
-                        "this division leaves a remainder",
-                        format!("`{left} / {right}`"),
-                        "`/` on two whole numbers (`Int`, 64-bit two's complement) divides exactly; `div.floor` and `div.trunc` say how a fraction goes.",
-                        pc,
-                    ));
+                Instruction::RemainderFloor { to, left, right } | Instruction::RemainderTrunc { to, left, right } => {
+                    let floor = matches!(instruction, Instruction::RemainderFloor { .. });
+                    let (left, right) = (plain_int!('slow, left), plain_int!('slow, right));
+                    if right == 0 {
+                        return Err(divided_by_zero(
+                            &left.to_string(),
+                            if floor { "rem.floor" } else { "rem.trunc" },
+                            pc,
+                        ));
+                    }
+                    let remainder = left.wrapping_rem(right);
+                    // `rem.floor` takes the sign of the number divided by, matching `div.floor` (Unio D71).
+                    let adjust = floor && remainder != 0 && ((remainder < 0) != (right < 0));
+                    set!(to, (if adjust { remainder + right } else { remainder }).cast_unsigned());
                 }
-                match left.checked_div(right) {
-                    Some(result) => set!(to, result.cast_unsigned()),
-                    None => return Err(overflow(left, "/", right, pc)),
-                }
-            }
-            Instruction::DivideFloor { to, left, right } | Instruction::DivideTrunc { to, left, right } => {
-                let floor = matches!(instruction, Instruction::DivideFloor { .. });
-                let name = if floor { "div.floor" } else { "div.trunc" };
-                let (left, right) = (int!(left), int!(right));
-                if right == 0 {
-                    return Err(divided_by_zero(&left.to_string(), name, pc));
-                }
-                let Some(quotient) = left.checked_div(right) else {
-                    return Err(overflow(left, name, right, pc));
-                };
-                let remainder = left.wrapping_rem(right);
-                // Rust divides towards zero; rounding down takes one more off when the signs differ (Unio D70).
-                let down = floor && remainder != 0 && ((remainder < 0) != (right < 0));
-                set!(to, (if down { quotient - 1 } else { quotient }).cast_unsigned());
-            }
-            Instruction::RemainderFloor { to, left, right } | Instruction::RemainderTrunc { to, left, right } => {
-                let floor = matches!(instruction, Instruction::RemainderFloor { .. });
-                let (left, right) = (int!(left), int!(right));
-                if right == 0 {
-                    return Err(divided_by_zero(&left.to_string(), if floor { "rem.floor" } else { "rem.trunc" }, pc));
-                }
-                let remainder = left.wrapping_rem(right);
-                // `rem.floor` takes the sign of the number divided by, matching `div.floor` (Unio D71).
-                let adjust = floor && remainder != 0 && ((remainder < 0) != (right < 0));
-                set!(to, (if adjust { remainder + right } else { remainder }).cast_unsigned());
-            }
 
-            Instruction::AddFloat { to, left, right } => float_maths!(to, left, right, +, "+"),
-            Instruction::SubtractFloat { to, left, right } => float_maths!(to, left, right, -, "-"),
-            Instruction::MultiplyFloat { to, left, right } => float_maths!(to, left, right, *, "*"),
-            Instruction::FloatFused { shape, ops, to, a, b, c, d } => {
-                // One operation: worked out and checked exactly as its own instruction would. `$at` finds its place.
-                macro_rules! one {
-                    ($code:expr, $left:expr, $right:expr, $at:expr) => {{
-                        let (left, right): (f64, f64) = ($left, $right);
-                        let (result, operator) = match $code {
-                            0 => (left + right, "+"),
-                            1 => (left - right, "-"),
-                            2 => (left * right, "*"),
-                            _ => {
-                                if right == 0.0 {
-                                    return Err(divided_by_zero(&float_to_text(left), "/", $at));
+                Instruction::AddFloat { to, left, right } => float_maths!(to, left, right, +, "+"),
+                Instruction::SubtractFloat { to, left, right } => float_maths!(to, left, right, -, "-"),
+                Instruction::MultiplyFloat { to, left, right } => float_maths!(to, left, right, *, "*"),
+                Instruction::FloatFused { shape, ops, to, a, b, c, d } => {
+                    // One operation: worked out and checked exactly as its own instruction would. `$at` finds its place.
+                    macro_rules! one {
+                        ($code:expr, $left:expr, $right:expr, $at:expr) => {{
+                            let (left, right): (f64, f64) = ($left, $right);
+                            let (result, operator) = match $code {
+                                0 => (left + right, "+"),
+                                1 => (left - right, "-"),
+                                2 => (left * right, "*"),
+                                _ => {
+                                    if right == 0.0 {
+                                        return Err(divided_by_zero(&float_to_text(left), "/", $at));
+                                    }
+                                    (left / right, "/")
                                 }
-                                (left / right, "/")
+                            };
+                            if FLOAT_CHECKS && !result.is_finite() {
+                                return Err(float_not_real(left, operator, right, $at));
                             }
+                            result
+                        }};
+                    }
+                    let (first, second, third) = (ops & 3, (ops >> 2) & 3, (ops >> 4) & 3);
+                    let (a, b, c) = (float!(a), float!(b), float!(c));
+                    // The last operation's place is this instruction's own; the earlier ones' follow it.
+                    let result = match shape {
+                        0 => {
+                            let inner = one!(first, a, b, pc + 1);
+                            pc += 1;
+                            one!(second, inner, c, pc - 1)
+                        }
+                        1 => {
+                            let inner = one!(first, b, c, pc + 1);
+                            pc += 1;
+                            one!(second, a, inner, pc - 1)
+                        }
+                        _ => {
+                            let d = float!(d);
+                            let (at_first, at_second, at_last) = (pc + 1, pc + 2, pc);
+                            pc += 2;
+                            match shape {
+                                2 => {
+                                    let inner = one!(first, a, b, at_first);
+                                    let middle = one!(second, inner, c, at_second);
+                                    one!(third, middle, d, at_last)
+                                }
+                                3 => {
+                                    let inner = one!(first, b, c, at_first);
+                                    let middle = one!(second, a, inner, at_second);
+                                    one!(third, middle, d, at_last)
+                                }
+                                4 => {
+                                    let left = one!(first, a, b, at_first);
+                                    let right = one!(second, c, d, at_second);
+                                    one!(third, left, right, at_last)
+                                }
+                                5 => {
+                                    let inner = one!(first, b, c, at_first);
+                                    let middle = one!(second, inner, d, at_second);
+                                    one!(third, a, middle, at_last)
+                                }
+                                _ => {
+                                    let inner = one!(first, c, d, at_first);
+                                    let middle = one!(second, b, inner, at_second);
+                                    one!(third, a, middle, at_last)
+                                }
+                            }
+                        }
+                    };
+                    set!(to, result.to_bits());
+                }
+                Instruction::DivideFloat { to, left, right } => {
+                    let (left, right) = (float!(left), float!(right));
+                    if right == 0.0 {
+                        return Err(divided_by_zero(&float_to_text(left), "/", pc));
+                    }
+                    let result = left / right;
+                    if FLOAT_CHECKS && !result.is_finite() {
+                        return Err(float_not_real(left, "/", right, pc));
+                    }
+                    set!(to, result.to_bits());
+                }
+                Instruction::AddFloatConstant { to, left, constant }
+                | Instruction::MultiplyFloatConstant { to, left, constant }
+                | Instruction::DivideFloatConstant { to, left, constant } => {
+                    let Some(right) = compiled.constants.get(usize::from(constant)).map(|bits| f64::from_bits(*bits))
+                    else {
+                        return Err(broken("a constant that isn't there", pc));
+                    };
+                    let left = float!(left);
+                    let (result, operator) = match instruction {
+                        Instruction::AddFloatConstant { .. } => (left + right, "+"),
+                        Instruction::MultiplyFloatConstant { .. } => (left * right, "*"),
+                        _ => (left / right, "/"),
+                    };
+                    // trace: D18
+                    if FLOAT_CHECKS && !result.is_finite() {
+                        return Err(float_not_real(left, operator, right, pc));
+                    }
+                    set!(to, result.to_bits());
+                }
+                Instruction::DivideConstantByFloat { to, constant, right } => {
+                    let Some(left) = compiled.constants.get(usize::from(constant)).map(|bits| f64::from_bits(*bits))
+                    else {
+                        return Err(broken("a constant that isn't there", pc));
+                    };
+                    let right = float!(right);
+                    if right == 0.0 {
+                        return Err(divided_by_zero(&float_to_text(left), "/", pc));
+                    }
+                    let result = left / right;
+                    if FLOAT_CHECKS && !result.is_finite() {
+                        return Err(float_not_real(left, "/", right, pc));
+                    }
+                    set!(to, result.to_bits());
+                }
+                Instruction::NegateFloat { to, from } => set!(to, (-float!(from)).to_bits()),
+                Instruction::SquareRoot { to, from } => {
+                    let value = float!(from);
+                    if value < 0.0 {
+                        // trace: Unio D185
+                        return Err(check_failed(
+                            "a negative number has no square root",
+                            format!("`sqrt({})`", float_to_text(value)),
+                            "the square root of a negative number isn't a real number.",
+                            pc,
+                        ));
+                    }
+                    set!(to, value.sqrt().to_bits());
+                }
+
+                Instruction::EqualInt { to, left, right } => {
+                    set!(to, u64::from(plain_int!('slow, left) == int!(right)))
+                }
+                Instruction::NotEqualInt { to, left, right } => {
+                    set!(to, u64::from(plain_int!('slow, left) != int!(right)))
+                }
+                Instruction::LessInt { to, left, right } => {
+                    set!(to, u64::from(plain_int!('slow, left) < plain_int!('slow, right)))
+                }
+                Instruction::AtMostInt { to, left, right } => {
+                    set!(to, u64::from(plain_int!('slow, left) <= plain_int!('slow, right)))
+                }
+                Instruction::EqualFloat { to, left, right } => set!(to, u64::from(float!(left) == float!(right))),
+                Instruction::NotEqualFloat { to, left, right } => set!(to, u64::from(float!(left) != float!(right))),
+                Instruction::LessFloat { to, left, right } => set!(to, u64::from(float!(left) < float!(right))),
+                Instruction::AtMostFloat { to, left, right } => set!(to, u64::from(float!(left) <= float!(right))),
+                Instruction::Not { to, from } => set!(to, u64::from(get!(from) == 0)),
+
+                Instruction::Jump { offset } => jump!(offset),
+                Instruction::JumpIfTrue { register, offset } => {
+                    if get!(register) != 0 {
+                        jump!(offset);
+                    }
+                }
+                Instruction::JumpIfFalse { register, offset } => {
+                    if get!(register) == 0 {
+                        jump!(offset);
+                    }
+                }
+                Instruction::JumpIfEqualInt { left, right, offset } => {
+                    compare_jump!(plain_int!('slow, left), int!(right), ==, offset);
+                }
+                Instruction::JumpIfNotEqualInt { left, right, offset } => {
+                    compare_jump!(plain_int!('slow, left), int!(right), !=, offset);
+                }
+                Instruction::JumpIfLessInt { left, right, offset } => {
+                    compare_jump!(plain_int!('slow, left), plain_int!('slow, right), <, offset);
+                }
+                Instruction::JumpIfAtMostInt { left, right, offset } => {
+                    compare_jump!(plain_int!('slow, left), plain_int!('slow, right), <=, offset);
+                }
+                Instruction::JumpIfEqualIntSmall { left, right, offset } => {
+                    compare_jump!(int!(left), i64::from(right), ==, offset);
+                }
+                Instruction::JumpIfNotEqualIntSmall { left, right, offset } => {
+                    compare_jump!(int!(left), i64::from(right), !=, offset);
+                }
+                Instruction::JumpIfLessIntSmall { left, right, offset } => {
+                    compare_jump!(plain_int!('slow, left), i64::from(right), <, offset);
+                }
+                Instruction::JumpIfAtMostIntSmall { left, right, offset } => {
+                    compare_jump!(plain_int!('slow, left), i64::from(right), <=, offset);
+                }
+                Instruction::JumpIfGreaterIntSmall { left, right, offset } => {
+                    compare_jump!(plain_int!('slow, left), i64::from(right), >, offset);
+                }
+                Instruction::JumpIfAtLeastIntSmall { left, right, offset } => {
+                    compare_jump!(plain_int!('slow, left), i64::from(right), >=, offset);
+                }
+                Instruction::JumpIfEqualFloat { left, right, offset } => {
+                    compare_jump!(float!(left), float!(right), ==, offset);
+                }
+                Instruction::JumpIfNotEqualFloat { left, right, offset } => {
+                    compare_jump!(float!(left), float!(right), !=, offset);
+                }
+                Instruction::JumpIfLessFloat { left, right, offset } => {
+                    compare_jump!(float!(left), float!(right), <, offset);
+                }
+                Instruction::JumpIfAtMostFloat { left, right, offset } => {
+                    compare_jump!(float!(left), float!(right), <=, offset);
+                }
+
+                Instruction::Call { base: call_base, procedure } => {
+                    step!();
+                    let Some(callee) = entries.get(procedure as usize) else {
+                        return Err(broken("a call to a procedure that isn't there", pc));
+                    };
+                    let new_base = base + usize::from(call_base);
+                    let needed = new_base + callee.frame_size as usize;
+                    if needed > stack.len() {
+                        heap_try!(grow_stack(stack, heap, needed));
+                    }
+                    frames.push(Frame { return_pc: pc, base });
+                    base = new_base;
+                    pc = callee.entry as usize;
+                    reframe!();
+                }
+                Instruction::CallAdding { base: call_base, procedure, from, add } => {
+                    // The argument's maths first, as when it was an instruction of its own.
+                    set_int!(
+                        'slow,
+                        usize::from(call_base) + 1,
+                        plain_int!('slow, from).checked_add(i64::from(add))
+                    );
+                    step!();
+                    let Some(callee) = entries.get(usize::from(procedure)) else {
+                        return Err(broken("a call to a procedure that isn't there", pc));
+                    };
+                    let new_base = base + usize::from(call_base);
+                    let needed = new_base + callee.frame_size as usize;
+                    if needed > stack.len() {
+                        heap_try!(grow_stack(stack, heap, needed));
+                    }
+                    frames.push(Frame { return_pc: pc, base });
+                    base = new_base;
+                    pc = callee.entry as usize;
+                    reframe!();
+                }
+                Instruction::ReturnIfIntSmall { from, left, right, compare } => {
+                    if compare.holds(plain_int!('slow, left), i64::from(right)) {
+                        let value = get!(from);
+                        set!(0u16, value);
+                        if let Some(frame) = frames.pop() {
+                            pc = frame.return_pc;
+                            base = frame.base;
+                            reframe!();
+                        } else {
+                            task.pc = pc;
+                            task.base = base;
+                            return Ok(Outcome::Finished);
+                        }
+                    } else {
+                        // Where the `if` jumped past its `return`, a step was counted (D14).
+                        step!();
+                    }
+                }
+                Instruction::ReturnAddInt { left, right } => {
+                    let (left, right) = (plain_int!('slow, left), plain_int!('slow, right));
+                    set_int!('slow, 0u16, left.checked_add(right));
+                    if let Some(frame) = frames.pop() {
+                        pc = frame.return_pc;
+                        base = frame.base;
+                        reframe!();
+                    } else {
+                        task.pc = pc;
+                        task.base = base;
+                        return Ok(Outcome::Finished);
+                    }
+                }
+                Instruction::Return { from } => {
+                    let value = get!(from);
+                    set!(0u16, value);
+                    if let Some(frame) = frames.pop() {
+                        pc = frame.return_pc;
+                        base = frame.base;
+                        reframe!();
+                    } else {
+                        task.pc = pc;
+                        task.base = base;
+                        return Ok(Outcome::Finished);
+                    }
+                }
+                Instruction::ReturnNothing => {
+                    if let Some(frame) = frames.pop() {
+                        pc = frame.return_pc;
+                        base = frame.base;
+                        reframe!();
+                    } else {
+                        task.pc = pc;
+                        task.base = base;
+                        return Ok(Outcome::Finished);
+                    }
+                }
+                Instruction::CallDoor { base: call_base, site } => {
+                    step!();
+                    match call_door(call_base, site, registers, heap, compiled, doors, &mut machine.door_arguments, pc)?
+                    {
+                        DoorEnd::Done => {}
+                        DoorEnd::Failed(number) => failure = number,
+                        DoorEnd::Pause => {
+                            task.pc = pc;
+                            task.base = base;
+                            task.waiting = Some(Waiting { slot: base + usize::from(call_base), site });
+                            return Ok(Outcome::Paused);
+                        }
+                    }
+                    count_work!();
+                }
+
+                Instruction::Fail { failure: given } => {
+                    failure = u32::from(given);
+                    match frames.pop() {
+                        Some(frame) => {
+                            pc = frame.return_pc;
+                            base = frame.base;
+                            reframe!();
+                        }
+                        None => return Ok(Outcome::Failed(failure)),
+                    }
+                }
+                Instruction::PassFailureUp => match frames.pop() {
+                    Some(frame) => {
+                        pc = frame.return_pc;
+                        base = frame.base;
+                        reframe!();
+                    }
+                    None => return Ok(Outcome::Failed(failure)),
+                },
+                Instruction::JumpUnlessFailed { offset } => {
+                    if failure == 0 {
+                        jump!(offset);
+                    }
+                }
+                Instruction::JumpUnlessFailureIs { failure: wanted, offset } => {
+                    if failure != u32::from(wanted) {
+                        jump!(offset);
+                    }
+                }
+                Instruction::ClearFailure => failure = 0,
+                Instruction::Crash => return Err((Stop::Crashed { failure }, pc)),
+                // The instructions a script meets rarely, or that do a lot at once, share one case here and are worked
+                // in a function of their own, so the loop's own machine code stays small and its hot paths fast.
+                Instruction::EqualValues { .. }
+                | Instruction::EqualCase { .. }
+                | Instruction::PowerInt { .. }
+                | Instruction::PowerFloat { .. }
+                | Instruction::Maths { .. }
+                | Instruction::CheckLimits { .. }
+                | Instruction::CrashIfNone { .. }
+                | Instruction::Scale { .. }
+                | Instruction::TextToBool { .. }
+                | Instruction::JoinPieces { .. }
+                | Instruction::AppendPieces { .. }
+                | Instruction::ConvertNumber { .. } => {
+                    match rare_instruction(instruction, registers, heap, compiled, pc, steps_left) {
+                        Ok(Some(failed)) => failure = failed,
+                        Ok(None) => {}
+                        Err((Stop::Widen, _)) => widen!(pc - 1),
+                        Err(stopped) => return Err(stopped),
+                    }
+                    count_work!();
+                }
+                // trace: D115, D116. Big numbers' maths, each in a small function of its own outside the loop.
+                Instruction::NumberOperation { to, left, right, operation } => {
+                    heap.work_allowance = steps_left.saturating_mul(BULK_UNIT);
+                    match super::numbers::operation(operation, registers, left, right, heap) {
+                        Ok(made) => set!(to, made),
+                        Err(Stop::Widen) => widen!(pc - 1),
+                        Err(stop) => return Err((stop, pc)),
+                    }
+                    count_work!();
+                }
+                Instruction::NumberUpdate { target, right, operation } => {
+                    heap.work_allowance = steps_left.saturating_mul(BULK_UNIT);
+                    match super::numbers::update(operation, registers, target, right, heap) {
+                        Ok(made) => set!(target, made),
+                        Err(Stop::Widen) => widen!(pc - 1),
+                        Err(stop) => return Err((stop, pc)),
+                    }
+                    count_work!();
+                }
+                Instruction::IntToFloat { to, from } => {
+                    // An `Int` too long for a `Float`'s digits goes to the nearest `Float`, as every float step does.
+                    #[allow(clippy::cast_precision_loss)]
+                    let value = plain_int!('slow, from) as f64;
+                    set!(to, value.to_bits());
+                }
+                Instruction::FloatToInt { to, from, rounding } => {
+                    let value = float!(from);
+                    set_int!('slow, to, float_to_int(value, float_rounding(rounding).0));
+                }
+
+                Instruction::NewList { to, base: first, count }
+                | Instruction::NewReferenceList { to, base: first, count } => {
+                    let references = matches!(instruction, Instruction::NewReferenceList { .. });
+                    let start = usize::from(first);
+                    let Some(values) = registers.get(start..start + usize::from(count)) else {
+                        return Err(broken("a list built from outside its frame", pc));
+                    };
+                    let size = values.len().saturating_mul(SLOT_COST);
+                    heap_try!(heap.charge(size));
+                    heap.refund(size);
+                    let items = heap.slots_holding(values);
+                    heap.work = heap.work.saturating_add(u64::from(count));
+                    set!(to, heap_try!(heap.allocate(Object::List { items, references }, size)));
+                    count_work!();
+                }
+                Instruction::ItemAtPosition { to, list, index } | Instruction::ItemAtOffset { to, list, index } => {
+                    let zero_based = matches!(instruction, Instruction::ItemAtOffset { .. });
+                    let index = int!(index);
+                    let items = items!(get!(list));
+                    match item_place(index, zero_based, items.len()).and_then(|place| items.get(place)) {
+                        Some(item) => set!(to, *item),
+                        None => {
+                            return Err(bad_position(
+                                if zero_based { "offset" } else { "pos" },
+                                index,
+                                items.len(),
+                                pc,
+                            ));
+                        }
+                    }
+                }
+                Instruction::SetItemAtPosition { list, index, value }
+                | Instruction::SetItemAtOffset { list, index, value } => {
+                    let zero_based = matches!(instruction, Instruction::SetItemAtOffset { .. });
+                    let index = int!(index);
+                    let value = get!(value);
+                    let handle = own!(list);
+                    count_work!();
+                    let old = match heap.get_mut(handle) {
+                        Ok(Object::List { items, references }) => {
+                            let length = items.len();
+                            match item_place(index, zero_based, length).and_then(|place| items.get_mut(place)) {
+                                Some(slot) => {
+                                    let old = std::mem::replace(slot, value);
+                                    references.then_some(old)
+                                }
+                                None => {
+                                    return Err(bad_position(
+                                        if zero_based { "offset" } else { "pos" },
+                                        index,
+                                        length,
+                                        pc,
+                                    ));
+                                }
+                            }
+                        }
+                        Ok(_) => return Err(broken("a handle that should lead to a list", pc)),
+                        Err(error) => return Err((Stop::from(error), pc)),
+                    };
+                    if let Some(old) = old {
+                        heap.release(old, compiled.layouts.as_slice());
+                    }
+                }
+                Instruction::AddItem { list, value }
+                | Instruction::InsertItemAtPosition { list, value, .. }
+                | Instruction::InsertItemAtOffset { list, value, .. } => {
+                    let value = get!(value);
+                    let handle = own!(list);
+                    let (length, capacity) = {
+                        let items = items!(handle);
+                        (items.len(), items.capacity())
+                    };
+                    // Where the item goes: the end, or a place from the first to one past the last (Unio D80).
+                    let place = match instruction {
+                        Instruction::InsertItemAtPosition { index, .. } => {
+                            let index = int!(index);
+                            match index
+                                .checked_sub(1)
+                                .and_then(|offset| usize::try_from(offset).ok())
+                                .filter(|&offset| offset <= length)
+                            {
+                                Some(place) => place,
+                                None => return Err(bad_position("pos", index, length + 1, pc)),
+                            }
+                        }
+                        Instruction::InsertItemAtOffset { index, .. } => {
+                            let index = int!(index);
+                            match usize::try_from(index).ok().filter(|&offset| offset <= length) {
+                                Some(place) => place,
+                                None => return Err(bad_position("offset", index, length + 1, pc)),
+                            }
+                        }
+                        _ => length,
+                    };
+                    let reserve = heap_try!(heap.grow(length, capacity, SLOT_COST));
+                    heap.work = heap.work.saturating_add((length - place) as u64);
+                    if let Some(reserve) = reserve {
+                        heap.grow_list(handle, reserve);
+                    }
+                    if let Ok(Object::List { items, .. }) = heap.get_mut(handle) {
+                        items.insert(place, value);
+                    }
+                    count_work!();
+                }
+                // trace: D73
+                Instruction::ItemFieldAtPosition { to, list, index, field }
+                | Instruction::ItemFieldAtOffset { to, list, index, field } => {
+                    let zero_based = matches!(instruction, Instruction::ItemFieldAtOffset { .. });
+                    let index = int!(index);
+                    let items = items!(get!(list));
+                    let Some(&item) = item_place(index, zero_based, items.len()).and_then(|place| items.get(place))
+                    else {
+                        return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, items.len(), pc));
+                    };
+                    let value = match heap.get(item) {
+                        Ok(Object::Record { fields, .. }) => fields.get(usize::from(field)).copied(),
+                        Ok(_) => None,
+                        Err(error) => return Err((Stop::from(error), pc)),
+                    };
+                    match value {
+                        Some(value) => set!(to, value),
+                        None => return Err(broken("a field that isn't there", pc)),
+                    }
+                }
+                Instruction::SetItemFieldAtPosition { list, index, field, value }
+                | Instruction::SetItemFieldAtOffset { list, index, field, value } => {
+                    let zero_based = matches!(instruction, Instruction::SetItemFieldAtOffset { .. });
+                    let index = int!(index);
+                    let value = get!(value);
+                    let parent = own!(list);
+                    let items = items!(parent);
+                    let length = items.len();
+                    let place = item_place(index, zero_based, length);
+                    let Some((place, child)) = place.and_then(|place| items.get(place).map(|child| (place, *child)))
+                    else {
+                        return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, length, pc));
+                    };
+                    let own = if heap.has_one_holder(child) {
+                        child
+                    } else {
+                        let own = heap_try!(heap.make_own(child, compiled.layouts.as_slice()));
+                        if let Ok(Object::List { items, .. }) = heap.get_mut(parent)
+                            && let Some(slot) = items.get_mut(place)
+                        {
+                            *slot = own;
+                        }
+                        own
+                    };
+                    let written = match heap.get_mut(own) {
+                        Ok(Object::Record { fields, .. }) => {
+                            fields.get_mut(usize::from(field)).map(|slot| *slot = value)
+                        }
+                        _ => None,
+                    };
+                    if written.is_none() {
+                        return Err(broken("a field that isn't there", pc));
+                    }
+                    count_work!();
+                }
+                // trace: D62. A way into a part of a name: each step is made singly held where it sits, top down.
+                Instruction::Own { register } => {
+                    own!(register);
+                    count_work!();
+                }
+                Instruction::OwnField { to, record, field } => {
+                    let parent = get!(record);
+                    let child = match heap.get(parent) {
+                        Ok(Object::Record { fields, .. }) => fields.get(usize::from(field)).copied(),
+                        Ok(_) => None,
+                        Err(error) => return Err((Stop::from(error), pc)),
+                    };
+                    let Some(child) = child else {
+                        return Err(broken("a field reached in something that has none", pc));
+                    };
+                    let own = if heap.has_one_holder(child) {
+                        child
+                    } else {
+                        let own = heap_try!(heap.make_own(child, compiled.layouts.as_slice()));
+                        if let Ok(Object::Record { fields, .. }) = heap.get_mut(parent)
+                            && let Some(slot) = fields.get_mut(usize::from(field))
+                        {
+                            *slot = own;
+                        }
+                        own
+                    };
+                    count_work!();
+                    set!(to, own);
+                }
+                Instruction::OwnItemAtPosition { to, list, index }
+                | Instruction::OwnItemAtOffset { to, list, index } => {
+                    let zero_based = matches!(instruction, Instruction::OwnItemAtOffset { .. });
+                    let index = int!(index);
+                    let parent = get!(list);
+                    let items = items!(parent);
+                    let length = items.len();
+                    let place = item_place(index, zero_based, length);
+                    let Some((place, child)) = place.and_then(|place| items.get(place).map(|child| (place, *child)))
+                    else {
+                        return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, length, pc));
+                    };
+                    let own = if heap.has_one_holder(child) {
+                        child
+                    } else {
+                        let own = heap_try!(heap.make_own(child, compiled.layouts.as_slice()));
+                        if let Ok(Object::List { items, .. }) = heap.get_mut(parent)
+                            && let Some(slot) = items.get_mut(place)
+                        {
+                            *slot = own;
+                        }
+                        own
+                    };
+                    count_work!();
+                    set!(to, own);
+                }
+                // trace: D65, D66
+                Instruction::Length { to, from } => {
+                    let length = match heap.get(get!(from)) {
+                        Ok(Object::List { items, .. }) => items.len(),
+                        Ok(Object::Dict(dict)) => dict.len(),
+                        Ok(_) => return Err(broken("a length of something that has none", pc)),
+                        Err(error) => return Err((Stop::from(error), pc)),
+                    };
+                    set!(to, length as u64);
+                }
+                Instruction::NextItem { to, base: loop_base, offset } => {
+                    let done = get!(loop_base + 1);
+                    let items = items!(get!(loop_base));
+                    if let Some(item) = usize::try_from(done).ok().and_then(|done| items.get(done)) {
+                        let item = *item;
+                        set!(to, item);
+                        set!(loop_base + 1, done + 1);
+                        short_jump!(offset);
+                    }
+                }
+
+                Instruction::PrepareRangeTo { base: range } | Instruction::PrepareRangeBefore { base: range } => {
+                    let inclusive = matches!(instruction, Instruction::PrepareRangeTo { .. });
+                    let (from, end, step) =
+                        (plain_int!('slow, range), plain_int!('slow, range + 1), plain_int!('slow, range + 2));
+                    // trace: D172, Unio D172. A `for` that counts by 0, or away from its end, fails its check as it starts.
+                    let label = if inclusive { "to" } else { "before" };
+                    let when = || format!("`for` from {from} {label} {end}, `step_by` {step}");
+                    if step == 0 {
+                        return Err(check_failed(
+                            "this `for` counts by 0",
+                            when(),
+                            "a `for` that counts by 0 never reaches its end.",
+                            pc,
+                        ));
+                    }
+                    let away = if step > 0 { from > end } else { from < end };
+                    if away {
+                        return Err(check_failed(
+                            &format!("this `for` counts by {step} from {from}, away from its end, {end}"),
+                            when(),
+                            "a `for` counts towards its end; `step_by` with a negative number counts down.",
+                            pc,
+                        ));
+                    }
+                    // Worked out once, in numbers wide enough that nothing overflows: how many passes the loop makes.
+                    // The counter then needs no overflow check of its own (D17).
+                    let distance = (i128::from(end) - i128::from(from)).unsigned_abs();
+                    let stride = i128::from(step).unsigned_abs();
+                    let passes = if inclusive { distance / stride + 1 } else { distance.div_ceil(stride) };
+                    set!(range + 1, u64::try_from(passes).unwrap_or(u64::MAX));
+                }
+                Instruction::NextInRange { to, base: range, offset } => {
+                    let left = get!(range + 1);
+                    if left != 0 {
+                        let current = get!(range);
+                        if WIDE {
+                            let step = int!(range + 2);
+                            let next = current.cast_signed().checked_add(step);
+                            if kept!(current.cast_signed()) || kept!(step) || next.is_none_or(|next| kept!(next)) {
+                                break 'slow;
+                            }
+                        }
+                        set!(to, current);
+                        set!(range + 1, left - 1);
+                        // The number after the last one is never used, so it may wrap.
+                        set!(range, current.wrapping_add(get!(range + 2)));
+                        short_jump!(offset);
+                    }
+                }
+
+                Instruction::GetKey { to, dict, key } => {
+                    let (dict, key) = (get!(dict), get!(key));
+                    let (_, _, looked, value) = lookup!(dict, key);
+                    heap.work = heap.work.saturating_add(looked.saturating_sub(4));
+                    match value {
+                        Some(value) => set!(to, value),
+                        None => failure = missing,
+                    }
+                    count_work!();
+                }
+                Instruction::GetKeyIfAny { to, dict, key } => {
+                    let (dict, key) = (get!(dict), get!(key));
+                    let (_, _, looked, value) = lookup!(dict, key);
+                    heap.work = heap.work.saturating_add(looked.saturating_sub(4));
+                    if let Some(value) = value {
+                        set!(to, value);
+                    }
+                    count_work!();
+                }
+                Instruction::GetFoundIfAny { to, dict, found } => {
+                    let value = match heap.get(get!(dict)) {
+                        Ok(Object::Dict(dict)) => {
+                            usize::try_from(get!(found)).ok().and_then(|number| dict.value_at(number))
+                        }
+                        Ok(_) => return Err(broken("a handle that should lead to a dictionary", pc)),
+                        Err(error) => return Err((Stop::from(error), pc)),
+                    };
+                    if let Some(value) = value {
+                        set!(to, value);
+                    }
+                }
+                Instruction::HasKey { to, dict, key } => {
+                    let (dict, key) = (get!(dict), get!(key));
+                    let (_, found, looked, _) = lookup!(dict, key);
+                    heap.work = heap.work.saturating_add(looked.saturating_sub(4));
+                    set!(to, u64::from(found.is_some()));
+                    count_work!();
+                }
+                Instruction::FindKey { to, dict, key } => {
+                    let key = get!(key);
+                    let handle = own!(dict);
+                    let (_, found, looked, _) = lookup!(handle, key);
+                    heap.work = heap.work.saturating_add(looked.saturating_sub(4));
+                    set!(to, found.map_or(u64::MAX, |number| number as u64));
+                    count_work!();
+                }
+                Instruction::GetFound { to, dict, found } => {
+                    let value = match heap.get(get!(dict)) {
+                        Ok(Object::Dict(dict)) => {
+                            usize::try_from(get!(found)).ok().and_then(|number| dict.value_at(number))
+                        }
+                        Ok(_) => return Err(broken("a handle that should lead to a dictionary", pc)),
+                        Err(error) => return Err((Stop::from(error), pc)),
+                    };
+                    match value {
+                        Some(value) => set!(to, value),
+                        None => failure = missing,
+                    }
+                }
+                Instruction::SetFound { dict, found, key } => {
+                    let (handle, key) = (get!(dict), get!(key));
+                    let (number, value) = (get!(found), get!(found + 1));
+                    match usize::try_from(number) {
+                        Ok(number) if number != usize::MAX => replace_value!(handle, number, value),
+                        _ => {
+                            let (probe, _, _, _) = lookup!(handle, key);
+                            add_key!(handle, probe, key, value);
+                        }
+                    }
+                }
+                Instruction::SetKey { dict, key, value } => {
+                    let (key, value) = (get!(key), get!(value));
+                    let handle = own!(dict);
+                    let (probe, found, looked, _) = lookup!(handle, key);
+                    heap.work = heap.work.saturating_add(looked.saturating_sub(4));
+                    if let Some(number) = found {
+                        replace_value!(handle, number, value);
+                    } else {
+                        add_key!(handle, probe, key, value);
+                    }
+                    count_work!();
+                }
+                Instruction::NextEntry { to, base: loop_base, offset } => {
+                    let position = get!(loop_base + 1);
+                    let next = match heap.get(get!(loop_base)) {
+                        Ok(Object::Dict(dict)) => dict.next_from(usize::try_from(position).unwrap_or(usize::MAX)),
+                        Ok(_) => return Err(broken("a handle that should lead to a dictionary", pc)),
+                        Err(error) => return Err((Stop::from(error), pc)),
+                    };
+                    if let Some((after, key, value)) = next {
+                        set!(to, value);
+                        set!(to + 1, key);
+                        set!(loop_base + 1, after as u64);
+                        short_jump!(offset);
+                    }
+                }
+
+                Instruction::NewRecord { to, base: first, layout }
+                | Instruction::NewCase { to, base: first, layout } => {
+                    let Some(count) =
+                        compiled.layouts.as_slice().get(usize::from(layout)).map(|layout| layout.references.len())
+                    else {
+                        return Err(broken("a layout that isn't there", pc));
+                    };
+                    let start = usize::from(first);
+                    let Some(values) = registers.get(start..start + count) else {
+                        return Err(broken("a record built from outside its frame", pc));
+                    };
+                    let fields = heap.slots_holding(values);
+                    let size = count.saturating_mul(SLOT_COST);
+                    let object = if matches!(instruction, Instruction::NewRecord { .. }) {
+                        Object::Record { fields, layout }
+                    } else {
+                        Object::Case { fields, layout }
+                    };
+                    set!(to, heap_try!(heap.allocate(object, size)));
+                }
+                Instruction::GetField { to, record, field } | Instruction::GetCaseValue { to, case: record, field } => {
+                    let value = match heap.get(get!(record)) {
+                        Ok(Object::Record { fields, .. } | Object::Case { fields, .. }) => {
+                            fields.get(usize::from(field)).copied()
+                        }
+                        Ok(_) => None,
+                        Err(error) => return Err((Stop::from(error), pc)),
+                    };
+                    match value {
+                        Some(value) => set!(to, value),
+                        None => return Err(broken("a field that isn't there", pc)),
+                    }
+                }
+                Instruction::SetField { record, field, value }
+                | Instruction::SetReferenceField { record, field, value } => {
+                    let references = matches!(instruction, Instruction::SetReferenceField { .. });
+                    let value = get!(value);
+                    let handle = own!(record);
+                    let old = match heap.get_mut(handle) {
+                        Ok(Object::Record { fields, .. }) => {
+                            fields.get_mut(usize::from(field)).map(|slot| std::mem::replace(slot, value))
+                        }
+                        _ => None,
+                    };
+                    match old {
+                        Some(old) if references => heap.release(old, compiled.layouts.as_slice()),
+                        Some(_) => {}
+                        None => return Err(broken("a field that isn't there", pc)),
+                    }
+                    count_work!();
+                }
+                Instruction::UnpackRecord { base: first, record } => {
+                    let start = usize::from(first);
+                    let fields = match heap.get(get!(record)) {
+                        Ok(Object::Record { fields, .. }) => fields,
+                        Ok(_) => return Err(broken("a handle that should lead to a record", pc)),
+                        Err(error) => return Err((Stop::from(error), pc)),
+                    };
+                    match registers.get_mut(start..start + fields.len()) {
+                        Some(registers) => copy_values(registers, fields),
+                        None => return Err(broken("a record unpacked outside its frame", pc)),
+                    }
+                }
+                Instruction::UnpackItemAtPosition { base: first, list, index }
+                | Instruction::UnpackItemAtOffset { base: first, list, index } => {
+                    let zero_based = matches!(instruction, Instruction::UnpackItemAtOffset { .. });
+                    let index = int!(index);
+                    let items = items!(get!(list));
+                    let Some(&item) = item_place(index, zero_based, items.len()).and_then(|place| items.get(place))
+                    else {
+                        return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, items.len(), pc));
+                    };
+                    let fields = match heap.get(item) {
+                        Ok(Object::Record { fields, .. }) => fields,
+                        Ok(_) => return Err(broken("a handle that should lead to a record", pc)),
+                        Err(error) => return Err((Stop::from(error), pc)),
+                    };
+                    let start = usize::from(first);
+                    match registers.get_mut(start..start + fields.len()) {
+                        Some(registers) => copy_values(registers, fields),
+                        None => return Err(broken("a record unpacked outside its frame", pc)),
+                    }
+                }
+                Instruction::PackIntoItemAtPosition { list, index, base: first }
+                | Instruction::PackIntoItemAtOffset { list, index, base: first } => {
+                    let zero_based = matches!(instruction, Instruction::PackIntoItemAtOffset { .. });
+                    let index = int!(index);
+                    // The usual case first: the list alone holds the record, so its fields are written where they are.
+                    let start = usize::from(first);
+                    let list_handle = get!(list);
+                    let written = usize::try_from(if zero_based { index } else { index.wrapping_sub(1) })
+                        .ok()
+                        .and_then(|place| heap.item_fields_to_write(list_handle, place))
+                        .and_then(|fields| {
+                            let from = registers.get(start..start + fields.len())?;
+                            copy_values(fields, from);
+                            Some(())
+                        });
+                    if written.is_some() {
+                        continue 'run;
+                    }
+                    let handle = own!(list);
+                    let (found, length) = {
+                        let items = items!(handle);
+                        let place = item_place(index, zero_based, items.len());
+                        (place.and_then(|place| items.get(place).copied().map(|item| (place, item))), items.len())
+                    };
+                    let Some((place, item)) = found else {
+                        return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, length, pc));
+                    };
+                    let start = usize::from(first);
+                    if heap.has_one_holder(item) {
+                        // The list alone holds the item, so the record's fields are written straight into it.
+                        match heap.get_mut(item) {
+                            Ok(Object::Record { fields, .. }) => match registers.get(start..start + fields.len()) {
+                                Some(registers) => copy_values(fields, registers),
+                                None => return Err(broken("a record packed from outside its frame", pc)),
+                            },
+                            Ok(_) => return Err(broken("a handle that should lead to a record", pc)),
+                            Err(error) => return Err((Stop::from(error), pc)),
+                        }
+                    } else {
+                        let (count, layout) = match heap.get(item) {
+                            Ok(Object::Record { fields, layout }) => (fields.len(), *layout),
+                            Ok(_) => return Err(broken("a handle that should lead to a record", pc)),
+                            Err(error) => return Err((Stop::from(error), pc)),
                         };
-                        if FLOAT_CHECKS && !result.is_finite() {
-                            return Err(float_not_real(left, operator, right, $at));
+                        let Some(registers) = registers.get(start..start + count) else {
+                            return Err(broken("a record packed from outside its frame", pc));
+                        };
+                        let fields = registers.to_vec();
+                        let size = count.saturating_mul(SLOT_COST);
+                        let new = heap_try!(heap.allocate(Object::Record { fields, layout }, size));
+                        if let Ok(Object::List { items, .. }) = heap.get_mut(handle)
+                            && let Some(slot) = items.get_mut(place)
+                        {
+                            *slot = new;
                         }
-                        result
-                    }};
+                        heap.release(item, compiled.layouts.as_slice());
+                    }
                 }
-                let (first, second, third) = (ops & 3, (ops >> 2) & 3, (ops >> 4) & 3);
-                let (a, b, c) = (float!(a), float!(b), float!(c));
-                // The last operation's place is this instruction's own; the earlier ones' follow it.
-                let result = match shape {
-                    0 => {
-                        let inner = one!(first, a, b, pc + 1);
-                        pc += 1;
-                        one!(second, inner, c, pc - 1)
-                    }
-                    1 => {
-                        let inner = one!(first, b, c, pc + 1);
-                        pc += 1;
-                        one!(second, a, inner, pc - 1)
-                    }
-                    _ => {
-                        let d = float!(d);
-                        let (at_first, at_second, at_last) = (pc + 1, pc + 2, pc);
-                        pc += 2;
-                        match shape {
-                            2 => {
-                                let inner = one!(first, a, b, at_first);
-                                let middle = one!(second, inner, c, at_second);
-                                one!(third, middle, d, at_last)
-                            }
-                            3 => {
-                                let inner = one!(first, b, c, at_first);
-                                let middle = one!(second, a, inner, at_second);
-                                one!(third, middle, d, at_last)
-                            }
-                            4 => {
-                                let left = one!(first, a, b, at_first);
-                                let right = one!(second, c, d, at_second);
-                                one!(third, left, right, at_last)
-                            }
-                            5 => {
-                                let inner = one!(first, b, c, at_first);
-                                let middle = one!(second, inner, d, at_second);
-                                one!(third, a, middle, at_last)
-                            }
-                            _ => {
-                                let inner = one!(first, c, d, at_first);
-                                let middle = one!(second, b, inner, at_second);
-                                one!(third, a, middle, at_last)
-                            }
+                Instruction::CaseNumber { to, from } => {
+                    let slot = get!(from);
+                    let number = if slot & PLAIN_CASE != 0 {
+                        slot & !PLAIN_CASE
+                    } else {
+                        match heap.get(slot) {
+                            Ok(Object::Case { layout, .. }) => u64::from(
+                                compiled.layouts.as_slice().get(usize::from(*layout)).map_or(0, |layout| layout.case),
+                            ),
+                            Ok(_) => return Err(broken("a handle that should lead to a case", pc)),
+                            Err(error) => return Err((Stop::from(error), pc)),
                         }
-                    }
-                };
-                set!(to, result.to_bits());
-            }
-            Instruction::DivideFloat { to, left, right } => {
-                let (left, right) = (float!(left), float!(right));
-                if right == 0.0 {
-                    return Err(divided_by_zero(&float_to_text(left), "/", pc));
+                    };
+                    set!(to, number);
                 }
-                let result = left / right;
-                if FLOAT_CHECKS && !result.is_finite() {
-                    return Err(float_not_real(left, "/", right, pc));
-                }
-                set!(to, result.to_bits());
-            }
-            Instruction::AddFloatConstant { to, left, constant }
-            | Instruction::MultiplyFloatConstant { to, left, constant }
-            | Instruction::DivideFloatConstant { to, left, constant } => {
-                let Some(right) = compiled.constants.get(usize::from(constant)).map(|bits| f64::from_bits(*bits))
-                else {
-                    return Err(broken("a constant that isn't there", pc));
-                };
-                let left = float!(left);
-                let (result, operator) = match instruction {
-                    Instruction::AddFloatConstant { .. } => (left + right, "+"),
-                    Instruction::MultiplyFloatConstant { .. } => (left * right, "*"),
-                    _ => (left / right, "/"),
-                };
-                // trace: D18
-                if FLOAT_CHECKS && !result.is_finite() {
-                    return Err(float_not_real(left, operator, right, pc));
-                }
-                set!(to, result.to_bits());
-            }
-            Instruction::DivideConstantByFloat { to, constant, right } => {
-                let Some(left) = compiled.constants.get(usize::from(constant)).map(|bits| f64::from_bits(*bits)) else {
-                    return Err(broken("a constant that isn't there", pc));
-                };
-                let right = float!(right);
-                if right == 0.0 {
-                    return Err(divided_by_zero(&float_to_text(left), "/", pc));
-                }
-                let result = left / right;
-                if FLOAT_CHECKS && !result.is_finite() {
-                    return Err(float_not_real(left, "/", right, pc));
-                }
-                set!(to, result.to_bits());
-            }
-            Instruction::NegateFloat { to, from } => set!(to, (-float!(from)).to_bits()),
-            Instruction::SquareRoot { to, from } => {
-                let value = float!(from);
-                if value < 0.0 {
-                    // trace: Unio D185
-                    return Err(check_failed(
-                        "a negative number has no square root",
-                        format!("`sqrt({})`", float_to_text(value)),
-                        "the square root of a negative number isn't a real number.",
+
+                Instruction::PlaceOnly => return Err(broken("a place that's only kept for a message", pc)),
+                Instruction::CheckRoom { .. }
+                | Instruction::EqualText { .. }
+                | Instruction::FitList { .. }
+                | Instruction::GraphemeAtOffset { .. }
+                | Instruction::GraphemeAtPosition { .. }
+                | Instruction::Graphemes { .. }
+                | Instruction::NewDict { .. }
+                | Instruction::NotEqualText { .. }
+                | Instruction::RemoveItemAtOffset { .. }
+                | Instruction::RemoveItemAtPosition { .. }
+                | Instruction::RemoveKey { .. }
+                | Instruction::RepeatList { .. }
+                | Instruction::RepeatReferenceList { .. }
+                | Instruction::SplitText { .. }
+                | Instruction::SplitTextNoEmpty { .. }
+                | Instruction::SumItems { .. }
+                | Instruction::TextLength { .. }
+                | Instruction::TextToInt { .. } => {
+                    match outside_instruction(
+                        instruction,
+                        registers,
+                        heap,
+                        compiled.layouts.as_slice(),
+                        failures,
                         pc,
-                    ));
+                        &mut steps_left,
+                    ) {
+                        Ok(Some(failed)) => failure = failed,
+                        Ok(None) => {}
+                        Err((Stop::Widen, _)) => widen!(pc - 1),
+                        Err(stopped) => return Err(stopped),
+                    }
                 }
-                set!(to, value.sqrt().to_bits());
+                Instruction::Unreachable => return Err(broken("a place the compiler took for unreachable", pc)),
             }
-
-            Instruction::EqualInt { to, left, right } => set!(to, u64::from(get!(left) == get!(right))),
-            Instruction::NotEqualInt { to, left, right } => set!(to, u64::from(get!(left) != get!(right))),
-            Instruction::LessInt { to, left, right } => set!(to, u64::from(int!(left) < int!(right))),
-            Instruction::AtMostInt { to, left, right } => set!(to, u64::from(int!(left) <= int!(right))),
-            Instruction::EqualFloat { to, left, right } => set!(to, u64::from(float!(left) == float!(right))),
-            Instruction::NotEqualFloat { to, left, right } => set!(to, u64::from(float!(left) != float!(right))),
-            Instruction::LessFloat { to, left, right } => set!(to, u64::from(float!(left) < float!(right))),
-            Instruction::AtMostFloat { to, left, right } => set!(to, u64::from(float!(left) <= float!(right))),
-            Instruction::Not { to, from } => set!(to, u64::from(get!(from) == 0)),
-
-            Instruction::Jump { offset } => jump!(offset),
-            Instruction::JumpIfTrue { register, offset } => {
-                if get!(register) != 0 {
-                    jump!(offset);
-                }
-            }
-            Instruction::JumpIfFalse { register, offset } => {
-                if get!(register) == 0 {
-                    jump!(offset);
-                }
-            }
-            Instruction::JumpIfEqualInt { left, right, offset } => compare_jump!(get!(left), get!(right), ==, offset),
-            Instruction::JumpIfNotEqualInt { left, right, offset } => {
-                compare_jump!(get!(left), get!(right), !=, offset);
-            }
-            Instruction::JumpIfLessInt { left, right, offset } => {
-                compare_jump!(int!(left), int!(right), <, offset);
-            }
-            Instruction::JumpIfAtMostInt { left, right, offset } => {
-                compare_jump!(int!(left), int!(right), <=, offset);
-            }
-            Instruction::JumpIfEqualIntSmall { left, right, offset } => {
-                compare_jump!(int!(left), i64::from(right), ==, offset);
-            }
-            Instruction::JumpIfNotEqualIntSmall { left, right, offset } => {
-                compare_jump!(int!(left), i64::from(right), !=, offset);
-            }
-            Instruction::JumpIfLessIntSmall { left, right, offset } => {
-                compare_jump!(int!(left), i64::from(right), <, offset);
-            }
-            Instruction::JumpIfAtMostIntSmall { left, right, offset } => {
-                compare_jump!(int!(left), i64::from(right), <=, offset);
-            }
-            Instruction::JumpIfGreaterIntSmall { left, right, offset } => {
-                compare_jump!(int!(left), i64::from(right), >, offset);
-            }
-            Instruction::JumpIfAtLeastIntSmall { left, right, offset } => {
-                compare_jump!(int!(left), i64::from(right), >=, offset);
-            }
-            Instruction::JumpIfEqualFloat { left, right, offset } => {
-                compare_jump!(float!(left), float!(right), ==, offset);
-            }
-            Instruction::JumpIfNotEqualFloat { left, right, offset } => {
-                compare_jump!(float!(left), float!(right), !=, offset);
-            }
-            Instruction::JumpIfLessFloat { left, right, offset } => {
-                compare_jump!(float!(left), float!(right), <, offset);
-            }
-            Instruction::JumpIfAtMostFloat { left, right, offset } => {
-                compare_jump!(float!(left), float!(right), <=, offset);
-            }
-
-            Instruction::Call { base: call_base, procedure } => {
+            continue 'run;
+        }
+        if !WIDE {
+            widen!(pc - 1);
+        }
+        heap.work_allowance = steps_left.saturating_mul(BULK_UNIT);
+        match whole::instruction(instruction, registers, heap, compiled, pc) {
+            Ok(Next::Done) => {}
+            Ok(Next::Jump(offset)) => short_jump!(offset),
+            Ok(Next::Stay) => {
                 step!();
-                let Some(callee) = entries.get(procedure as usize) else {
-                    return Err(broken("a call to a procedure that isn't there", pc));
-                };
-                let new_base = base + usize::from(call_base);
-                let needed = new_base + callee.frame_size as usize;
-                if needed > stack.len() {
-                    heap_try!(grow_stack(stack, heap, needed));
-                }
-                frames.push(Frame { return_pc: pc, base });
-                base = new_base;
-                pc = callee.entry as usize;
-                reframe!();
             }
-            Instruction::CallAdding { base: call_base, procedure, from, add } => {
-                // The argument's maths first, as when it was an instruction of its own.
-                let left = int!(from);
-                let argument = match left.checked_add(i64::from(add)) {
-                    Some(argument) => argument,
-                    None if add < 0 => return Err(overflow(left, "-", -i64::from(add), pc)),
-                    None => return Err(overflow(left, "+", i64::from(add), pc)),
-                };
-                set!(usize::from(call_base) + 1, argument.cast_unsigned());
+            Ok(Next::Call { base: call_base, procedure }) => {
                 step!();
                 let Some(callee) = entries.get(usize::from(procedure)) else {
                     return Err(broken("a call to a procedure that isn't there", pc));
@@ -1901,30 +2736,7 @@ pub fn run(
                 pc = callee.entry as usize;
                 reframe!();
             }
-            Instruction::ReturnIfIntSmall { from, left, right, compare } => {
-                if compare.holds(int!(left), i64::from(right)) {
-                    let value = get!(from);
-                    set!(0u16, value);
-                    if let Some(frame) = frames.pop() {
-                        pc = frame.return_pc;
-                        base = frame.base;
-                        reframe!();
-                    } else {
-                        task.pc = pc;
-                        task.base = base;
-                        return Ok(Outcome::Finished);
-                    }
-                } else {
-                    // Where the `if` jumped past its `return`, a step was counted (D14).
-                    step!();
-                }
-            }
-            Instruction::ReturnAddInt { left, right } => {
-                let (left, right) = (int!(left), int!(right));
-                match left.checked_add(right) {
-                    Some(sum) => set!(0u16, sum.cast_unsigned()),
-                    None => return Err(overflow(left, "+", right, pc)),
-                }
+            Ok(Next::Return) => {
                 if let Some(frame) = frames.pop() {
                     pc = frame.return_pc;
                     base = frame.base;
@@ -1935,690 +2747,12 @@ pub fn run(
                     return Ok(Outcome::Finished);
                 }
             }
-            Instruction::Return { from } => {
-                let value = get!(from);
-                set!(0u16, value);
-                if let Some(frame) = frames.pop() {
-                    pc = frame.return_pc;
-                    base = frame.base;
-                    reframe!();
-                } else {
-                    task.pc = pc;
-                    task.base = base;
-                    return Ok(Outcome::Finished);
-                }
-            }
-            Instruction::ReturnNothing => {
-                if let Some(frame) = frames.pop() {
-                    pc = frame.return_pc;
-                    base = frame.base;
-                    reframe!();
-                } else {
-                    task.pc = pc;
-                    task.base = base;
-                    return Ok(Outcome::Finished);
-                }
-            }
-            Instruction::CallDoor { base: call_base, site } => {
-                step!();
-                match call_door(call_base, site, registers, heap, compiled, doors, &mut machine.door_arguments, pc)? {
-                    DoorEnd::Done => {}
-                    DoorEnd::Failed(number) => failure = number,
-                    DoorEnd::Pause => {
-                        task.pc = pc;
-                        task.base = base;
-                        task.waiting = Some(Waiting { slot: base + usize::from(call_base), site });
-                        return Ok(Outcome::Paused);
-                    }
-                }
-                count_work!();
-            }
-
-            Instruction::Fail { failure: given } => {
-                failure = u32::from(given);
-                match frames.pop() {
-                    Some(frame) => {
-                        pc = frame.return_pc;
-                        base = frame.base;
-                        reframe!();
-                    }
-                    None => return Ok(Outcome::Failed(failure)),
-                }
-            }
-            Instruction::PassFailureUp => match frames.pop() {
-                Some(frame) => {
-                    pc = frame.return_pc;
-                    base = frame.base;
-                    reframe!();
-                }
-                None => return Ok(Outcome::Failed(failure)),
-            },
-            Instruction::JumpUnlessFailed { offset } => {
-                if failure == 0 {
-                    jump!(offset);
-                }
-            }
-            Instruction::JumpUnlessFailureIs { failure: wanted, offset } => {
-                if failure != u32::from(wanted) {
-                    jump!(offset);
-                }
-            }
-            Instruction::ClearFailure => failure = 0,
-            Instruction::Crash => return Err((Stop::Crashed { failure }, pc)),
-            // The instructions a script meets rarely, or that do a lot at once, share one case here and are worked
-            // in a function of their own, so the loop's own machine code stays small and its hot paths fast.
-            Instruction::EqualValues { .. }
-            | Instruction::EqualCase { .. }
-            | Instruction::PowerInt { .. }
-            | Instruction::PowerFloat { .. }
-            | Instruction::Maths { .. }
-            | Instruction::CheckLimits { .. }
-            | Instruction::CrashIfNone { .. }
-            | Instruction::Scale { .. }
-            | Instruction::TextToBool { .. }
-            | Instruction::JoinPieces { .. }
-            | Instruction::AppendPieces { .. }
-            | Instruction::ConvertNumber { .. } => {
-                match rare_instruction(instruction, registers, heap, compiled, pc, steps_left) {
-                    Ok(Some(failed)) => failure = failed,
-                    Ok(None) => {}
-                    Err(stopped) => return Err(stopped),
-                }
-                count_work!();
-            }
-            // trace: D115, D116. Big numbers' maths, each in a small function of its own outside the loop.
-            Instruction::NumberOperation { to, left, right, operation } => {
-                heap.work_allowance = steps_left.saturating_mul(BULK_UNIT);
-                match super::numbers::operation(operation, registers, left, right, heap) {
-                    Ok(made) => set!(to, made),
-                    Err(stop) => return Err((stop, pc)),
-                }
-                count_work!();
-            }
-            Instruction::NumberUpdate { target, right, operation } => {
-                heap.work_allowance = steps_left.saturating_mul(BULK_UNIT);
-                match super::numbers::update(operation, registers, target, right, heap) {
-                    Ok(made) => set!(target, made),
-                    Err(stop) => return Err((stop, pc)),
-                }
-                count_work!();
-            }
-            Instruction::IntToFloat { to, from } => {
-                // An `Int` too long for a `Float`'s digits goes to the nearest `Float`, as every float step does.
-                #[allow(clippy::cast_precision_loss)]
-                let value = int!(from) as f64;
-                set!(to, value.to_bits());
-            }
-            Instruction::FloatToInt { to, from, rounding } => {
-                let value = float!(from);
-                let (rounding, name) = match rounding {
-                    0 => (Rounding::Floor, "floor"),
-                    1 => (Rounding::Trunc, "trunc"),
-                    2 => (Rounding::Ceil, "ceil"),
-                    3 => (Rounding::Nearest, "nearest"),
-                    _ => (Rounding::NearestEven, "nearest.even"),
-                };
-                match float_to_int(value, rounding) {
-                    Some(result) => set!(to, result.cast_unsigned()),
-                    None => {
-                        // trace: Unio D178
-                        return Err(check_failed(
-                            "the result is too big for a whole number",
-                            format!("`as.{name}` on `{}`", float_to_text(value)),
-                            INT_RANGE,
-                            pc,
-                        ));
-                    }
-                }
-            }
-
-            Instruction::NewList { to, base: first, count }
-            | Instruction::NewReferenceList { to, base: first, count } => {
-                let references = matches!(instruction, Instruction::NewReferenceList { .. });
-                let start = usize::from(first);
-                let Some(values) = registers.get(start..start + usize::from(count)) else {
-                    return Err(broken("a list built from outside its frame", pc));
-                };
-                let size = values.len().saturating_mul(SLOT_COST);
-                heap_try!(heap.charge(size));
-                heap.refund(size);
-                let items = heap.slots_holding(values);
-                heap.work = heap.work.saturating_add(u64::from(count));
-                set!(to, heap_try!(heap.allocate(Object::List { items, references }, size)));
-                count_work!();
-            }
-            Instruction::ItemAtPosition { to, list, index } | Instruction::ItemAtOffset { to, list, index } => {
-                let zero_based = matches!(instruction, Instruction::ItemAtOffset { .. });
-                let index = int!(index);
-                let items = items!(get!(list));
-                match item_place(index, zero_based, items.len()).and_then(|place| items.get(place)) {
-                    Some(item) => set!(to, *item),
-                    None => {
-                        return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, items.len(), pc));
-                    }
-                }
-            }
-            Instruction::SetItemAtPosition { list, index, value }
-            | Instruction::SetItemAtOffset { list, index, value } => {
-                let zero_based = matches!(instruction, Instruction::SetItemAtOffset { .. });
-                let index = int!(index);
-                let value = get!(value);
-                let handle = own!(list);
-                count_work!();
-                let old = match heap.get_mut(handle) {
-                    Ok(Object::List { items, references }) => {
-                        let length = items.len();
-                        match item_place(index, zero_based, length).and_then(|place| items.get_mut(place)) {
-                            Some(slot) => {
-                                let old = std::mem::replace(slot, value);
-                                references.then_some(old)
-                            }
-                            None => {
-                                return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, length, pc));
-                            }
-                        }
-                    }
-                    Ok(_) => return Err(broken("a handle that should lead to a list", pc)),
-                    Err(error) => return Err((Stop::from(error), pc)),
-                };
-                if let Some(old) = old {
-                    heap.release(old, compiled.layouts.as_slice());
-                }
-            }
-            Instruction::AddItem { list, value }
-            | Instruction::InsertItemAtPosition { list, value, .. }
-            | Instruction::InsertItemAtOffset { list, value, .. } => {
-                let value = get!(value);
-                let handle = own!(list);
-                let (length, capacity) = {
-                    let items = items!(handle);
-                    (items.len(), items.capacity())
-                };
-                // Where the item goes: the end, or a place from the first to one past the last (Unio D80).
-                let place = match instruction {
-                    Instruction::InsertItemAtPosition { index, .. } => {
-                        let index = int!(index);
-                        match index
-                            .checked_sub(1)
-                            .and_then(|offset| usize::try_from(offset).ok())
-                            .filter(|&offset| offset <= length)
-                        {
-                            Some(place) => place,
-                            None => return Err(bad_position("pos", index, length + 1, pc)),
-                        }
-                    }
-                    Instruction::InsertItemAtOffset { index, .. } => {
-                        let index = int!(index);
-                        match usize::try_from(index).ok().filter(|&offset| offset <= length) {
-                            Some(place) => place,
-                            None => return Err(bad_position("offset", index, length + 1, pc)),
-                        }
-                    }
-                    _ => length,
-                };
-                let reserve = heap_try!(heap.grow(length, capacity, SLOT_COST));
-                heap.work = heap.work.saturating_add((length - place) as u64);
-                if let Some(reserve) = reserve {
-                    heap.grow_list(handle, reserve);
-                }
-                if let Ok(Object::List { items, .. }) = heap.get_mut(handle) {
-                    items.insert(place, value);
-                }
-                count_work!();
-            }
-            // trace: D73
-            Instruction::ItemFieldAtPosition { to, list, index, field }
-            | Instruction::ItemFieldAtOffset { to, list, index, field } => {
-                let zero_based = matches!(instruction, Instruction::ItemFieldAtOffset { .. });
-                let index = int!(index);
-                let items = items!(get!(list));
-                let Some(&item) = item_place(index, zero_based, items.len()).and_then(|place| items.get(place)) else {
-                    return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, items.len(), pc));
-                };
-                let value = match heap.get(item) {
-                    Ok(Object::Record { fields, .. }) => fields.get(usize::from(field)).copied(),
-                    Ok(_) => None,
-                    Err(error) => return Err((Stop::from(error), pc)),
-                };
-                match value {
-                    Some(value) => set!(to, value),
-                    None => return Err(broken("a field that isn't there", pc)),
-                }
-            }
-            Instruction::SetItemFieldAtPosition { list, index, field, value }
-            | Instruction::SetItemFieldAtOffset { list, index, field, value } => {
-                let zero_based = matches!(instruction, Instruction::SetItemFieldAtOffset { .. });
-                let index = int!(index);
-                let value = get!(value);
-                let parent = own!(list);
-                let items = items!(parent);
-                let length = items.len();
-                let place = item_place(index, zero_based, length);
-                let Some((place, child)) = place.and_then(|place| items.get(place).map(|child| (place, *child))) else {
-                    return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, length, pc));
-                };
-                let own = if heap.has_one_holder(child) {
-                    child
-                } else {
-                    let own = heap_try!(heap.make_own(child, compiled.layouts.as_slice()));
-                    if let Ok(Object::List { items, .. }) = heap.get_mut(parent)
-                        && let Some(slot) = items.get_mut(place)
-                    {
-                        *slot = own;
-                    }
-                    own
-                };
-                let written = match heap.get_mut(own) {
-                    Ok(Object::Record { fields, .. }) => fields.get_mut(usize::from(field)).map(|slot| *slot = value),
-                    _ => None,
-                };
-                if written.is_none() {
-                    return Err(broken("a field that isn't there", pc));
-                }
-                count_work!();
-            }
-            // trace: D62. A way into a part of a name: each step is made singly held where it sits, top down.
-            Instruction::Own { register } => {
-                own!(register);
-                count_work!();
-            }
-            Instruction::OwnField { to, record, field } => {
-                let parent = get!(record);
-                let child = match heap.get(parent) {
-                    Ok(Object::Record { fields, .. }) => fields.get(usize::from(field)).copied(),
-                    Ok(_) => None,
-                    Err(error) => return Err((Stop::from(error), pc)),
-                };
-                let Some(child) = child else {
-                    return Err(broken("a field reached in something that has none", pc));
-                };
-                let own = if heap.has_one_holder(child) {
-                    child
-                } else {
-                    let own = heap_try!(heap.make_own(child, compiled.layouts.as_slice()));
-                    if let Ok(Object::Record { fields, .. }) = heap.get_mut(parent)
-                        && let Some(slot) = fields.get_mut(usize::from(field))
-                    {
-                        *slot = own;
-                    }
-                    own
-                };
-                count_work!();
-                set!(to, own);
-            }
-            Instruction::OwnItemAtPosition { to, list, index } | Instruction::OwnItemAtOffset { to, list, index } => {
-                let zero_based = matches!(instruction, Instruction::OwnItemAtOffset { .. });
-                let index = int!(index);
-                let parent = get!(list);
-                let items = items!(parent);
-                let length = items.len();
-                let place = item_place(index, zero_based, length);
-                let Some((place, child)) = place.and_then(|place| items.get(place).map(|child| (place, *child))) else {
-                    return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, length, pc));
-                };
-                let own = if heap.has_one_holder(child) {
-                    child
-                } else {
-                    let own = heap_try!(heap.make_own(child, compiled.layouts.as_slice()));
-                    if let Ok(Object::List { items, .. }) = heap.get_mut(parent)
-                        && let Some(slot) = items.get_mut(place)
-                    {
-                        *slot = own;
-                    }
-                    own
-                };
-                count_work!();
-                set!(to, own);
-            }
-            // trace: D65, D66
-            Instruction::Length { to, from } => {
-                let length = match heap.get(get!(from)) {
-                    Ok(Object::List { items, .. }) => items.len(),
-                    Ok(Object::Dict(dict)) => dict.len(),
-                    Ok(_) => return Err(broken("a length of something that has none", pc)),
-                    Err(error) => return Err((Stop::from(error), pc)),
-                };
-                set!(to, length as u64);
-            }
-            Instruction::NextItem { to, base: loop_base, offset } => {
-                let done = get!(loop_base + 1);
-                let items = items!(get!(loop_base));
-                if let Some(item) = usize::try_from(done).ok().and_then(|done| items.get(done)) {
-                    let item = *item;
-                    set!(to, item);
-                    set!(loop_base + 1, done + 1);
-                    short_jump!(offset);
-                }
-            }
-
-            Instruction::PrepareRangeTo { base: range } | Instruction::PrepareRangeBefore { base: range } => {
-                let inclusive = matches!(instruction, Instruction::PrepareRangeTo { .. });
-                let (from, end, step) = (int!(range), int!(range + 1), int!(range + 2));
-                // trace: D172, Unio D172. A `for` that counts by 0, or away from its end, fails its check as it starts.
-                let label = if inclusive { "to" } else { "before" };
-                let when = || format!("`for` from {from} {label} {end}, `step_by` {step}");
-                if step == 0 {
-                    return Err(check_failed(
-                        "this `for` counts by 0",
-                        when(),
-                        "a `for` that counts by 0 never reaches its end.",
-                        pc,
-                    ));
-                }
-                let away = if step > 0 { from > end } else { from < end };
-                if away {
-                    return Err(check_failed(
-                        &format!("this `for` counts by {step} from {from}, away from its end, {end}"),
-                        when(),
-                        "a `for` counts towards its end; `step_by` with a negative number counts down.",
-                        pc,
-                    ));
-                }
-                // Worked out once, in numbers wide enough that nothing overflows: how many passes the loop makes.
-                // The counter then needs no overflow check of its own (D17).
-                let distance = (i128::from(end) - i128::from(from)).unsigned_abs();
-                let stride = i128::from(step).unsigned_abs();
-                let passes = if inclusive { distance / stride + 1 } else { distance.div_ceil(stride) };
-                set!(range + 1, u64::try_from(passes).unwrap_or(u64::MAX));
-            }
-            Instruction::NextInRange { to, base: range, offset } => {
-                let left = get!(range + 1);
-                if left != 0 {
-                    let current = get!(range);
-                    set!(to, current);
-                    set!(range + 1, left - 1);
-                    // The number after the last one is never used, so it may wrap.
-                    set!(range, current.wrapping_add(get!(range + 2)));
-                    short_jump!(offset);
-                }
-            }
-
-            Instruction::GetKey { to, dict, key } => {
-                let (dict, key) = (get!(dict), get!(key));
-                let (_, _, looked, value) = lookup!(dict, key);
-                heap.work = heap.work.saturating_add(looked.saturating_sub(4));
-                match value {
-                    Some(value) => set!(to, value),
-                    None => failure = missing,
-                }
-                count_work!();
-            }
-            Instruction::GetKeyIfAny { to, dict, key } => {
-                let (dict, key) = (get!(dict), get!(key));
-                let (_, _, looked, value) = lookup!(dict, key);
-                heap.work = heap.work.saturating_add(looked.saturating_sub(4));
-                if let Some(value) = value {
-                    set!(to, value);
-                }
-                count_work!();
-            }
-            Instruction::GetFoundIfAny { to, dict, found } => {
-                let value = match heap.get(get!(dict)) {
-                    Ok(Object::Dict(dict)) => {
-                        usize::try_from(get!(found)).ok().and_then(|number| dict.value_at(number))
-                    }
-                    Ok(_) => return Err(broken("a handle that should lead to a dictionary", pc)),
-                    Err(error) => return Err((Stop::from(error), pc)),
-                };
-                if let Some(value) = value {
-                    set!(to, value);
-                }
-            }
-            Instruction::HasKey { to, dict, key } => {
-                let (dict, key) = (get!(dict), get!(key));
-                let (_, found, looked, _) = lookup!(dict, key);
-                heap.work = heap.work.saturating_add(looked.saturating_sub(4));
-                set!(to, u64::from(found.is_some()));
-                count_work!();
-            }
-            Instruction::FindKey { to, dict, key } => {
-                let key = get!(key);
-                let handle = own!(dict);
-                let (_, found, looked, _) = lookup!(handle, key);
-                heap.work = heap.work.saturating_add(looked.saturating_sub(4));
-                set!(to, found.map_or(u64::MAX, |number| number as u64));
-                count_work!();
-            }
-            Instruction::GetFound { to, dict, found } => {
-                let value = match heap.get(get!(dict)) {
-                    Ok(Object::Dict(dict)) => {
-                        usize::try_from(get!(found)).ok().and_then(|number| dict.value_at(number))
-                    }
-                    Ok(_) => return Err(broken("a handle that should lead to a dictionary", pc)),
-                    Err(error) => return Err((Stop::from(error), pc)),
-                };
-                match value {
-                    Some(value) => set!(to, value),
-                    None => failure = missing,
-                }
-            }
-            Instruction::SetFound { dict, found, key } => {
-                let (handle, key) = (get!(dict), get!(key));
-                let (number, value) = (get!(found), get!(found + 1));
-                match usize::try_from(number) {
-                    Ok(number) if number != usize::MAX => replace_value!(handle, number, value),
-                    _ => {
-                        let (probe, _, _, _) = lookup!(handle, key);
-                        add_key!(handle, probe, key, value);
-                    }
-                }
-            }
-            Instruction::SetKey { dict, key, value } => {
-                let (key, value) = (get!(key), get!(value));
-                let handle = own!(dict);
-                let (probe, found, looked, _) = lookup!(handle, key);
-                heap.work = heap.work.saturating_add(looked.saturating_sub(4));
-                if let Some(number) = found {
-                    replace_value!(handle, number, value);
-                } else {
-                    add_key!(handle, probe, key, value);
-                }
-                count_work!();
-            }
-            Instruction::NextEntry { to, base: loop_base, offset } => {
-                let position = get!(loop_base + 1);
-                let next = match heap.get(get!(loop_base)) {
-                    Ok(Object::Dict(dict)) => dict.next_from(usize::try_from(position).unwrap_or(usize::MAX)),
-                    Ok(_) => return Err(broken("a handle that should lead to a dictionary", pc)),
-                    Err(error) => return Err((Stop::from(error), pc)),
-                };
-                if let Some((after, key, value)) = next {
-                    set!(to, value);
-                    set!(to + 1, key);
-                    set!(loop_base + 1, after as u64);
-                    short_jump!(offset);
-                }
-            }
-
-            Instruction::NewRecord { to, base: first, layout } | Instruction::NewCase { to, base: first, layout } => {
-                let Some(count) =
-                    compiled.layouts.as_slice().get(usize::from(layout)).map(|layout| layout.references.len())
-                else {
-                    return Err(broken("a layout that isn't there", pc));
-                };
-                let start = usize::from(first);
-                let Some(values) = registers.get(start..start + count) else {
-                    return Err(broken("a record built from outside its frame", pc));
-                };
-                let fields = heap.slots_holding(values);
-                let size = count.saturating_mul(SLOT_COST);
-                let object = if matches!(instruction, Instruction::NewRecord { .. }) {
-                    Object::Record { fields, layout }
-                } else {
-                    Object::Case { fields, layout }
-                };
-                set!(to, heap_try!(heap.allocate(object, size)));
-            }
-            Instruction::GetField { to, record, field } | Instruction::GetCaseValue { to, case: record, field } => {
-                let value = match heap.get(get!(record)) {
-                    Ok(Object::Record { fields, .. } | Object::Case { fields, .. }) => {
-                        fields.get(usize::from(field)).copied()
-                    }
-                    Ok(_) => None,
-                    Err(error) => return Err((Stop::from(error), pc)),
-                };
-                match value {
-                    Some(value) => set!(to, value),
-                    None => return Err(broken("a field that isn't there", pc)),
-                }
-            }
-            Instruction::SetField { record, field, value }
-            | Instruction::SetReferenceField { record, field, value } => {
-                let references = matches!(instruction, Instruction::SetReferenceField { .. });
-                let value = get!(value);
-                let handle = own!(record);
-                let old = match heap.get_mut(handle) {
-                    Ok(Object::Record { fields, .. }) => {
-                        fields.get_mut(usize::from(field)).map(|slot| std::mem::replace(slot, value))
-                    }
-                    _ => None,
-                };
-                match old {
-                    Some(old) if references => heap.release(old, compiled.layouts.as_slice()),
-                    Some(_) => {}
-                    None => return Err(broken("a field that isn't there", pc)),
-                }
-                count_work!();
-            }
-            Instruction::UnpackRecord { base: first, record } => {
-                let start = usize::from(first);
-                let fields = match heap.get(get!(record)) {
-                    Ok(Object::Record { fields, .. }) => fields,
-                    Ok(_) => return Err(broken("a handle that should lead to a record", pc)),
-                    Err(error) => return Err((Stop::from(error), pc)),
-                };
-                match registers.get_mut(start..start + fields.len()) {
-                    Some(registers) => copy_values(registers, fields),
-                    None => return Err(broken("a record unpacked outside its frame", pc)),
-                }
-            }
-            Instruction::UnpackItemAtPosition { base: first, list, index }
-            | Instruction::UnpackItemAtOffset { base: first, list, index } => {
-                let zero_based = matches!(instruction, Instruction::UnpackItemAtOffset { .. });
-                let index = int!(index);
-                let items = items!(get!(list));
-                let Some(&item) = item_place(index, zero_based, items.len()).and_then(|place| items.get(place)) else {
-                    return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, items.len(), pc));
-                };
-                let fields = match heap.get(item) {
-                    Ok(Object::Record { fields, .. }) => fields,
-                    Ok(_) => return Err(broken("a handle that should lead to a record", pc)),
-                    Err(error) => return Err((Stop::from(error), pc)),
-                };
-                let start = usize::from(first);
-                match registers.get_mut(start..start + fields.len()) {
-                    Some(registers) => copy_values(registers, fields),
-                    None => return Err(broken("a record unpacked outside its frame", pc)),
-                }
-            }
-            Instruction::PackIntoItemAtPosition { list, index, base: first }
-            | Instruction::PackIntoItemAtOffset { list, index, base: first } => {
-                let zero_based = matches!(instruction, Instruction::PackIntoItemAtOffset { .. });
-                let index = int!(index);
-                // The usual case first: the list alone holds the record, so its fields are written where they are.
-                let start = usize::from(first);
-                let list_handle = get!(list);
-                let written = usize::try_from(if zero_based { index } else { index.wrapping_sub(1) })
-                    .ok()
-                    .and_then(|place| heap.item_fields_to_write(list_handle, place))
-                    .and_then(|fields| {
-                        let from = registers.get(start..start + fields.len())?;
-                        copy_values(fields, from);
-                        Some(())
-                    });
-                if written.is_some() {
-                    continue;
-                }
-                let handle = own!(list);
-                let (found, length) = {
-                    let items = items!(handle);
-                    let place = item_place(index, zero_based, items.len());
-                    (place.and_then(|place| items.get(place).copied().map(|item| (place, item))), items.len())
-                };
-                let Some((place, item)) = found else {
-                    return Err(bad_position(if zero_based { "offset" } else { "pos" }, index, length, pc));
-                };
-                let start = usize::from(first);
-                if heap.has_one_holder(item) {
-                    // The list alone holds the item, so the record's fields are written straight into it.
-                    match heap.get_mut(item) {
-                        Ok(Object::Record { fields, .. }) => match registers.get(start..start + fields.len()) {
-                            Some(registers) => copy_values(fields, registers),
-                            None => return Err(broken("a record packed from outside its frame", pc)),
-                        },
-                        Ok(_) => return Err(broken("a handle that should lead to a record", pc)),
-                        Err(error) => return Err((Stop::from(error), pc)),
-                    }
-                } else {
-                    let (count, layout) = match heap.get(item) {
-                        Ok(Object::Record { fields, layout }) => (fields.len(), *layout),
-                        Ok(_) => return Err(broken("a handle that should lead to a record", pc)),
-                        Err(error) => return Err((Stop::from(error), pc)),
-                    };
-                    let Some(registers) = registers.get(start..start + count) else {
-                        return Err(broken("a record packed from outside its frame", pc));
-                    };
-                    let fields = registers.to_vec();
-                    let size = count.saturating_mul(SLOT_COST);
-                    let new = heap_try!(heap.allocate(Object::Record { fields, layout }, size));
-                    if let Ok(Object::List { items, .. }) = heap.get_mut(handle)
-                        && let Some(slot) = items.get_mut(place)
-                    {
-                        *slot = new;
-                    }
-                    heap.release(item, compiled.layouts.as_slice());
-                }
-            }
-            Instruction::CaseNumber { to, from } => {
-                let slot = get!(from);
-                let number = if slot & PLAIN_CASE != 0 {
-                    slot & !PLAIN_CASE
-                } else {
-                    match heap.get(slot) {
-                        Ok(Object::Case { layout, .. }) => u64::from(
-                            compiled.layouts.as_slice().get(usize::from(*layout)).map_or(0, |layout| layout.case),
-                        ),
-                        Ok(_) => return Err(broken("a handle that should lead to a case", pc)),
-                        Err(error) => return Err((Stop::from(error), pc)),
-                    }
-                };
-                set!(to, number);
-            }
-
-            Instruction::PlaceOnly => return Err(broken("a place that's only kept for a message", pc)),
-            Instruction::CheckRoom { .. }
-            | Instruction::EqualText { .. }
-            | Instruction::FitList { .. }
-            | Instruction::GraphemeAtOffset { .. }
-            | Instruction::GraphemeAtPosition { .. }
-            | Instruction::Graphemes { .. }
-            | Instruction::NewDict { .. }
-            | Instruction::NotEqualText { .. }
-            | Instruction::RemoveItemAtOffset { .. }
-            | Instruction::RemoveItemAtPosition { .. }
-            | Instruction::RemoveKey { .. }
-            | Instruction::RepeatList { .. }
-            | Instruction::RepeatReferenceList { .. }
-            | Instruction::SplitText { .. }
-            | Instruction::SplitTextNoEmpty { .. }
-            | Instruction::SumItems { .. }
-            | Instruction::TextLength { .. }
-            | Instruction::TextToInt { .. } => {
-                match outside_instruction(
-                    instruction,
-                    registers,
-                    heap,
-                    compiled.layouts.as_slice(),
-                    failures,
-                    pc,
-                    &mut steps_left,
-                ) {
-                    Ok(Some(failed)) => failure = failed,
-                    Ok(None) => {}
-                    Err(stopped) => return Err(stopped),
-                }
-            }
-            Instruction::Unreachable => return Err(broken("a place the compiler took for unreachable", pc)),
+            Err((Stop::Widen, _)) => widen!(pc - 1),
+            Err(stopped) => return Err(stopped),
+        }
+        count_work!();
+        if heap.wholes_due() {
+            widen!(pc);
         }
     }
 }

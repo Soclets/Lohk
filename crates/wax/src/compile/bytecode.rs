@@ -40,6 +40,11 @@ pub enum Instruction {
         to: Register,
         constant: u32,
     },
+    /// trace: D243. A whole number written in the script that's past 64 bits, from [`Compiled::wholes`].
+    LoadWhole {
+        to: Register,
+        site: u16,
+    },
     /// One of the script's texts, which lives as long as the script does, so the register only borrows it.
     LoadText {
         to: Register,
@@ -1313,6 +1318,8 @@ pub struct Compiled {
     pub limits: Vec<crate::check::types::Limits>,
     /// The `HugeInt`s, `Decimal`s and `HugeDecimal`s written in the script (D115, D116).
     pub numbers: Vec<crate::decimal::Number>,
+    /// trace: D243. The whole numbers past 64 bits written in the script.
+    pub wholes: Vec<crate::big::Big>,
     /// Each `ConvertNumber`'s conversion, and the number of the failure it gives, 0 when it gives none (D126).
     pub number_conversions: Vec<(crate::check::tree::NumberConversion, u16)>,
     /// The jumps too long for their instruction, by the instruction's place in `code`.

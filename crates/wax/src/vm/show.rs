@@ -91,7 +91,7 @@ pub fn show(
                 tasks.push(Task::Owned(format!(" {}", types.unit_text(*unit))));
                 tasks.push(Task::Value(slot, *base));
             }
-            Type::Int => out.push_str(&slot.cast_signed().to_string()),
+            Type::Int => heap.write_whole(slot, out),
             Type::Float => out.push_str(&float_to_text(f64::from_bits(slot))),
             Type::Bool => out.push_str(if slot == 0 { "false" } else { "true" }),
             Type::Text => write_quoted(heap.text(slot)?, out),
@@ -222,7 +222,8 @@ pub fn equal(
             }
             #[allow(clippy::float_cmp)] // `eq` on floats is exact (Unio D184)
             Type::Float => f64::from_bits(left) == f64::from_bits(right),
-            Type::Int | Type::Bool => left == right,
+            Type::Int => heap.same_whole(left, right),
+            Type::Bool => left == right,
             Type::Text => left == right || heap.text(left)? == heap.text(right)?,
             // trace: D125. Amounts are compared, so `3.00 eq 3.0`.
             Type::HugeInt | Type::Decimal | Type::HugeDecimal => {
@@ -254,12 +255,12 @@ pub fn equal(
                         let probe = if text_keys {
                             super::dict::Probe::of_text(heap.text(key_slot)?)
                         } else {
-                            super::dict::Probe::of_bits(key_slot)
+                            heap.whole_probe(key_slot)
                         };
                         let key_text = if text_keys { Some(heap.text(key_slot)?) } else { None };
                         let (found, _) = right_dict.find(&probe, |other| match key_text {
                             Some(text) => heap.text(other).is_ok_and(|other| other == text),
-                            None => other == key_slot,
+                            None => heap.same_whole(other, key_slot),
                         });
                         if let Some(other_value) = found.and_then(|number| right_dict.value_at(number)) {
                             pending.push((value_slot, other_value, *value));
