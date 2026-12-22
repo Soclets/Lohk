@@ -121,8 +121,9 @@ In this order, each step ending with something working, committed and pushed:
    about as fast, put it in and take `HugeInt` out. If it doesn't, leave it out and send the design session the numbers;
    that's a finished step too, since whether the cost is worth it is Tankun's to say. If you can't tell which it is,
    send the numbers rather than deciding.
-6. **Tankun tries it:** give them the new `.vsix` and a short tour script showing names, types and `as`, with one line on
-   what to try in each part. Installing it needs their OK.
+
+Tankun doesn't want to try a build yet, so don't ask them to, and don't install anything into their VS Code. Package the
+extension and leave it ready for when they ask.
 
 `editors/vscode/try/tour.wax` has uncommitted changes that aren't the design session's. Check `git diff` on it before
 touching it: if they're yours, carry on with them; if not, ask Tankun whose they are before changing that file.
@@ -136,11 +137,10 @@ Done when all of these hold:
    Ralph and the C test still pass; every goal in `bench/RESULTS.md` is still met.
 3. **The extension is packaged again for every platform it was before,** or `PROGRESS.md` says plainly what stopped
    one.
-4. **Tankun has tried it,** and whatever they found is fixed or written in `PROGRESS.md` with the design session told.
-5. **The design session has one message from you:** what changed, what you chose where the decisions left it to you,
+4. **The design session has one message from you:** what changed, what you chose where the decisions left it to you,
    D243's numbers, your draft wordings for new refusals, and anything unclear.
 
-Report each step to Tankun as it lands and carry straight on. When all five hold, report it to Tankun and stop.
+Report each step to Tankun as it lands and carry straight on. When all four hold, report it to Tankun and stop.
 </finish_line>
 
 <tests>
@@ -187,7 +187,7 @@ Time matters: Tankun stops at 8:30 PM, and so do you. As that nears, plan so tha
 before it, rather than stopping halfway through a step.
 
 The stops that are wanted: the finish line above; a design question that blocks everything left; a download or
-install that needs Tankun's approval; waiting for Tankun to try the extension; bedtime at 8:30 PM; Tankun saying so;
+install that needs Tankun's approval; bedtime at 8:30 PM; Tankun saying so;
 and anything hard to undo, which still needs Tankun's OK.
 
 You don't need approval for routine steps: reading and editing files in your own folders, building, running tests,
