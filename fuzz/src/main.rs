@@ -70,10 +70,7 @@ fn doors(output: &Arc<Mutex<String>>) -> Result<Doors, Message> {
     doors.add("ask", |_question: String| "7".to_owned())?;
     doors.add("rand", |low: i64, _high: i64| low)?.labels(["from", "to"])?;
     doors.add("wait", |_seconds: i64| Pause::<()>::new())?.labels(["seconds"])?;
-    // Numbers of any size, which no script can write a type for yet (D243): these give the ones scripts work with.
-    doors.add("huge_int", |digits: String| {
-        wax::big::Big::parse(&digits).unwrap_or_else(|| wax::big::Big::from_i64(0))
-    })?;
+    // How a `HugeDecimal` is written as a type isn't decided, so a door gives the ones scripts work with.
     doors.add("huge_decimal", |digits: String| {
         wax::decimal::HugeDecimal::from_text(&digits).unwrap_or_else(|| wax::decimal::HugeDecimal::from_int(0))
     })?;
@@ -97,7 +94,9 @@ fn ending_of(error: &Error) -> (String, String, Option<String>) {
             (ending.to_owned(), messages.text(), broken)
         }
         Error::Stopped(message) => {
-            let broken = (message.kind == MessageKind::Internal).then(|| "Wax reported a bug of its own".to_owned());
+            let what = message.what.as_deref().unwrap_or("nothing said");
+            let broken =
+                (message.kind == MessageKind::Internal).then(|| format!("Wax reported a bug of its own: {what}"));
             (message.kind.word().to_owned(), message.text(), broken)
         }
         Error::Failed(failure) => ("failed".to_owned(), failure.clone(), None),
@@ -293,6 +292,7 @@ fn run_here(source: &str, call_procedures: bool, strict_memory: bool, how: Loadi
                 }
                 // A generated script's procedures keep nothing once they're done, so a call that ran to its end,
                 // failed or was cancelled must leave the script holding exactly what it held before (D15).
+                script.let_go_of_unused();
                 let after = script.memory_in_use();
                 if strict_memory && !tampered && after != before {
                     return finish(

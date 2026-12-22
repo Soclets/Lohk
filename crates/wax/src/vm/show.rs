@@ -96,7 +96,7 @@ pub fn show(
             Type::Bool => out.push_str(if slot == 0 { "false" } else { "true" }),
             Type::Text => write_quoted(heap.text(slot)?, out),
             // trace: D115, D124, D125
-            Type::HugeInt | Type::Decimal | Type::HugeDecimal => write_number_text(heap.number(slot)?, out),
+            Type::Decimal | Type::HugeDecimal => write_number_text(heap.number(slot)?, out),
             Type::List { item, .. } | Type::Array { item, .. } => {
                 let Object::List { items, .. } = heap.get(slot)? else {
                     return Err(HeapError::Broken("a handle that should lead to a list"));
@@ -226,7 +226,7 @@ pub fn equal(
             Type::Bool => left == right,
             Type::Text => left == right || heap.text(left)? == heap.text(right)?,
             // trace: D125. Amounts are compared, so `3.00 eq 3.0`.
-            Type::HugeInt | Type::Decimal | Type::HugeDecimal => {
+            Type::Decimal | Type::HugeDecimal => {
                 let (left, right) = (heap.number(left)?, heap.number(right)?);
                 *work = work.saturating_add(left.size() as u64 / 8);
                 compare_numbers(left, right) == Some(std::cmp::Ordering::Equal)
@@ -333,7 +333,7 @@ pub fn equal(
     Ok(true)
 }
 
-/// A `HugeInt`, `Decimal` or `HugeDecimal` as it's shown (D115, D124, D125).
+/// A `Decimal` or `HugeDecimal` as it's shown (D115, D124, D125).
 #[must_use]
 pub fn number_text(number: NumberRef<'_>) -> String {
     let mut text = String::new();

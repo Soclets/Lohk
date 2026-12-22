@@ -1797,12 +1797,19 @@ impl<'a> Parser<'a> {
             return Err(Message::refused(self.here(), "`_` isn't a type")
                 .with_why("a name never has its type written, and everywhere else a type is written out."));
         }
-        let name = self.expect_type_name()?;
-        if matches!(name.text, "HugeInt" | "HugeDecimal") {
-            // trace: D243, D245. It waits on whether one whole number grows past 64 bits.
-            return Err(Message::not_designed_yet(name.place, format!("how a `{}` is written as a type", name.text)));
-        }
-        if NAMED_IN_MESSAGES.contains(&name.text) {
+        let mut name = self.expect_type_name()?;
+        if name.text == "HugeInt" {
+            // trace: D243. It was the whole number of any size, which every one now is.
+            self.note_type_mistake(
+                name.place,
+                "a whole number is any size, so there's no `HugeInt`".to_owned(),
+                "there's one kind of whole number (`Int`), of any size, written as in\nproc double(n `0`) `0`",
+            );
+            name.text = "Int";
+        } else if name.text == "HugeDecimal" {
+            // trace: D243, D245
+            return Err(Message::not_designed_yet(name.place, "how a `HugeDecimal` is written as a type"));
+        } else if NAMED_IN_MESSAGES.contains(&name.text) {
             let what = format!("a type is written as its plainest value, not by its name, `{}`", name.text);
             self.note_type_mistake(name.place, what, PLAINEST);
         }

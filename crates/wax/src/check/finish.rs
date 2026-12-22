@@ -656,13 +656,13 @@ impl Checker<'_> {
             Requirement::Number => {
                 if !matches!(
                     kind,
-                    Type::Int | Type::Float | Type::Measured { .. } | Type::HugeInt | Type::Decimal | Type::HugeDecimal
+                    Type::Int | Type::Float | Type::Measured { .. } | Type::Decimal | Type::HugeDecimal
                 ) {
                     self.refuse(place, format!("{purpose}, but this is {found}"));
                 }
             }
             Requirement::Ordered => match kind {
-                Type::Int | Type::Float | Type::HugeInt | Type::Decimal | Type::HugeDecimal => {}
+                Type::Int | Type::Float | Type::Decimal | Type::HugeDecimal => {}
                 // trace: D96
                 Type::Text => self.refuse_why(
                     place,

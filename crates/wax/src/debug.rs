@@ -1373,9 +1373,7 @@ fn set_value(
     // A ranged number's own `min:` and `max:` aren't in its written type, so they're checked as a value landing in
     // the name is (D107, D115).
     let landed = match limits_of(&compiled.types, name.type_id) {
-        Some(limits) if limits.huge => {
-            crate::vm::numbers::land(slot, &limits, &compiled.types, view.heap, &compiled.layouts)
-        }
+        Some(limits) if !limits.float => crate::vm::numbers::land_whole(slot, &limits, &compiled.types, view.heap),
         Some(limits) => crate::vm::machine::land(slot, &limits, 0).map_err(|(stop, _)| stop),
         None => Ok(slot),
     };

@@ -31,7 +31,7 @@ impl Doorset {
     #[must_use]
     pub fn from_doors(doors: &wax::Doors) -> Doorset {
         let text = doors.description(&["*.wax"]);
-        // How a `HugeInt` is written as a type isn't decided (D243), so a description with one doesn't read back; the
+        // How a `HugeDecimal` is written as a type isn't decided (D243), so a description with one doesn't read back; the
         // doors themselves say the same.
         let description = Description::read(&text).unwrap_or_else(|_| Description {
             doors: doors.signatures(),

@@ -1,4 +1,4 @@
-//! Integers of any size, for `HugeInt` (D115), exact decimals (D116), and working maths out exactly or at any
+//! Integers of any size, for `Int`s past 64 bits (D243), exact decimals (D116), and working maths out exactly or at any
 //! precision, so it can be correctly rounded (D50).
 //!
 //! Written here, with no `unsafe` (Building rule 2): a number is its sign and its digits in base 2^32, least

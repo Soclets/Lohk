@@ -433,20 +433,13 @@ fn rare_instruction(
                 return Err(broken("a ranged number's check that isn't there", pc));
             };
             let held = get(registers, register)?;
-            if limits.huge {
-                // trace: D115
-                let value =
-                    super::numbers::land(held, limits, &compiled.types, heap, &compiled.layouts).map_err(stop)?;
-                set(registers, register, value)?;
+            let value = if !limits.float && (limits.has_big_edge() || matches!(heap.whole(held), Whole::Kept(_))) {
+                // trace: D115, D243
+                super::numbers::land_whole(held, limits, &compiled.types, heap).map_err(stop)?
             } else {
-                let value = match heap.whole(held) {
-                    Whole::Kept(_) if !limits.float => {
-                        super::numbers::land_whole(held, limits, &compiled.types, heap).map_err(stop)?
-                    }
-                    _ => land(held, limits, pc)?,
-                };
-                set(registers, register, value)?;
-            }
+                land(held, limits, pc)?
+            };
+            set(registers, register, value)?;
         }
         Instruction::Scale { to, from, site } => {
             let Some(&(size, from_int)) = compiled.scales.get(usize::from(site)) else {
@@ -1161,9 +1154,20 @@ enum DoorEnd {
     Pause,
 }
 
+/// trace: D243. Stops where a whole number too big for the host's would reach a door.
+#[cold]
+fn check_host_wholes(bits: &[u64], first_argument: usize, heap: &Heap, compiled: &Compiled) -> Result<(), Stop> {
+    let crossings = compiled.door_arguments.get(first_argument..).unwrap_or(&[]);
+    for (&slot, _) in bits.iter().zip(crossings).filter(|(_, crossing)| matches!(crossing, Crossing::Int)) {
+        heap.host_whole(slot)?;
+    }
+    Ok(())
+}
+
 /// Calls a door from a script, outside the run loop, which keeps the loop small (D49, D51).
 #[inline(never)]
 #[allow(clippy::too_many_arguments)] // what a door's call reaches, each passed on its own
+#[allow(clippy::too_many_lines)] // one door's call from start to finish
 fn call_door(
     call_base: Register,
     site: u32,
@@ -1221,15 +1225,8 @@ fn call_door(
     let Some(bits) = registers.get(first..first + count) else {
         return Err(broken("a door's arguments outside their frame", pc));
     };
-    // trace: D243. A number too big for the host never reaches it.
     if door_site.plain && heap.has_wholes() {
-        let start = door_site.first_argument as usize;
-        let crossings = compiled.door_arguments.get(start..start + count).unwrap_or(&[]);
-        for (&slot, crossing) in bits.iter().zip(crossings) {
-            if matches!(crossing, Crossing::Int) {
-                heap_try!(heap.host_whole(slot));
-            }
-        }
+        check_host_wholes(bits, door_site.first_argument as usize, heap, compiled).map_err(|stop| (stop, pc))?;
     }
     match doors.call_door(door_site.door, bits, door_arguments) {
         DoorAnswer::Plain(bits) => {
@@ -1251,7 +1248,7 @@ fn call_door(
             };
             set!(call_base, bits);
         }
-        DoorAnswer::Value(value) => match plain_slot(&value, &door_site.result)
+        DoorAnswer::Value(value) => match plain_slot(&value, &door_site.result, heap)
             .map_or_else(|| to_slot(&value, &door_site.result, heap, layouts), Ok)
         {
             Ok(slot) => set!(call_base, slot),
@@ -1873,16 +1870,16 @@ fn run_in<const WIDE: bool>(
                 }
 
                 Instruction::EqualInt { to, left, right } => {
-                    set!(to, u64::from(plain_int!('slow, left) == int!(right)))
+                    set!(to, u64::from(plain_int!('slow, left) == int!(right)));
                 }
                 Instruction::NotEqualInt { to, left, right } => {
-                    set!(to, u64::from(plain_int!('slow, left) != int!(right)))
+                    set!(to, u64::from(plain_int!('slow, left) != int!(right)));
                 }
                 Instruction::LessInt { to, left, right } => {
-                    set!(to, u64::from(plain_int!('slow, left) < plain_int!('slow, right)))
+                    set!(to, u64::from(plain_int!('slow, left) < plain_int!('slow, right)));
                 }
                 Instruction::AtMostInt { to, left, right } => {
-                    set!(to, u64::from(plain_int!('slow, left) <= plain_int!('slow, right)))
+                    set!(to, u64::from(plain_int!('slow, left) <= plain_int!('slow, right)));
                 }
                 Instruction::EqualFloat { to, left, right } => set!(to, u64::from(float!(left) == float!(right))),
                 Instruction::NotEqualFloat { to, left, right } => set!(to, u64::from(float!(left) != float!(right))),

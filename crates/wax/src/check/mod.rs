@@ -798,13 +798,12 @@ impl<'a> Checker<'a> {
         let whole = place;
         let plain =
             self.program.types.measured(base).map_or_else(|| self.program.types.resolve(base), |(plain, _)| plain);
-        let (float, huge) = match plain {
-            INT => (false, false),
-            FLOAT => (true, false),
-            types::HUGE_INT => (false, true),
+        let float = match plain {
+            INT => false,
+            FLOAT => true,
             ERROR => return ERROR,
             types::DECIMAL | types::HUGE_DECIMAL => {
-                // D107 gives limits to an `Int` and a `Float`, and D115 to a `HugeInt`; nothing gives a decimal any.
+                // D107 gives limits to an `Int` and a `Float`; nothing gives a decimal any.
                 self.not_designed(place, "a limit on an exact number");
                 return ERROR;
             }
@@ -818,7 +817,7 @@ impl<'a> Checker<'a> {
                 return ERROR;
             }
         };
-        let mut limits = types::Limits { min: None, max: None, float, huge };
+        let mut limits = types::Limits { min: None, max: None, float };
         for (path, value) in settings {
             let setting = path.iter().map(|word| word.text).collect::<Vec<_>>().join(".");
             let place = path.first().map_or(whole, |word| word.place);
@@ -836,14 +835,7 @@ impl<'a> Checker<'a> {
                     return ERROR;
                 }
             };
-            // trace: D115. A `HugeInt`'s edges may be past an `Int`'s range.
-            let edge = if huge {
-                let Some(value) = self.plain_huge(value) else { return ERROR };
-                self.program.types.huge_edge(&value, clamp)
-            } else {
-                let Some(bits) = self.plain_number(value, float) else { return ERROR };
-                types::Edge { bits, clamp, big: false }
-            };
+            let Some(edge) = self.plain_edge(value, float, clamp) else { return ERROR };
             let slot = if is_min { &mut limits.min } else { &mut limits.max };
             if slot.is_some() {
                 let edge = if is_min { "lowest" } else { "highest" };
@@ -857,13 +849,11 @@ impl<'a> Checker<'a> {
             *slot = Some(edge);
         }
         if let (Some(min), Some(max)) = (limits.min, limits.max) {
-            let crossed = if huge {
-                let types = &self.program.types;
-                types.edge_value(min).compare(&types.edge_value(max)) == std::cmp::Ordering::Greater
-            } else if float {
+            let crossed = if float {
                 f64::from_bits(min.bits) > f64::from_bits(max.bits)
             } else {
-                min.bits.cast_signed() > max.bits.cast_signed()
+                let types = &self.program.types;
+                types.edge_value(min).compare(&types.edge_value(max)) == std::cmp::Ordering::Greater
             };
             if crossed {
                 self.refuse_why(
@@ -877,45 +867,9 @@ impl<'a> Checker<'a> {
         self.program.types.intern(Type::Ranged { base, limits })
     }
 
-    /// A `HugeInt`'s edge: an integer of any size written there, `-` allowed, or a top-level name made from one
-    /// with no `mut` (D107, D115).
-    fn plain_huge(&mut self, expression: &syntax::Expression<'a>) -> Option<crate::big::Big> {
-        let written = match &expression.kind {
-            syntax::ExpressionKind::Name(name) => {
-                if let Some(&global) = self.globals.get(name) {
-                    self.mark_read(global);
-                }
-                let Some(value) = self.plain_names.get(name).copied() else {
-                    self.refuse_why(
-                        expression.place,
-                        format!("`{name}` isn't an immutable top-level variable made from a number written out"),
-                        "a number's limits are known while loading: a number written there, or an immutable top-level variable made from one.",
-                    );
-                    return None;
-                };
-                value
-            }
-            _ => expression,
-        };
-        let checked = self.expression(written, Some(types::HUGE_INT));
-        match &checked.kind {
-            ExpressionKind::Number(crate::decimal::Number::Huge(value)) => Some(value.clone()),
-            ExpressionKind::Int(value) => Some(crate::big::Big::from_i64(*value)),
-            ExpressionKind::Error => None,
-            _ => {
-                self.refuse_why(
-                    expression.place,
-                    "this number's limit has to be a whole number, written out",
-                    "a number's limits are known while loading, and are of its own type.",
-                );
-                None
-            }
-        }
-    }
-
     /// A ranged number's edge: a number written there, `-` allowed, or a top-level name made from one with no `mut`,
-    /// an `Int` or a `Float` as the type is (D103, D107). Gives its bits.
-    fn plain_number(&mut self, expression: &syntax::Expression<'a>, float: bool) -> Option<u64> {
+    /// an `Int` of any size or a `Float` as the type is (D103, D107, D115).
+    fn plain_edge(&mut self, expression: &syntax::Expression<'a>, float: bool, clamp: bool) -> Option<types::Edge> {
         let written = match &expression.kind {
             syntax::ExpressionKind::Name(name) => {
                 if let Some(&global) = self.globals.get(name) {
@@ -935,8 +889,11 @@ impl<'a> Checker<'a> {
         };
         let checked = self.expression(written, Some(if float { FLOAT } else { INT }));
         match (&checked.kind, float) {
-            (ExpressionKind::Int(value), false) => Some(value.cast_unsigned()),
-            (ExpressionKind::Float(value), true) => Some(value.to_bits()),
+            (ExpressionKind::Int(value), false) => Some(types::Edge { bits: value.cast_unsigned(), clamp, big: false }),
+            (ExpressionKind::Number(crate::decimal::Number::Huge(value)), false) => {
+                Some(self.program.types.whole_edge(value, clamp))
+            }
+            (ExpressionKind::Float(value), true) => Some(types::Edge { bits: value.to_bits(), clamp, big: false }),
             (ExpressionKind::Error, _) => None,
             _ => {
                 let wanted = if float { "a number with a point" } else { "a whole number" };
@@ -1011,7 +968,7 @@ impl<'a> Checker<'a> {
             if let Ok(value) = digits.parse::<i64>() {
                 Some(value)
             } else {
-                self.refuse(expression.place, format!("`{digits}` is too big for a whole number"));
+                self.refuse(expression.place, format!("`{digits}` is too big for a limit"));
                 None
             }
         } else {
@@ -3865,7 +3822,6 @@ impl<'a> Checker<'a> {
             HostType::Float => FLOAT,
             HostType::Bool => BOOL,
             HostType::Text => TEXT,
-            HostType::HugeInt => types::HUGE_INT,
             HostType::Decimal => types::DECIMAL,
             HostType::HugeDecimal => types::HUGE_DECIMAL,
             HostType::List(item) => {
@@ -4038,7 +3994,7 @@ fn edge_passed(types: &types::TypeTable, value: &ExpressionKind, edge: types::Ed
             Some(order) => order,
             None => return false,
         },
-        // trace: D115. A `HugeInt` written out is seen too.
+        // trace: D115, D243. One past 64 bits is seen too.
         ExpressionKind::Number(crate::decimal::Number::Huge(number)) => number.compare(&types.edge_value(edge)),
         _ => return false,
     };
@@ -4236,16 +4192,12 @@ pub(crate) mod tests {
         let call = "proc two `0`\n    return 2\nend\ntwo()\n";
         assert_eq!(
             whats(call),
-            vec![
-                "refused: this call gives a whole number, like `5` (`Int`, 64-bit two's complement), but nothing uses it"
-            ]
+            vec!["refused: this call gives a whole number, like `5` (`Int`, any size), but nothing uses it"]
         );
         assert!(whats("proc two `0`\n    return 2\nend\nunused dropped = two()\n").is_empty());
         assert_eq!(
             whats("score = 1\nscore + 1\n"),
-            vec![
-                "refused: this line works out a whole number, like `5` (`Int`, 64-bit two's complement), but nothing uses it"
-            ]
+            vec!["refused: this line works out a whole number, like `5` (`Int`, any size), but nothing uses it"]
         );
         let parameter = "results = {3}\nproc best(results `{0}`) `0`\n    return results.len\nend\nshow_msg(results.len as `\"\"`)\n";
         assert_eq!(
@@ -4343,7 +4295,7 @@ pub(crate) mod tests {
         assert_eq!(
             whats("proc double(n `0`)\n    return n * 2\nend\n"),
             vec![
-                "refused: this `return` gives back a whole number, like `5` (`Int`, 64-bit two's complement), but the procedure's first line doesn't say so"
+                "refused: this `return` gives back a whole number, like `5` (`Int`, any size), but the procedure's first line doesn't say so"
             ]
         );
         assert!(whats("proc add(a `0`, b `0`) `0`\n    return a + b\nend\nshow_msg(\"{add(1, 2)}\")\n").len() == 1);
@@ -4370,7 +4322,7 @@ pub(crate) mod tests {
         assert_eq!(
             messages,
             vec![
-                "refused: this `return` gives text in quotes, like `\"hi\"` (`Text`, Unicode 17 in UTF-8), but the procedure gives a whole number, like `5` (`Int`, 64-bit two's complement)"
+                "refused: this `return` gives text in quotes, like `\"hi\"` (`Text`, Unicode 17 in UTF-8), but the procedure gives a whole number, like `5` (`Int`, any size)"
             ]
         );
     }

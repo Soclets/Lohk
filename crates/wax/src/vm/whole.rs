@@ -29,6 +29,9 @@ const OTHER_BANDS: std::ops::RangeInclusive<u32> = 0x4000_0000..=0x7FFF_FFFF;
 /// The fewest bytes of new numbers before the ones nothing uses are looked for.
 const LEAST_FRESH: usize = 16 * 1024;
 
+/// How many slots' looking each call pays for.
+const LOOKED_PER_CALL: usize = 64;
+
 /// The whole numbers a script holds past 64 bits.
 #[derive(Clone, Debug, Default)]
 pub struct Wholes {
@@ -39,6 +42,9 @@ pub struct Wholes {
     /// What the numbers kept since unused ones were last let go cost, and how much of it is enough to look again.
     fresh: usize,
     enough: usize,
+    /// How many slots were looked at then, and how much of looking again the calls since have paid for.
+    looked: usize,
+    paid: usize,
 }
 
 /// A slot of a whole number, read.
@@ -189,6 +195,16 @@ impl Heap {
         self.wholes.as_ref().is_some_and(|wholes| wholes.fresh >= wholes.enough)
     }
 
+    /// Whether to look for unused numbers now that a call is over. Every call pays for [`LOOKED_PER_CALL`] slots, so
+    /// a script with little on its heap looks after each one, and one with much never slows its calls down.
+    #[must_use]
+    pub fn wholes_due_after_call(&mut self) -> bool {
+        self.wholes.as_mut().is_some_and(|wholes| {
+            wholes.paid = wholes.paid.saturating_add(LOOKED_PER_CALL);
+            wholes.paid >= wholes.looked
+        })
+    }
+
     /// Calls `look` with every slot inside the heap that may hold an `Int`.
     fn each_plain_slot(&self, look: &mut impl FnMut(u64)) {
         for object in self.objects() {
@@ -301,6 +317,7 @@ impl Machine {
         let worth = left.max(looked.saturating_mul(super::heap::SLOT_COST)).max(LEAST_FRESH);
         wholes.enough = worth.min(self.heap.room_left() / 8).max(1024);
         wholes.fresh = 0;
+        (wholes.looked, wholes.paid) = (looked, 0);
         self.heap.wholes = Some(wholes);
     }
 }

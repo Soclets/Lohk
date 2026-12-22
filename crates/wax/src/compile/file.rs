@@ -1025,7 +1025,6 @@ fn write_crossing(crossing: &Crossing, out: &mut Writer) {
         Crossing::Float => out.u8(2),
         Crossing::Bool => out.u8(3),
         Crossing::Text => out.u8(4),
-        Crossing::HugeInt => out.u8(5),
         Crossing::Decimal => out.u8(6),
         Crossing::HugeDecimal => out.u8(7),
         Crossing::List(item) => {
@@ -1099,7 +1098,6 @@ fn read_crossing_inside(input: &mut Reader, depth: u32) -> Result<Crossing, File
         2 => Crossing::Float,
         3 => Crossing::Bool,
         4 => Crossing::Text,
-        5 => Crossing::HugeInt,
         6 => Crossing::Decimal,
         7 => Crossing::HugeDecimal,
         8 => Crossing::List(Box::new(read_crossing(input, depth + 1)?)),
@@ -1203,7 +1201,6 @@ pub(crate) fn write_limits(limits: Limits, out: &mut Writer) {
         }
     }
     out.flag(limits.float);
-    out.flag(limits.huge);
 }
 
 pub(crate) fn read_limits(input: &mut Reader) -> Result<Limits, FileError> {
@@ -1215,7 +1212,7 @@ pub(crate) fn read_limits(input: &mut Reader) -> Result<Limits, FileError> {
         })
     };
     let (min, max) = (edge()?, edge()?);
-    Ok(Limits { min, max, float: input.flag()?, huge: input.flag()? })
+    Ok(Limits { min, max, float: input.flag()? })
 }
 
 fn write_number(number: &Number, out: &mut Writer) {
@@ -1262,7 +1259,6 @@ fn write_conversion(conversion: NumberConversion, out: &mut Writer) {
         NumberType::Int => 0,
         NumberType::Float => 1,
         NumberType::Text => 2,
-        NumberType::Huge => 3,
         NumberType::Decimal => 4,
         NumberType::HugeDecimal => 5,
     };
@@ -1292,7 +1288,6 @@ fn read_conversion(input: &mut Reader) -> Result<NumberConversion, FileError> {
             0 => NumberType::Int,
             1 => NumberType::Float,
             2 => NumberType::Text,
-            3 => NumberType::Huge,
             4 => NumberType::Decimal,
             5 => NumberType::HugeDecimal,
             _ => return Err(FileError::Damaged("a number type that isn't one")),
@@ -1331,10 +1326,6 @@ fn write_value(value: &Value, out: &mut Writer) {
         Value::Text(text) => {
             out.u8(4);
             out.text(text);
-        }
-        Value::HugeInt(value) => {
-            out.u8(5);
-            write_number(&Number::Huge(value.clone()), out);
         }
         Value::Decimal(value) => {
             out.u8(6);
@@ -1407,10 +1398,6 @@ fn read_value(input: &mut Reader, depth: u32) -> Result<Value, FileError> {
         2 => Value::Float(f64::from_bits(input.u64()?)),
         3 => Value::Bool(input.flag()?),
         4 => Value::Text(input.text()?),
-        5 => match number(input, 0)? {
-            Number::Huge(value) => Value::HugeInt(value),
-            _ => return Err(FileError::Damaged("a number of the wrong type")),
-        },
         6 => match number(input, 1)? {
             Number::Decimal(value) => Value::Decimal(value),
             _ => return Err(FileError::Damaged("a number of the wrong type")),

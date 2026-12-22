@@ -1,4 +1,4 @@
-//! Running operations and conversions on `HugeInt`s, `Decimal`s and `HugeDecimal`s (D115, D116, D126, D127), all
+//! Running operations and conversions on exact numbers (D116, D126, D127) and whole ones of any size (D243), all
 //! kept out of the run loop. Each makes a new number: the ones it reads are never changed. Work and memory are
 //! counted before anything big is worked out, so a script can't freeze or flood its host with one (D14).
 
@@ -81,7 +81,7 @@ fn decimal_stop(error: NumberError, when: String) -> Stop {
 /// A failed check, the memory cap or the step budget being reached, or a bug in Wax.
 #[inline(never)]
 pub fn operation(code: u8, registers: &[u64], left: Register, right: Register, heap: &mut Heap) -> Result<u64, Stop> {
-    if let Some(slot) = small_int_operation(code, registers, left, right, heap)? {
+    if let Some(slot) = huge_decimal_operation(code, registers, left, right, heap)? {
         return Ok(slot);
     }
     match worked_out(code, registers, left, right, heap)? {
@@ -93,12 +93,11 @@ pub fn operation(code: u8, registers: &[u64], left: Register, right: Register, h
     }
 }
 
-/// trace: D14, D115, D116, Building rule 5. `+`, `-` or `*` on two `HugeInt`s or two `HugeDecimal`s, the commonest
-/// big-number operations in a script, done as `worked_out` and `two` do them, with the same work counted before and
+/// trace: D14, D115, D116, Building rule 5. `+`, `-` or `*` on two `HugeDecimal`s, done as `worked_out` and `two` do them, with the same work counted before and
 /// after and the same answer, but each number looked at once. Nothing, for the general way, for anything else, and
 /// for a product that might not fit the memory left, so that it stops exactly as it would.
 #[inline]
-fn small_int_operation(
+fn huge_decimal_operation(
     code: u8,
     registers: &[u64],
     left: Register,
@@ -108,8 +107,7 @@ fn small_int_operation(
     let int_right = code & op::INT_RIGHT != 0;
     let plain = code & !op::INT_RIGHT;
     let operation = plain % op::TYPE;
-    let dividing = matches!(operation, op::DIVIDE_FLOOR | op::DIVIDE_TRUNC | op::REMAINDER_FLOOR | op::REMAINDER_TRUNC);
-    if plain / op::TYPE == 1 || !(dividing || matches!(operation, op::ADD | op::SUBTRACT | op::MULTIPLY)) {
+    if plain / op::TYPE == 1 || !matches!(operation, op::ADD | op::SUBTRACT | op::MULTIPLY) {
         return Ok(None);
     }
     let (Some(&left_slot), Some(&right_slot)) = (registers.get(usize::from(left)), registers.get(usize::from(right)))
@@ -133,21 +131,6 @@ fn small_int_operation(
         }
         let work = pieces(first).saturating_add(if int_right { 1 } else { pieces(second) }).saturating_pow(2);
         let answer = match (first, second, operation) {
-            // `div` and `rem` on `HugeInt`s, as `two` does them; dividing by zero is left to it, for its message.
-            (NumberRef::Huge(first), NumberRef::Huge(second), _) if dividing => {
-                let floor = matches!(operation, op::DIVIDE_FLOOR | op::REMAINDER_FLOOR);
-                let divided = if floor { first.divide_floor(second) } else { first.divide_truncating(second) };
-                let Some((quotient, rest)) = divided else { return Ok(None) };
-                Number::Huge(if matches!(operation, op::REMAINDER_FLOOR | op::REMAINDER_TRUNC) {
-                    rest
-                } else {
-                    quotient
-                })
-            }
-            (_, _, _) if dividing => return Ok(None),
-            (NumberRef::Huge(first), NumberRef::Huge(second), op::ADD) => Number::Huge(first.add(second)),
-            (NumberRef::Huge(first), NumberRef::Huge(second), op::SUBTRACT) => Number::Huge(first.subtract(second)),
-            (NumberRef::Huge(first), NumberRef::Huge(second), _) => Number::Huge(first.multiply(second)),
             (NumberRef::HugeDecimal(first), NumberRef::HugeDecimal(second), op::ADD) => {
                 Number::HugeDecimal(first.add(second))
             }
@@ -210,8 +193,7 @@ fn number_ref(number: &Number) -> NumberRef<'_> {
 }
 
 /// trace: D15, Building rule 5. Runs a `NumberUpdate`: `target = target op right`, giving the target's slot after.
-/// Adding to, taking from, or multiplying by a plain `Int` a `HugeInt` held by nothing else changes it where it
-/// is; any other operation's answer takes the old number's place when nothing else holds it.
+/// Adding to, taking from, or multiplying a `HugeDecimal` held by nothing else changes it where it is; any other operation's answer takes the old number's place when nothing else holds it.
 ///
 /// # Errors
 ///
@@ -225,7 +207,7 @@ pub fn update(code: u8, registers: &[u64], target: Register, right: Register, he
     let int_right = code & op::INT_RIGHT != 0;
     let operation = (code & !op::INT_RIGHT) % op::TYPE;
     let kind = (code & !op::INT_RIGHT) / op::TYPE;
-    // Adding, taking away, or multiplying by a number with few digits, of a `HugeInt` or a `HugeDecimal`.
+    // Adding, taking away, or multiplying by a number with few digits, of a `HugeDecimal`.
     let in_place = kind != 1
         && (!int_right || matches!(heap.whole(right_slot), Whole::Slot(_)))
         && matches!(operation, op::ADD | op::SUBTRACT | op::MULTIPLY)
@@ -239,18 +221,6 @@ pub fn update(code: u8, registers: &[u64], target: Register, right: Register, he
         let whole = right_slot.cast_signed();
         let subtract = operation == op::SUBTRACT;
         let changed = heap.change_number(target_slot, other, |number, other| match (number, other) {
-            (Number::Huge(value), Some(Number::Huge(other))) if operation != op::MULTIPLY => {
-                value.add_in_place(other, subtract);
-                true
-            }
-            (Number::Huge(value), None) if operation == op::MULTIPLY => {
-                value.multiply_in_place(whole);
-                true
-            }
-            (Number::Huge(value), None) => {
-                value.add_in_place(&Big::from_i64(whole), subtract);
-                true
-            }
             (Number::HugeDecimal(value), Some(Number::HugeDecimal(other))) if operation == op::MULTIPLY => {
                 value.multiply_in_place(other)
             }
@@ -330,10 +300,8 @@ fn worked_out(code: u8, registers: &[u64], left: Register, right: Register, heap
 fn one(operation: u8, value: NumberRef<'_>) -> Result<Answer, Stop> {
     let when = || format!("`sqrt({})`", number_text(value));
     Ok(Answer::Number(match (operation, value) {
-        (op::NEGATE, NumberRef::Huge(value)) => Number::Huge(value.negated()),
         (op::NEGATE, NumberRef::Decimal(value)) => Number::Decimal(value.negated()),
         (op::NEGATE, NumberRef::HugeDecimal(value)) => Number::HugeDecimal(value.negated()),
-        (op::ABS, NumberRef::Huge(value)) => Number::Huge(value.abs()),
         (op::ABS, NumberRef::Decimal(value)) => Number::Decimal(value.abs()),
         (op::ABS, NumberRef::HugeDecimal(value)) => Number::HugeDecimal(value.abs()),
         (op::SQRT, NumberRef::Decimal(value)) => {
@@ -529,11 +497,7 @@ pub fn convert(conversion: NumberConversion, failure: u16, slot: u64, heap: &mut
             let length = heap.text(slot).map_err(Stop::from)?.len() as u64;
             afford(heap, (length / 8).saturating_add(1).saturating_pow(2))?;
             let text = heap.text(slot).map_err(Stop::from)?;
-            let read = match conversion.to {
-                NumberType::Huge => read_int(text).map(HugeDecimal::from_big),
-                _ => HugeDecimal::from_text(text),
-            };
-            match read {
+            match HugeDecimal::from_text(text) {
                 Some(read) => Number::HugeDecimal(read),
                 None => return fail,
             }
@@ -565,7 +529,6 @@ pub fn convert(conversion: NumberConversion, failure: u16, slot: u64, heap: &mut
             });
         }
         NumberType::Text => return Err(internal("a number conversion to text")),
-        NumberType::Huge => Number::Huge(whole(rounding)),
         NumberType::Decimal => match number {
             Number::Decimal(decimal) => Number::Decimal(decimal),
             _ => match Decimal::rounded(&value) {
@@ -601,47 +564,6 @@ fn read_int(text: &str) -> Option<Big> {
 #[must_use]
 pub fn with_places(number: NumberRef<'_>, places: u8) -> String {
     exact(number).with_places(places)
-}
-
-/// trace: D107, D115, D128. A `HugeInt` landing where its type has limits: stopped past a hard edge, or pulled
-/// back to a `.clamp` edge as a new number, the old one let go of.
-///
-/// # Errors
-///
-/// A hard edge passed, the memory cap, or a bug in Wax.
-pub fn land(
-    slot: u64,
-    limits: &crate::check::types::Limits,
-    types: &crate::check::types::TypeTable,
-    heap: &mut Heap,
-    layouts: &[crate::compile::bytecode::Layout],
-) -> Result<u64, Stop> {
-    let NumberRef::Huge(value) = heap.number(slot).map_err(Stop::from)? else {
-        return Err(internal("a ranged `HugeInt` that isn't one"));
-    };
-    for (edge, is_min) in [(limits.min, true), (limits.max, false)] {
-        let Some(edge) = edge else { continue };
-        // trace: D115. An edge may be past an `Int`'s range.
-        let edge_value = types.edge_value(edge);
-        let order = value.compare(&edge_value);
-        let outside = if is_min { order == Ordering::Less } else { order == Ordering::Greater };
-        if !outside {
-            continue;
-        }
-        if edge.clamp {
-            let made = heap.new_number(Number::Huge(edge_value)).map_err(Stop::from)?;
-            heap.release(slot, layouts);
-            return Ok(made);
-        }
-        let (word, side) = if is_min { ("min", "below") } else { ("max", "above") };
-        let edge_text = edge_value.to_decimal();
-        return Err(failed(
-            &format!("this value is {side} its type's `{word}: {edge_text}`"),
-            format!("`{}` lands where the type says `{word}: {edge_text}`", value.to_decimal()),
-            "a ranged number's `min:` and `max:` are hard limits; `min.clamp:` and `max.clamp:` pull a value back instead.",
-        ));
-    }
-    Ok(slot)
 }
 
 // ---- whole numbers of any size (D243) ----

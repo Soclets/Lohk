@@ -258,7 +258,6 @@ fn value_fits(value: &Value, crossing: &Crossing, depth: usize) -> bool {
         | (Value::Float(_), Crossing::Float)
         | (Value::Bool(_), Crossing::Bool)
         | (Value::Text(_), Crossing::Text)
-        | (Value::HugeInt(_), Crossing::HugeInt)
         | (Value::Decimal(_), Crossing::Decimal)
         | (Value::HugeDecimal(_), Crossing::HugeDecimal)
         | (_, Crossing::Itself { .. }) => true,
@@ -290,7 +289,6 @@ fn fits(host: &HostType, crossing: &Crossing) -> bool {
         | (HostType::Float, Crossing::Float)
         | (HostType::Bool, Crossing::Bool)
         | (HostType::Text, Crossing::Text)
-        | (HostType::HugeInt, Crossing::HugeInt)
         | (HostType::Decimal, Crossing::Decimal)
         | (HostType::HugeDecimal, Crossing::HugeDecimal) => true,
         (HostType::Measured { base, .. }, crossing) => fits(base, crossing),
@@ -708,6 +706,9 @@ impl Script {
         match outcome {
             Ok(Outcome::Finished) => {
                 task.finish(&mut self.machine.heap);
+                if self.machine.heap.has_wholes() {
+                    self.let_go_of_wholes(None);
+                }
                 // The top level's room is where the first call runs.
                 self.spare_task = Some(task);
                 Ok(())
@@ -965,7 +966,7 @@ impl Script {
             };
             let Some(value) = value else { continue };
             let crossing = &parameter.crossing;
-            let slot = match plain_slot(value, crossing) {
+            let slot = match plain_slot(value, crossing, &self.machine.heap) {
                 Some(slot) => Ok(slot),
                 None => to_slot(value, crossing, &mut self.machine.heap, &self.compiled.layouts),
             };
@@ -1118,6 +1119,8 @@ impl Script {
                 Ok(Called::Paused(id))
             }
             Ok(Outcome::Finished) => {
+                // Where the procedure returned, for a value that can't go to the host.
+                let returned_at = running.task.pc;
                 // trace: D226. Each `mut` parameter's value goes back to the host with the result.
                 let mut changed = Vec::new();
                 for (position, parameter) in procedure.parameters.iter().enumerate().filter(|(_, found)| found.lent) {
@@ -1131,7 +1134,7 @@ impl Script {
                     }
                     match value {
                         Ok(value) => changed.push(value),
-                        Err(error) => return Err(self.stop(Stop::from(error), 0)),
+                        Err(error) => return Err(self.stop(Stop::from(error), returned_at)),
                     }
                 }
                 self.changed = changed;
@@ -1149,7 +1152,7 @@ impl Script {
                 self.end_task(&mut running, reuse);
                 match value {
                     Ok(value) => Ok(Called::Finished(value)),
-                    Err(error) => Err(self.stop(Stop::from(error), 0)),
+                    Err(error) => Err(self.stop(Stop::from(error), returned_at)),
                 }
             }
             Ok(Outcome::Widen { .. }) => {
@@ -1208,6 +1211,9 @@ impl Script {
 
     fn end_task(&mut self, running: &mut Running, reuse: Option<TaskId>) {
         running.task.finish(&mut self.machine.heap);
+        if self.machine.heap.has_wholes() {
+            self.let_go_of_wholes(reuse);
+        }
         // Its room is kept for the next call, unless one is kept already.
         if self.spare_task.is_none() {
             self.spare_task = Some(std::mem::take(&mut running.task));
@@ -1215,6 +1221,29 @@ impl Script {
         if let Some(id) = reuse {
             self.retire(id);
         }
+    }
+
+    /// trace: D15, D243. Lets go of the big whole numbers a call made and nothing holds once it's over, when enough
+    /// calls have paid for looking, so that a script that holds none any more runs in the quick loop again.
+    #[cold]
+    #[inline(never)]
+    fn let_go_of_wholes(&mut self, over: Option<TaskId>) {
+        if self.machine.heap.wholes_due_after_call() {
+            self.let_go_now(over);
+        }
+    }
+
+    /// Lets go of every big whole number nothing holds, but for a task that's `over`.
+    fn let_go_now(&mut self, over: Option<TaskId>) {
+        if !self.machine.heap.has_wholes() {
+            return;
+        }
+        let over = over.map(|id| id.index as usize);
+        let parked = self.tasks.iter().enumerate().filter(|(index, _)| Some(*index) != over);
+        let stacks: Vec<&[u64]> =
+            parked.filter_map(|(_, slot)| slot.running.as_ref()).map(|running| running.task.stack.as_slice()).collect();
+        // It fails only when there's no band to pick, which is already picked here.
+        let _ = self.machine.widen(&stacks);
     }
 
     /// Frees a task's place, so its `TaskId` can't be used again.
@@ -1266,7 +1295,7 @@ impl Script {
             let plain = running.and_then(|running| {
                 let waiting = running.task.waiting?;
                 let site = compiled.door_sites.get(waiting.site as usize)?;
-                let slot = plain_slot(value, &site.result)?;
+                let slot = plain_slot(value, &site.result, &machine.heap)?;
                 *running.task.stack.get_mut(waiting.slot)? = slot;
                 running.task.waiting = None;
                 Some(running)
@@ -1281,6 +1310,12 @@ impl Script {
         };
         match in_place {
             Some(Ok(Outcome::Paused)) => return Ok(Called::Paused(task)),
+            // trace: D243. It goes on out of its place, as any run that has to be made ready does.
+            Some(Ok(Outcome::Widen { steps_left })) => {
+                let mut running = self.take_task(task)?;
+                let outcome = self.widen(&running.task).and_then(|()| self.run(&mut running.task, steps_left, false));
+                return self.settle(outcome, running, Some(task));
+            }
             Some(outcome) => {
                 let running = self.take_task(task)?;
                 return self.settle(outcome, running, Some(task));
@@ -1661,6 +1696,13 @@ impl Script {
     #[must_use]
     pub fn memory_in_use(&self) -> usize {
         self.machine.heap.in_use()
+    }
+
+    /// Lets go of every whole number past 64 bits that nothing holds any more, which a script does by itself from time
+    /// to time (D243). It's for tests and the fuzzer, which measure what a call leaves behind.
+    #[doc(hidden)]
+    pub fn let_go_of_unused(&mut self) {
+        self.let_go_now(None);
     }
 
     /// Checks the script's own bookkeeping: that every heap value's count of holders is exactly who holds it

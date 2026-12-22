@@ -403,11 +403,9 @@ impl<'p> Compiler<'p> {
         }
     }
 
-    /// trace: D115, D116. Which of the number types on the heap a type is: 0 for `HugeInt`, 1 for `Decimal`, 2
-    /// for `HugeDecimal`.
+    /// trace: D116. Which of the number types on the heap a type is: 1 for `Decimal`, 2 for `HugeDecimal`.
     fn number_kind(&self, type_id: TypeId) -> Option<u8> {
         match self.kind(type_id) {
-            Type::HugeInt => Some(0),
             Type::Decimal => Some(1),
             Type::HugeDecimal => Some(2),
             _ => None,
@@ -415,12 +413,12 @@ impl<'p> Compiler<'p> {
     }
 
     fn number_operation(&mut self, operation: u8, type_id: TypeId, to: Register, left: Register, right: Register) {
-        let kind = self.number_kind(type_id).unwrap_or(0);
+        let kind = self.number_kind(type_id).unwrap_or(1);
         let operation = kind * number_operation::TYPE + operation;
         self.emit(Instruction::NumberOperation { to, left, right, operation });
     }
 
-    /// trace: D115, D116, D127. Maths and comparisons on `HugeInt`s, `Decimal`s and `HugeDecimal`s.
+    /// trace: D115, D116, D127. Maths and comparisons on `Decimal`s and `HugeDecimal`s.
     fn number_binary(
         &mut self,
         operator: BinaryOperator,
@@ -456,7 +454,7 @@ impl<'p> Compiler<'p> {
                 BinaryOperator::AtMost => number_operation::AT_MOST,
                 _ => return self.internal("an operator in the wrong place"),
             };
-            let kind = self.number_kind(type_id).unwrap_or(0);
+            let kind = self.number_kind(type_id).unwrap_or(1);
             let operation = kind * number_operation::TYPE + operation + number_operation::INT_RIGHT;
             self.emit(Instruction::NumberOperation { to, left, right, operation });
             return;
@@ -535,7 +533,6 @@ impl<'p> Compiler<'p> {
             } => Some(self.value(value)),
             ExpressionKind::Number(number) => {
                 let whole = match number {
-                    Number::Huge(value) => value.to_i64(),
                     Number::Decimal(value) if value.exponent == 0 && !(value.negative && value.coefficient == 0) => {
                         i64::try_from(value.coefficient).ok().map(|whole| if value.negative { -whole } else { whole })
                     }
@@ -638,7 +635,6 @@ impl<'p> Compiler<'p> {
             Type::Float => Crossing::Float,
             Type::Bool => Crossing::Bool,
             Type::Text => Crossing::Text,
-            Type::HugeInt => Crossing::HugeInt,
             Type::Decimal => Crossing::Decimal,
             Type::HugeDecimal => Crossing::HugeDecimal,
             Type::List { item, .. } | Type::Array { item, .. } => Crossing::List(Box::new(self.crossing(item))),
@@ -2061,8 +2057,6 @@ impl<'p> Compiler<'p> {
                         let (left, right) = (self.value(left), self.value(right));
                         self.release_on_exit(0, None);
                         self.place = statement.place;
-                        let index = u32::try_from(self.here()).unwrap_or(u32::MAX);
-                        self.out.fused_places.push((index, value.place));
                         self.emit(Instruction::ReturnAddInt { left, right });
                         self.function.held.truncate(held_mark);
                         return;
@@ -2720,7 +2714,7 @@ impl<'p> Compiler<'p> {
                         && to != 0
                         && u32::from(to) + 1 == self.function.next
                         && !self.function.held.contains(&to);
-                if let Some((number, from, add, maths)) = self.call_adding(*procedure, arguments) {
+                if let Some((number, from, add)) = self.call_adding(*procedure, arguments) {
                     // The argument's maths and the call, as one instruction (see `call_adding`).
                     let base = if in_place {
                         self.allocate_many(1);
@@ -2729,8 +2723,6 @@ impl<'p> Compiler<'p> {
                         self.allocate_many(2)
                     };
                     self.place = expression.place;
-                    let index = u32::try_from(self.here()).unwrap_or(u32::MAX);
-                    self.out.fused_places.push((index, maths));
                     self.emit(Instruction::CallAdding { base, procedure: number, from, add });
                     // trace: D203. Under the debugger, any procedure can pause at a breakpoint inside it.
                     if can_pause || self.debug.is_some() {
@@ -2913,6 +2905,16 @@ impl<'p> Compiler<'p> {
                     }
                 }
             }
+            // trace: D243
+            ExpressionKind::Number(Number::Huge(value)) => {
+                let site = u16::try_from(self.out.wholes.len()).unwrap_or(u16::MAX);
+                if site == u16::MAX {
+                    self.too_big("whole numbers past 64 bits written out");
+                }
+                self.out.wholes.push(value.clone());
+                self.emit(Instruction::LoadWhole { to, site });
+                false
+            }
             ExpressionKind::Number(number) => {
                 let site = u16::try_from(self.out.numbers.len()).unwrap_or(u16::MAX);
                 if site == u16::MAX {
@@ -2978,7 +2980,7 @@ impl<'p> Compiler<'p> {
             }
             ExpressionKind::Binary { operator, left, right } => {
                 self.binary(*operator, left, right, expression, to);
-                // Maths on `HugeInt`s and decimals makes a new number, which is the caller's to let go of.
+                // Maths on exact numbers makes a new number, which is the caller's to let go of.
                 self.number_kind(expression.type_id).is_some()
             }
             ExpressionKind::ShowPlaces { value, places } => {
@@ -3207,13 +3209,7 @@ impl<'p> Compiler<'p> {
             }
             // trace: D107, D128. The value is checked, or pulled back, as it lands.
             ExpressionKind::Land { value, target } => {
-                let mut held = self.value_into(value, to);
-                // A `HugeInt` pulled back to its edge is a new number in place of the old, which only an owner
-                // can let go of (D115).
-                if !held && self.program.types.limits(*target).is_some_and(|limits| limits.huge) {
-                    self.emit(Instruction::Retain { register: to });
-                    held = true;
-                }
+                let held = self.value_into(value, to);
                 self.check_limits(*target, to);
                 held
             }
@@ -3503,7 +3499,7 @@ impl<'p> Compiler<'p> {
         &mut self,
         procedure: crate::check::tree::ProcedureId,
         arguments: &[Expression],
-    ) -> Option<(u16, Register, i8, Place)> {
+    ) -> Option<(u16, Register, i8)> {
         let [argument] = arguments else { return None };
         let number = u16::try_from(procedure.0).ok()?;
         let ExpressionKind::Binary { operator, left, right, .. } = &argument.kind else { return None };
@@ -3518,7 +3514,7 @@ impl<'p> Compiler<'p> {
             _ => return None,
         };
         let from = self.value(left);
-        Some((number, from, add, argument.place))
+        Some((number, from, add))
     }
 
     /// Lines a call's arguments up after the register its result comes back in, giving that register.

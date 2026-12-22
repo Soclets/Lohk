@@ -14,8 +14,6 @@ pub enum HostType {
     Bool,
     /// `Text`, Rust's `String`.
     Text,
-    /// `HugeInt`, [`crate::big::Big`] (D115).
-    HugeInt,
     /// `Decimal`, [`crate::decimal::Decimal`] (D116).
     Decimal,
     /// `HugeDecimal`, [`crate::decimal::HugeDecimal`] (D116).

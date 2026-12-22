@@ -398,7 +398,7 @@ impl Heap {
         }
     }
 
-    /// trace: D15, Building rule 5. Changes a `HugeInt` or `HugeDecimal` held by nothing else where it is, with
+    /// trace: D15, Building rule 5. Changes a `HugeDecimal` held by nothing else where it is, with
     /// the number in `other` to read when there's one, counting what it costs afterwards. `change` says whether it
     /// could. Nothing when it couldn't, the target is shared or isn't one of those, or `other` is the target itself.
     ///

@@ -261,12 +261,14 @@ fn d14_a_script_past_its_memory_cap_stops() -> Result<(), Box<dyn std::error::Er
 #[test]
 fn d17_a_failed_check_stops_the_script_at_its_exact_line() -> Result<(), Box<dyn std::error::Error>> {
     let (mut script, _world) = load()?;
-    let Err(Error::Stopped(message)) = script.call::<i64>("overflow", (2,)) else { panic!("the sum should overflow") };
+    let Err(Error::Stopped(message)) = script.call::<i64>("overflow", (2,)) else {
+        panic!("the number should be too big for the host")
+    };
     assert_eq!(
         message.text(),
-        "check failed: goblin.wax:57:12, line 57 column 12\n 57 |     return n * 9223372036854775807\n    |            ^^^^^^^^^^^^^^^^^^^^^^^\n \
-         what:    the result is too big for a whole number\n when:    `2 * 9223372036854775807`\n \
-         why:     a whole number (`Int`, 64-bit two's complement) goes from -9223372036854775808 up to 9223372036854775807.\n"
+        "check failed: goblin.wax:57:5, line 57 column 5\n 57 |     return n * 9223372036854775807\n    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n \
+         what:    this whole number is too big to go to the host\n when:    it's `18446744073709551614`\n \
+         why:     a host's whole numbers go from -9223372036854775808 up to 9223372036854775807; a script's own can be any size.\n"
     );
     Ok(())
 }
