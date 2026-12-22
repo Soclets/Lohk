@@ -83,7 +83,8 @@ known while loading (D103).
 
 ## Units
 
-Units are optional: an `Int` or a `Float` can carry one, as Cyborg's do, and nothing is ever required to (D111):
+Units are optional: any number can carry one, as `2.0 secs` or `exactly 4.99 dollars`, as Cyborg's do, and nothing is
+ever required to (D111, D244):
 
 ```
 wait(2 secs)

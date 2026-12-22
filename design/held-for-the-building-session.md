@@ -24,6 +24,8 @@ message once the open questions are settled. Removed once sent.
 - D243: one whole number, `Int`, 64 bits while it fits and as many as it needs when it doesn't, with `HugeInt` gone.
   To measure first, on `bench/`'s programs: it goes in only if whole-number maths stays about as fast. If it doesn't,
   send the numbers and stop there.
+- D244: a `Decimal` or `HugeDecimal` can have a unit, which answers the question on D227.
+- D233's chaining example was a slip, as found: a `mut` method that gives nothing back can't be chained. Built right.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)
@@ -87,8 +89,7 @@ All of these were in `design/wax-rename-prompt.md`, pasted by Tankun and built o
 - `///` on a name made inside a block.
 - A comment after code inside an open bracket.
 - Unit prefixes (D111 says to follow Cyborg; Seal's units have none).
-- Batch 4 (number types): how a whole `Decimal` shows; `Float` to `HugeWhole` and `HugeDecimal`; units and limits on
-  decimals; `HugeWhole` measured in a coarser unit; `be.Decimal` past 34 digits; `be.Float` past a `Float`'s range.
+- Batch 4 (number types): how a whole `Decimal` shows; `Float` to `HugeWhole` and `HugeDecimal`; limits on decimals; `HugeWhole` measured in a coarser unit; `be.Decimal` past 34 digits; `be.Float` past a `Float`'s range.
 - Its 373 draft wordings: reviewed on 2026-11-26, in `design/wording-review-2026-11-26.md`, none needing Tankun;
   sent the same day.
 - Rocq extracted to OCaml for a future oracle (asked; not answered).

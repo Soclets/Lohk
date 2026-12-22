@@ -7124,6 +7124,9 @@ value comes first and reads left to right, and `.` is left with one job.
 instead, as the design session recommended, Tankun: "No, change to Flint. Also, message Cyborg Design Claude about that
 too as a suggestion from me. Oh, you message though." Asked "Go with that?", the owner chose: "Y"
 
+(A slip in the example, found by Wax Ngin1 Claude: `goblin |> hit(5) |> heal(2);` works only where `hit` gives back a value for
+`heal`. A `mut` method that gives nothing back can't be chained.)
+
 ## D234. The engine is NginSeal again
 
 2026-12-19.
@@ -7449,3 +7452,22 @@ score <- _ - 1
 **Tankun's words.** First in the sketch D239 comes from. Tankun: "So, it's `i64` when not overflow yet, and promoted to bigint when
 overflow?" Asked "One whole number that works like that, as long as Ngin1 finds it stays about as fast?", the owner
 chose: "Y"
+
+## D244. Every kind of number can have a unit, a `Decimal` too
+
+2026-12-22.
+
+**Chosen.** A `Decimal` or `HugeDecimal` can carry a unit, as an `Int` or a `Float` can (D111), written after the number:
+
+```
+price = exactly 4.99 dollars
+```
+
+A unit never changes which number types mix (D227), and dividing follows the `Decimal`'s own rules (D116). This was left
+open, and D227's example already assumed it.
+
+**Weighed.**
+- Units on `Int` and `Float` only. Money is the main reason for an exact number, and a price would then be either exact
+  or checked against being added to something else, never both.
+
+**Tankun's words.** Asked "Can exact numbers have units?", the owner chose: "Y"
