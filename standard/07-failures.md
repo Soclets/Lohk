@@ -36,8 +36,8 @@ Each `case` runs until the next `case`, as in Unio (D37).
 
 ## Failing on purpose
 
-`fail name` fails on purpose (D44). A procedure that can fail lists its failures on its first line, as `! [not_found,
-broken]`, after `-> Type` if it has one: every `fail` in its body, and every failure it passes up with `?`. A list
+`fail name` fails on purpose (D44). A procedure that can fail lists its failures on its first line, as `! {not_found,
+broken}`, after `-> Type` if it has one: every `fail` in its body, and every failure it passes up with `?`. A list
 that doesn't match the body is refused, with the right list as the fix (D44, D45, D84). A door can fail too, with
 failures its host declares (D44).
 
