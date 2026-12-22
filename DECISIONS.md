@@ -1284,6 +1284,8 @@ Unio's families, `fam.proc` now and `fam.handler` once Seal has handlers?", the 
 
 (Changed by D97: family members are written without `proc`, and `fam.handler` arrives.)
 
+(Changed by D252: `fam` is written `kinds`.)
+
 ## D44. `fail name` fails on purpose, and a procedure's failures are worked out from its body
 
 2026-11-23.
@@ -7741,3 +7743,37 @@ speed as.nearest `exactly 0.0`
 checked it.
 
 **Tankun's words.** Tankun: "What abt the speed goal?" Asked "Add that, with 5%?", the owner chose: "Y"
+
+## D252. `fam` becomes `kinds`, beside `group`
+
+2026-12-22.
+
+**Chosen.**
+
+> **`kinds` holds a word and its kinds, reached with `.`. `group` holds a named set, reached with `::`.**
+
+```
+kinds.proc spawn
+    spawn(kind `""`)
+        show_msg("A {kind} appears")
+    end
+    spawn.boss(kind `""`)
+        show_msg("The boss {kind} appears!")
+    end
+end
+```
+
+- **Only the word changes.** D43's test stands: each member is the word itself, or reads as "a Y kind of X".
+- **`group.unit` and `group.handler` stay** (D110, D123). `fam.proc` was the only `fam` left, since handlers moved out in
+  D110.
+- **The standard says "kind" only for this,** so what D245 to D247 call a type's kind is called its type there.
+
+**Weighed.**
+- `fam`, as Unio has it (Unio D41). In plain English a family and a group mean nearly the same, so nothing in the words
+  says which is which.
+
+**Why this won.** The word is the rule: what isn't a kind of the word doesn't go in `kinds`. Cyborg took the same word the
+same day (its D505), after asking how Wax splits the two.
+
+**Tankun's words.** After Cyborg's message, asked "Take `kinds`, with "kind" kept for this and nothing else?", the owner chose:
+"Y"

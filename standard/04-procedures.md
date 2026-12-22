@@ -107,12 +107,13 @@ end
 **Not decided:** parameter words for reading, changing or taking over (Unio D130).
 A procedure's failures: chapter 7.
 
-## Families
+## Kinds of a word
 
-A script gives its procedures narrowings in a family, a word and its kinds declared together (D43, Unio D41):
+**`kinds` holds a word and its kinds, reached with `.`. `group` holds a named set, reached with `::`** (D252, D110). A
+script gives its procedures narrowings in a `kinds` block, the word and its kinds declared together (D43, Unio D41):
 
 ```
-fam.proc spawn
+kinds.proc spawn
     spawn(kind `""`)
         ...
     end
@@ -124,11 +125,11 @@ end
 
 where each `...` stands for that procedure's body.
 
-- **Members are written without `proc`,** since the family's first line says what they are, each by its full name,
+- **Members are written without `proc`,** since the block's first line says what they are, each by its full name,
   since it's called on its own anywhere (D97).
 - **Each member is the word itself, or reads as "a Y kind of X"** for its name `X.Y`; anything else is refused (D43).
-- **A narrowed procedure is declared only inside its word's family** (D43, Unio D41).
-- **Handlers aren't a family:** they live in a `group.handler`, a named set reached with `::` (chapter 7, D110).
+- **A narrowed procedure is declared only inside its word's `kinds` block** (D43, Unio D41).
+- **Handlers aren't kinds of a word:** they live in a `group.handler`, a named set reached with `::` (chapter 7, D110).
 
 ## Types
 

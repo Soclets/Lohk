@@ -1,0 +1,1 @@
+A script gives its procedure a narrowing in a kinds.proc block. D43, D252.

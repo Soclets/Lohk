@@ -43,7 +43,7 @@ where `opening line` is the block's first line and `body` its statements.
   coloured like a comment, and it's checked: a note naming any other block is refused, so it can't go stale (D102).
 - **With the editor's "Block notes" setting on,** off by default, **the language server writes the note** when it
   closes a block (D208), as `\\ if`, `\\ while`, `\\ for`, `\\ match`,
-  `\\ otherwise`, `\\ proc heal`, `\\ record Enemy`, `\\ one_of Event`, `\\ fam.proc spawn`,
+  `\\ otherwise`, `\\ proc heal`, `\\ record Enemy`, `\\ one_of Event`, `\\ kinds.proc spawn`,
   `\\ group.handler level_failed`, `\\ spawn.boss`, `\\ _::start_over` or `\\ comment old_scoring`: what the block is,
   with its name when it has one (D102).
 - **A line that makes a name can end in a `\\` note giving the name's type,** as `` potions = stock[key: "potion"] ?? 0
@@ -82,7 +82,7 @@ other indentation is refused, with the corrected line as the fix (D106).
   refused, with the spaced line as the fix (D63, D91, Unio D74).
 - **A comment on a line of its own is indented like the line after it,** inside an open bracket too (D63, D91, Unio
   D145).
-- **`///` is a doc comment** on the lines right before a declaration: a procedure, a family, a record, a `one_of`, a
+- **`///` is a doc comment** on the lines right before a declaration: a procedure, a `kinds` block, a record, a `one_of`, a
   field, a case or a top-level name (D63, D91, Unio D74).
 - **`comment name` on its own line starts a block comment,** closed by `end`, as any block is; everything
   between is ignored. `comment` is a keyword, so it can't be a name (D63, D91, Unio D74).

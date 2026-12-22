@@ -8,10 +8,10 @@ examples in Wax's syntax (README).
 
 ## Writing a type
 
-Where Wax needs a type, the plainest value of that kind is written, in backticks. A type made only of names has none,
+Where Wax needs a type, the plainest value of that type is written, in backticks. A type made only of names has none,
 since it can't be taken for a value (D245, D247):
 
-| Kind | Written |
+| Type | Written |
 |---|---|
 | a whole number | `` `0` `` |
 | a number written with a point | `` `0.0` `` |
@@ -259,7 +259,7 @@ alive = goblin |> is_alive
 
 - **The value before `|>` is the first parameter,** and the rest are given in `( )` as any call's are; a method with
   nothing else to give is written bare, as a slide's steps are (D233).
-- **`.` never calls a method:** it reads a field, a fact such as `.len`, a family member or a narrowing (D110, D233).
+- **`.` never calls a method:** it reads a field, a fact such as `.len`, a narrowing (D110, D233).
 - **Two types can each have a method of the same name,** as `size` on `Enemy` and on `Tree`, since a method is only
   ever reached through a value of its type.
 - **A method that changes its value marks its first parameter `mut`,** as
@@ -287,7 +287,7 @@ stock[key: "potion"] <- 4
 potions = stock[key: "potion"] ?? 0
 ```
 
-- **A `Dict` holds values looked up by key,** each key once, its kind written as one pair, `{"": 0}` (D245). `Dict` is
+- **A `Dict` holds values looked up by key,** each key once, its type written as one pair, `{"": 0}` (D245). `Dict` is
   short for dictionary (D32).
 - **Its literal writes the keys as values,** and `{:}` is an empty one; the same key twice in one literal is refused
   (D32, D73).

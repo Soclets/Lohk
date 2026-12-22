@@ -1,4 +1,4 @@
-fam.proc spawn
+kinds.proc spawn
     spawn(kind `""`)
         show_msg("A {kind} appears")
     end

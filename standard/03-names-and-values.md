@@ -98,14 +98,14 @@ beyond plain English, as in `café`, are refused in any name for now (D93).
   Unio D207).
 - **Colours and font are recommended, never forced:** Wax's docs show code in Unio's colours and font (Unio D194,
   D197, D198), and Wax's editor extension offers Unio's colours as a theme, suggested once when it's installed. The
-  language server only says what kind each piece of code is, for any theme, and a host shows Wax's messages however
+  language server only says what each piece of code is, for any theme, and a host shows Wax's messages however
   it likes (D7, D78). The extension is "Wax" by Soclets, in VS Code's Marketplace and Open VSX (D193).
 - **Under Solarized Dark and Solarized Light, `.wax` files take Unio's colours by default,** with a setting to turn
   it off; other themes are left alone (D216).
 - **The editor's suggestions put what fits first:** names, procedures, doors and built-ins in reach; after a `.`,
   fields, methods and narrowings; a type's cases; a call's labels. Those of the wanted type come first, and nothing is
   left out (D194).
-- **Hovering over a name shows its kind and type,** worked out or written, its whole first line, and its `///` note;
+- **Hovering over a name shows what it is and its type,** worked out or written, its whole first line, and its `///` note;
   a host's description carries its doors' notes as `///` lines (D195).
 - **Refusals show as you type,** each fix a click away, and spacing can't end up wrong: it's never flagged on the line
   being typed, and is put right when the line is left. Fixes that change meaning wait for a click (D196).
@@ -146,4 +146,4 @@ A script's top level runs once, top to bottom, when it's loaded (D4). Three thin
 - **pausing,** through a door or procedure that can pause;
 - **`return`, `fail` and `?`,** since nothing called the top level; a failure there is handled with `??` or `otherwise`.
 
-`record`, `one_of`, `proc` and `fam` are declared at the top level only; inside a block they're refused (D93).
+`record`, `one_of`, `proc` and `kinds` are declared at the top level only; inside a block they're refused (D93).

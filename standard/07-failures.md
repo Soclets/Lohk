@@ -80,7 +80,7 @@ c = load_level("cave") otherwise
 end
 ```
 
-- **`group.handler name`** declares a group: "a handler kind of group". It isn't a family, since its members aren't
+- **`group.handler name`** declares a group: "a handler kind of group". It isn't a `kinds` block, since its members aren't
   kinds of its name (D110).
 - **Each member is declared as `_::name`,** `_` being the group it's inside (D110, D179).
 - **`handles { … }`,** an optional first line, lists the procedures the group is for: any that can fail, the
