@@ -1,0 +1,12 @@
+mut score <- 9223372036854775807
+score <- _ + 1
+show_msg("{score}")
+score <- _ - 1
+show_msg("{score}")
+coins = 10 ** 40
+more = coins + 1
+show_msg("{more}")
+debt = -9223372036854775807 * 10
+show_msg("{debt}")
+same = coins * 3 div.floor 3 eq coins
+show_msg("{same}")

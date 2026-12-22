@@ -1,5 +1,13 @@
 # Held for the building session
 
+## Since Ngin1 finished D235 to D253 (2026-12-22)
+
+Answers to its questions, settled with Tankun one at a time, then sent in one message:
+- Its question 1, and its choice 8: D254. Measure first, against D251's bar.
+- `price <- _ * 105` runs out of a million steps before 2,000 multiplies, though the numbers stay under 220 words: is
+  big-number work counted in bytes or in products, not one step per 64 units?
+- `d243_whole_numbers_grow` is a new test, and passes today.
+
 What the design session owes Seal Opus Claude, held by Tankun's choice ("No, later", 2026-11-25) to be sent in one
 message once the open questions are settled. Removed once sent.
 

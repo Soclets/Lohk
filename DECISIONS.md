@@ -7821,3 +7821,37 @@ for a confusion one example clears up.
 
 **Tankun's words.** Tankun: "Oh shit, I actually thought it was shorthand for a contract" Then their own example, has
 code. Asked "Take that, with no new rule?", the owner chose: "Y"
+
+## D254. An exact number never rounds in front of the point, and `HugeDecimal` goes, if it stays about as fast
+
+2026-12-22.
+
+**Chosen.**
+
+> **`exactly` holds the number just as you wrote it. Maths on it stays exact up to 34 digits. Past that, it rounds behind
+> the point, never in front.**
+
+- **Up to 34 digits nothing changes:** a `Decimal` is IEEE 754's decimal128 (D116), and `/` rounds as it did.
+- **Past 34 digits, the part in front of the point grows,** as an `Int` does (D243), and nothing is kept behind it. So
+  `gold <- _ + 1` always counts, where until now it did nothing past 34 digits, and the digits after the 34th showed as
+  zeros that weren't worked out.
+- **A whole number of any size becomes a `Decimal` exactly,** as D115 has it.
+- **`HugeDecimal` goes** (D116), and D155's goals for it.
+- **It's bound to D251's bar,** measured first, as D243 was. If it doesn't pass, it comes back to Tankun with the numbers.
+- **The standard says plainly where it rounds,** since "exact" alone promises more than any number kept in digits can.
+
+**Weighed.**
+- Keeping `HugeDecimal`, written some way of its own. A writer would have to know it exists and choose it before it's
+  needed, which is what D243 took away for whole numbers.
+- Dropping it and leaving `Decimal` as it was, as the design session first put it. Tankun's promotion is better: big
+  numbers went wrong with nothing said.
+- Keeping every digit when multiplying. Each multiply by 1.05 adds two digits for good, and a script ran out of steps
+  before 2,000 of them in one go. Growing only in front reached 4,578 digits after 216,000, in 0.16 seconds in a Python
+  sketch.
+- Fractions, the only kind exact for `/` too. They grow with every step as well, and D117 leaves them out.
+
+**Why this won.** An exact number can't be always exact, always fast, and free to multiply and divide at once. This gives
+up only digits behind the point, on numbers so big that nobody misses them.
+
+**Tankun's words.** Tankun: "Why not keep?" "No, like promotion" "Wait, didn't you just say it wasn't exact?" "What abt
+absurd game money?" Asked "Take it?", the owner chose: "Y"

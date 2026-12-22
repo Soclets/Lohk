@@ -1,0 +1,1 @@
+A whole number grows past 64 bits when it needs to and comes back, with nothing to show which it is. D243, D187.

@@ -1,5 +1,8 @@
 # 6. Types
 
+**Changing, once measured:** past 34 digits a `Decimal` rounds only behind the point, never in front, and `HugeDecimal` goes,
+if no benchmark gets more than 5% slower (D254, D251). Until then this chapter holds.
+
 Wax's types are Unio's, with Unio's rules for them (D16), except that Unio's `Int` is called `Int` in Wax (D187). Unio's standard, chapter 7, has them in full; read its
 examples in Wax's syntax (README).
 
@@ -44,7 +47,7 @@ proc is_alive(enemy Enemy) `false`
 The names below, as `Int` and `Text`, are for talking about types, here and in messages (D242), and aren't written for a
 type in a script.
 
-**Not decided:** how a `HugeDecimal` is written, or whether it stays (D243); how a message shows code that has
+**Not decided:** how a `HugeDecimal` is written, if D254 doesn't go in; how a message shows code that has
 backticks in it.
 
 ## The types
@@ -381,7 +384,7 @@ show_msg("Correct! You got it in {tries} tries")
 - **A brace to show as it is is written `\{`,** as in `"Type \{help}"`, which shows `Type {help}` (D63, D75, Unio
   D30).
 
-A `Float` in braces can take `places:` after a comma, showing exactly that many digits after the point, rounded to the
+A `Float` or an exact number in braces can take `places:` after a comma, showing exactly that many digits after the point, rounded to the
 nearest with a tie going away from zero, and with no `~`, as Unio's chapter 7 has it (D94, Unio D175, D176, D178):
 
 ```
