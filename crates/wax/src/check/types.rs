@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 
+use crate::message::Place;
+
 /// A type's number in its [`TypeTable`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TypeId(pub u32);
@@ -217,6 +219,19 @@ impl Size {
         self.denominator == 1 && self.pi == 0 && !self.inexact
     }
 
+    /// Whether this ends when written in tens, so an exact number, which counts in them, takes it with nothing lost
+    /// (D124, D244).
+    #[must_use]
+    pub fn ends_in_tens(self) -> bool {
+        let mut under = self.denominator.max(1);
+        for factor in [2, 5] {
+            while under.is_multiple_of(factor) {
+                under /= factor;
+            }
+        }
+        under == 1 && self.pi == 0 && !self.inexact
+    }
+
     /// Roughly how big it is, only for choosing the finer of two units.
     #[must_use]
     pub fn rough(self) -> f64 {
@@ -333,6 +348,11 @@ pub struct TypeTable {
     /// trace: D222. Each generic record and `one_of` filled in, by whether it's a `one_of`, the one declared and the
     /// types filled in, so the same types make the same type.
     filled_in: HashMap<(bool, u32, Vec<TypeId>), u32>,
+    /// trace: D239. The types a name made from an empty `{}`, `{:}` or `Maybe.none` waits for, by their variables'
+    /// numbers, each with the line that settled it, once one has.
+    waiting: Vec<(u32, Option<Place>)>,
+    /// The line being checked, which settles what it works out.
+    pub line: Place,
 }
 
 impl Default for TypeTable {
@@ -353,6 +373,8 @@ impl Default for TypeTable {
             meets: Vec::new(),
             unit_bindings: Vec::new(),
             filled_in: HashMap::new(),
+            waiting: Vec::new(),
+            line: Place::default(),
         }
     }
 }
@@ -512,7 +534,13 @@ impl TypeTable {
             return match self.get(id) {
                 Type::Measured { unit, .. } => {
                     let unit = self.resolved_unit(*unit);
-                    limit.is_none_or(|group| unit.top.group == group)
+                    // A generic procedure's own unit, passed on, is one of the group it's limited to.
+                    let group = if unit.top.group == UNIT_PARAMETER {
+                        self.unit_parameter_limit(unit.top.member).flatten()
+                    } else {
+                        Some(unit.top.group)
+                    };
+                    limit.is_none_or(|wanted| group == Some(wanted))
                 }
                 _ => false,
             };
@@ -1048,6 +1076,9 @@ impl TypeTable {
         if self.occurs(variable, to) {
             return false;
         }
+        if !self.waiting.is_empty() {
+            self.note_settled(variable, to);
+        }
         match self.bindings.get_mut(variable as usize) {
             Some(slot) => {
                 *slot = Some(to);
@@ -1055,6 +1086,78 @@ impl TypeTable {
             }
             None => false,
         }
+    }
+
+    /// trace: D239. Remembers which line settles a type a name waits for. One made the same as another still open
+    /// passes its waiting on.
+    fn note_settled(&mut self, variable: u32, to: TypeId) {
+        let Some(at) = self.waiting.iter().position(|(waiting, settled)| *waiting == variable && settled.is_none())
+        else {
+            return;
+        };
+        if let Type::Variable(next) = *self.raw(to) {
+            self.waiting.push((next, None));
+        } else if let Some((_, settled)) = self.waiting.get_mut(at) {
+            *settled = Some(self.line);
+        }
+    }
+
+    /// trace: D239. Watches for the line that settles each type still open in `id`, a new name's.
+    pub fn wait_for(&mut self, id: TypeId) {
+        let mut inside = vec![id];
+        while let Some(id) = inside.pop() {
+            match self.get(id) {
+                Type::Variable(variable) => {
+                    let variable = *variable;
+                    self.waiting.push((variable, None));
+                }
+                Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => inside.push(*item),
+                Type::Dict { key, value } => inside.extend([*key, *value]),
+                Type::Record(_) | Type::OneOf(_) => inside.extend(self.generic_args(id).unwrap_or_default()),
+                _ => {}
+            }
+        }
+    }
+
+    /// trace: D239. The line that settled a type a name was waiting for, when that's where `id`, or a part of it, comes
+    /// from.
+    #[must_use]
+    pub fn settled_by(&self, id: TypeId) -> Option<Place> {
+        let mut inside = vec![id];
+        let mut looked = 0usize;
+        while let Some(mut id) = inside.pop() {
+            looked += 1;
+            if looked > 1000 {
+                return None;
+            }
+            while let Type::Variable(variable) = self.raw(id) {
+                let waited = self.waiting.iter().find(|(waiting, _)| waiting == variable);
+                if let Some((_, Some(place))) = waited {
+                    return Some(*place);
+                }
+                match self.bindings.get(*variable as usize) {
+                    Some(Some(bound)) => id = *bound,
+                    _ => break,
+                }
+            }
+            match self.raw(id) {
+                Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => inside.push(*item),
+                Type::Dict { key, value } => inside.extend([*key, *value]),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// trace: D239. Settles every type nothing in the script ever needed, as an empty list's item never added: nothing
+    /// is ever held there, so it's nothing. Gives whether there was one.
+    pub fn settle_rest(&mut self) -> bool {
+        let mut any = false;
+        for binding in self.bindings.iter_mut().filter(|binding| binding.is_none()) {
+            *binding = Some(NOTHING);
+            any = true;
+        }
+        any
     }
 
     /// A unit's name as it's written, with its group when another group has a unit of the same name (D112).
@@ -1140,65 +1243,208 @@ impl TypeTable {
         }
     }
 
-    /// The type as it's written in a script, for messages.
+    /// trace: D241, D242. A type in a message: how a value of it is written, with an example, and then its name and what
+    /// it's based on in brackets. A script's own type goes by its name.
     #[must_use]
     pub fn describe(&self, id: TypeId) -> String {
+        self.described(id, true)
+    }
+
+    /// trace: D242. What a value shown beside it is: as [`TypeTable::describe`], with no example, since the value is
+    /// there to see.
+    #[must_use]
+    pub fn describe_shown(&self, id: TypeId) -> String {
+        self.described(id, false)
+    }
+
+    fn described(&self, id: TypeId, example: bool) -> String {
+        let like = |id: TypeId| if example { format!(", like `{}`", self.example(id)) } else { String::new() };
         match self.get(id) {
-            Type::Variable(_) => "a type not worked out yet".to_owned(),
-            Type::Error => "an unknown type".to_owned(),
+            Type::Variable(_) => "a value whose type isn't worked out yet".to_owned(),
+            Type::Error => "a value whose type isn't known".to_owned(),
             Type::Nothing => "nothing".to_owned(),
-            _ => format!("`{}`", self.written(id)),
-        }
-    }
-
-    /// trace: D222. A generic record's or `one_of`'s name with the types it's filled in with, as `Pair<Int, Text>`.
-    fn with_args(&self, name: String, id: TypeId) -> String {
-        match self.generic_args(id) {
-            Some(args) if !args.is_empty() => {
-                let args: Vec<String> = args.iter().map(|&arg| self.written(arg)).collect();
-                format!("{name}<{}>", args.join(", "))
+            Type::Int => format!("a whole number{} (`Int`, 64-bit two's complement)", like(id)),
+            Type::Float => format!("a number written with a point{} (`Float`, IEEE 754 binary64)", like(id)),
+            Type::Decimal => format!("an exact number{} (`Decimal`, IEEE 754 decimal128)", like(id)),
+            Type::HugeInt => "a whole number of any size (`HugeInt`)".to_owned(),
+            Type::HugeDecimal => "an exact number of any size (`HugeDecimal`)".to_owned(),
+            Type::Text => {
+                let (major, _, _) = crate::text::UNICODE_VERSION;
+                format!("text in quotes{} (`Text`, Unicode {major} in UTF-8)", like(id))
             }
-            _ => name,
+            Type::Bool => "true or false (`Bool`)".to_owned(),
+            Type::List { max, .. } => {
+                let most = max.map_or_else(String::new, |max| format!(" of at most {max}"));
+                format!("a list{most}, like `{}` (`List`)", self.example(id))
+            }
+            Type::Array { length, .. } => {
+                format!("an array of exactly {length}, like `{}` (`Array`)", self.example(id))
+            }
+            Type::Dict { .. } => format!("pairs, like `{}` (`Dict`)", self.example(id)),
+            Type::Maybe(_) => format!("a `Maybe`, like `{}`", self.example(id)),
+            // trace: D218. What fills in a unit parameter is a unit alone.
+            Type::Measured { base, unit } if *base == NOTHING => format!("`{}`", self.unit_text(*unit)),
+            Type::Measured { base, unit } => {
+                let (what, based_on) = match self.get(*base) {
+                    Type::Float => ("a number written with a point", "`Float`, IEEE 754 binary64"),
+                    Type::Decimal => ("an exact number", "`Decimal`, IEEE 754 decimal128"),
+                    Type::HugeInt => ("a whole number of any size", "`HugeInt`"),
+                    Type::HugeDecimal => ("an exact number of any size", "`HugeDecimal`"),
+                    _ => ("a whole number", "`Int`, 64-bit two's complement"),
+                };
+                if example {
+                    format!("{what} with a unit, like `{}` ({based_on})", self.example(id))
+                } else {
+                    format!("{what} in `{}` ({based_on})", self.unit_text(*unit))
+                }
+            }
+            Type::Record(_) | Type::OneOf(_) => {
+                let written = self.type_name(id);
+                let article = if written.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
+                format!("{article} `{written}`")
+            }
+            Type::Parameter(_) | Type::Ranged { .. } => format!("`{}`", self.written(id)),
         }
     }
 
-    /// The type as written, without quotes.
+    /// A value of a type as a script writes it, for a message: an everyday one, not the plainest, which stands for the
+    /// type itself (D241, D242).
+    fn example(&self, id: TypeId) -> String {
+        match self.get(id) {
+            Type::Int | Type::HugeInt => "5".to_owned(),
+            Type::Float => "1.0".to_owned(),
+            Type::Decimal | Type::HugeDecimal => "exactly 4.99".to_owned(),
+            Type::Text => "\"hi\"".to_owned(),
+            Type::Bool => "true".to_owned(),
+            Type::List { item, .. } | Type::Array { item, .. } => match self.get(*item) {
+                Type::Int | Type::Variable(_) => "{1, 2, 3}".to_owned(),
+                _ => format!("{{{}}}", self.example(*item)),
+            },
+            Type::Dict { key, value } => {
+                let key = match self.get(*key) {
+                    Type::Text | Type::Variable(_) => "\"sword\"".to_owned(),
+                    _ => self.example(*key),
+                };
+                let value = match self.get(*value) {
+                    Type::Int | Type::Variable(_) => "1".to_owned(),
+                    _ => self.example(*value),
+                };
+                format!("{{{key}: {value}}}")
+            }
+            Type::Maybe(inner) => format!("Maybe.some{{value: {}}}", self.example(*inner)),
+            Type::Measured { base, unit } => format!("{} {}", self.example(*base), self.unit_text(*unit)),
+            Type::Record(_) => format!("{}{{…}}", self.type_name(id)),
+            Type::OneOf(one_of) => {
+                let case = self.one_ofs.get(*one_of as usize).and_then(|one_of| one_of.cases.first());
+                let name = case.map_or("…", |case| case.name.as_str());
+                let parts = if case.is_some_and(|case| !case.fields.is_empty()) { "{…}" } else { "" };
+                format!("{}.{name}{parts}", self.type_name(id))
+            }
+            Type::Variable(_) | Type::Error | Type::Nothing | Type::Parameter(_) | Type::Ranged { .. } => {
+                "…".to_owned()
+            }
+        }
+    }
+
+    /// A record's or a `one_of`'s own name, without what it's filled in with, or any other type as it's written.
+    #[must_use]
+    pub fn type_name(&self, id: TypeId) -> String {
+        match self.get(id) {
+            Type::Record(record) => {
+                self.records.get(*record as usize).map_or_else(|| "?".to_owned(), |record| record.name.clone())
+            }
+            Type::OneOf(one_of) => {
+                self.one_ofs.get(*one_of as usize).map_or_else(|| "?".to_owned(), |one_of| one_of.name.clone())
+            }
+            _ => self.written(id),
+        }
+    }
+
+    /// trace: D245, D247. The type as a script writes it: the plainest value of its kind in backticks, its limits after
+    /// them, or its names alone when it's made only of names.
+    #[must_use]
+    pub fn spelled(&self, id: TypeId) -> String {
+        let limits = match self.get(id) {
+            Type::List { max: Some(max), .. } => format!("[len.max: {max}]"),
+            Type::Array { length, .. } => format!("[len: {length}]"),
+            _ => String::new(),
+        };
+        let written = self.written(id);
+        let inside = written.strip_suffix(limits.as_str()).unwrap_or(&written);
+        if self.holds_a_value(id) { format!("`{inside}`{limits}") } else { written }
+    }
+
+    /// trace: D239. Whether a type says what it holds, all the way down: one made empty, and never used, doesn't.
+    #[must_use]
+    pub fn says_what_it_holds(&self, id: TypeId) -> bool {
+        match self.get(id) {
+            Type::Nothing | Type::Variable(_) => false,
+            Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => self.says_what_it_holds(*item),
+            Type::Dict { key, value } => self.says_what_it_holds(*key) && self.says_what_it_holds(*value),
+            _ => true,
+        }
+    }
+
+    /// trace: D247. Whether a type written out has a plainest value anywhere in it.
+    fn holds_a_value(&self, id: TypeId) -> bool {
+        match self.get(id) {
+            Type::Int | Type::Float | Type::Bool | Type::Text | Type::Decimal | Type::HugeInt | Type::HugeDecimal => {
+                true
+            }
+            Type::Measured { base, .. } => *base != NOTHING,
+            Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => self.holds_a_value(*item),
+            Type::Dict { key, value } => self.holds_a_value(*key) || self.holds_a_value(*value),
+            Type::Record(_) | Type::OneOf(_) => {
+                self.generic_args(id).is_some_and(|args| args.iter().any(|&arg| self.holds_a_value(arg)))
+            }
+            _ => false,
+        }
+    }
+
+    /// The type as written, without its backticks (D245). One for a number type with no way to write it yet is its
+    /// name (D243).
     #[must_use]
     pub fn written(&self, id: TypeId) -> String {
         match self.get(id) {
             Type::Variable(_) | Type::Error => "?".to_owned(),
             Type::Nothing => "nothing".to_owned(),
-            Type::Int => "Int".to_owned(),
-            Type::Float => "Float".to_owned(),
-            Type::Bool => "Bool".to_owned(),
-            Type::Text => "Text".to_owned(),
+            Type::Int => "0".to_owned(),
+            Type::Float => "0.0".to_owned(),
+            Type::Bool => "false".to_owned(),
+            Type::Text => "\"\"".to_owned(),
             Type::HugeInt => "HugeInt".to_owned(),
-            Type::Decimal => "Decimal".to_owned(),
+            Type::Decimal => "exactly 0.0".to_owned(),
             Type::HugeDecimal => "HugeDecimal".to_owned(),
-            Type::List { item, max } => match max {
-                Some(max) => format!("List<{}>[len.max: {max}]", self.written(*item)),
-                None => format!("List<{}>", self.written(*item)),
+            Type::List { item, max } => {
+                let limit = max.map_or_else(String::new, |max| format!("[len.max: {max}]"));
+                // A list nothing was ever put in holds nothing that says what it's of (D239).
+                let item = match self.get(*item) {
+                    Type::Nothing | Type::Variable(_) => String::new(),
+                    _ => self.written(*item),
+                };
+                format!("{{{item}}}{limit}")
+            }
+            Type::Array { item, length } => format!("{{{}}}[len: {length}]", self.written(*item)),
+            Type::Dict { key, value } => match (self.get(*key), self.get(*value)) {
+                (Type::Nothing | Type::Variable(_), _) => "{:}".to_owned(),
+                _ => format!("{{{}: {}}}", self.written(*key), self.written(*value)),
             },
-            Type::Array { item, length } => format!("Array<{}>[len: {length}]", self.written(*item)),
-            Type::Dict { key, value } => {
-                format!("Dict<key: {}, value: {}>", self.written(*key), self.written(*value))
-            }
-            Type::Record(record) => {
-                let name =
-                    self.records.get(*record as usize).map_or_else(|| "?".to_owned(), |record| record.name.clone());
-                self.with_args(name, id)
-            }
-            Type::OneOf(one_of) => {
-                let name =
-                    self.one_ofs.get(*one_of as usize).map_or_else(|| "?".to_owned(), |one_of| one_of.name.clone());
-                self.with_args(name, id)
+            Type::Record(_) | Type::OneOf(_) => {
+                let name = self.type_name(id);
+                match self.generic_args(id) {
+                    Some(args) if !args.is_empty() => {
+                        let args: Vec<String> = args.iter().map(|&arg| self.written(arg)).collect();
+                        format!("{name}<{}>", args.join(", "))
+                    }
+                    _ => name,
+                }
             }
             Type::Maybe(inner) => format!("Maybe<{}>", self.written(*inner)),
             Type::Parameter(parameter) => self.parameters.get(*parameter as usize).cloned().unwrap_or_default(),
             Type::Ranged { base, .. } => self.written(*base),
             // trace: D218. What fills in a unit parameter is a unit alone.
             Type::Measured { base, unit } if *base == NOTHING => self.unit_text(*unit),
-            Type::Measured { base, unit } => format!("{}[unit: {}]", self.written(*base), self.unit_text(*unit)),
+            Type::Measured { base, unit } => format!("{} {}", self.written(*base), self.unit_text(*unit)),
         }
     }
 
@@ -1537,6 +1783,8 @@ impl TypeTable {
             meets,
             unit_bindings: Vec::new(),
             filled_in: HashMap::new(),
+            waiting: Vec::new(),
+            line: Place::default(),
         }))
     }
 
@@ -1709,6 +1957,6 @@ mod tests {
         assert!(table.unify(list, int_list));
         assert_eq!(table.resolve(parameter), INT);
         assert!(!table.unify(parameter, FLOAT));
-        assert_eq!(table.written(list), "List<Int>");
+        assert_eq!(table.spelled(list), "`{0}`");
     }
 }

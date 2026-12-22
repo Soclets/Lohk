@@ -1,7 +1,7 @@
 // This script's doors come from game.d.wax: hover over `move` or `wait`, and type `say.` to see its narrowings.
 
-proc on_hit(amount : Int)
-    target : _ = nearest()
+proc on_hit(amount `0`)
+    target = nearest()
     say.loudly("{target.name} hits me for {amount}!")
     move(target, by: 12.5 px) ?? ignore
     wait(secs: 1.5 secs)

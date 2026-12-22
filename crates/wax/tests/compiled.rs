@@ -22,11 +22,11 @@ fn taken(shown: &Mutex<Vec<String>>) -> Vec<String> {
     std::mem::take(&mut *shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
-const GOBLIN: &str = "record Enemy\n    name : Text\n    hp : Int\n\n    proc take_damage(mut enemy : Enemy, amount : Int)\n        enemy.hp = max(_ - amount, 0)\n    end\nend\n\nmut goblin : _ = Enemy{name: \"Goblin\", hp: 30}\ngoblin |> take_damage(12)\nshow_msg(\"{goblin.name} {goblin.hp}\")\n";
+const GOBLIN: &str = "record Enemy\n    name `\"\"`\n    hp `0`\n\n    proc take_damage(mut enemy Enemy, amount `0`)\n        enemy.hp <- max(_ - amount, 0)\n    end\nend\n\nmut goblin <- Enemy{name: \"Goblin\", hp: 30}\ngoblin |> take_damage(12)\nshow_msg(\"{goblin.name} {goblin.hp}\")\n";
 /// A unit group of the script's own, after Wax's, which a file writes and reads back (D123, D171).
-const COINS: &str = "group.unit coins\n    _::bits base\n    _::stacks = 12 bits\nend\n\nheap : _ = 3 stacks\nbits : _ = heap to bits\nshow_msg(\"{bits}\")\n";
+const COINS: &str = "group.unit coins\n    _::bits base\n    _::stacks = 12 bits\nend\n\nheap = 3 stacks\nbits = heap to bits\nshow_msg(\"{bits}\")\n";
 const COUNTER: &str =
-    "mut total : HugeInt = 1\nfor n from 1 to 30\n    total = total * n\nend\nshow_msg(\"{total}\")\n";
+    "mut total <- exactly 1\nfor n from 1 to 30\n    total <- total * n\nend\nshow_msg(\"{total}\")\n";
 
 // trace: D141, D153
 #[test]
@@ -67,8 +67,8 @@ fn d141_d153_a_bundle_loads_each_script_by_name_running_as_its_text_does() {
         );
     }
     // A script with a mistake doesn't build, with the messages loading it would give.
-    let built = wax::build(&[("bad.wax", "x = 1 +\n")], &doors);
-    let loaded = Script::load("bad.wax", "x = 1 +\n", &doors, LIMITS);
+    let built = wax::build(&[("bad.wax", "x <- 1 +\n")], &doors);
+    let loaded = Script::load("bad.wax", "x <- 1 +\n", &doors, LIMITS);
     match (built, loaded) {
         (Err(Error::Refused(built)), Err(Error::Refused(loaded))) => assert_eq!(built.text(), loaded.text()),
         _ => panic!("a script with a mistake built"),

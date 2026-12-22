@@ -278,9 +278,14 @@ impl Message {
         }
         // Unio D101: `fix:` stands in place of `what:` when there's exactly one fix that can be shown as a line.
         if let Some(fix) = &self.fix {
-            writeln!(out, " {:<8} `{}`", "fix:", fix)?;
+            // trace: D247. Code with backticks in it isn't put in more of them: it's on a line of its own already.
+            if fix.contains('`') {
+                writeln!(out, " {:<8} {}", "fix:", fix)?;
+            } else {
+                writeln!(out, " {:<8} `{}`", "fix:", fix)?;
+            }
         } else if let Some(what) = &self.what {
-            writeln!(out, " {:<8} {}", "what:", what)?;
+            writeln!(out, " {:<8} {}", "what:", code_on_its_own_lines(what))?;
         }
         if let Some(when) = &self.when {
             writeln!(out, " {:<8} {}", "when:", when)?;
@@ -290,7 +295,7 @@ impl Message {
             write_source_line(out, because.place, &[], &because.source_line)?;
         }
         if let Some(why) = &self.why {
-            writeln!(out, " {:<8} {}", "why:", why)?;
+            writeln!(out, " {:<8} {}", "why:", code_on_its_own_lines(why))?;
         }
         Ok(())
     }
@@ -304,6 +309,12 @@ impl fmt::Display for Message {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.text())
     }
+}
+
+/// trace: D247. A sentence with code that has backticks in it puts the code on lines of its own, after a line break;
+/// each is set in from the sentence, so it reads as code with no more backticks round it.
+fn code_on_its_own_lines(sentence: &str) -> std::borrow::Cow<'_, str> {
+    if sentence.contains('\n') { sentence.replace('\n', "\n              ").into() } else { sentence.into() }
 }
 
 fn write_source_line(out: &mut String, place: Place, more: &[Place], line: &str) -> fmt::Result {
@@ -373,7 +384,7 @@ mod tests {
     // trace: D26
     #[test]
     fn d26_message_layout() {
-        let source = "mut tries = 0\nmut won = false\n\n    tires = tries + 1\n";
+        let source = "mut tries <- 0\nmut won <- false\n\n    tires = tries + 1\n";
         let mut message = Message::refused(Place::new(4, 5, 5), "`tires` is never used");
         message.locate("goblin.wax", source);
         assert_eq!(

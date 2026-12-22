@@ -54,7 +54,11 @@ impl<'a> Checker<'a> {
     }
 
     #[allow(clippy::too_many_lines)] // one case per kind of expression
-    fn expression_as_written(&mut self, expression: &syntax::Expression<'a>, wanted: Option<TypeId>) -> Expression {
+    pub(super) fn expression_as_written(
+        &mut self,
+        expression: &syntax::Expression<'a>,
+        wanted: Option<TypeId>,
+    ) -> Expression {
         use syntax::ExpressionKind as Kind;
         let place = expression.place;
         match &expression.kind {
@@ -69,13 +73,14 @@ impl<'a> Checker<'a> {
                 } else {
                     self.refuse_why(
                         place,
-                        format!("`{digits}` is too big for an `Int`"),
-                        "an `Int` goes up to 9223372036854775807.",
+                        format!("`{digits}` is too big for a whole number"),
+                        "a whole number (`Int`, 64-bit two's complement) goes up to 9223372036854775807.",
                     );
                     Self::error(place)
                 }
             }
             Kind::Float { text, approximate } => self.float_literal(text, *approximate, false, place),
+            Kind::Exact(text) => self.exact_literal(text, false, place),
             Kind::Bool(value) => Expression { kind: ExpressionKind::Bool(*value), type_id: BOOL, place },
             // The text is kept as written until here, where `\` makes its next character literal (D63), and every
             // text fills in its braces (D75).
@@ -91,8 +96,8 @@ impl<'a> Checker<'a> {
                 let Some(current) = self.current.clone() else {
                     self.refuse_why(
                         place,
-                        "`_` is the value of what an `=` changes, and nothing is changed here",
-                        "on the right of an `=` that changes a variable, `_` is what's on the left, as `score = _ + 10`.",
+                        "`_` is the value of what a `<-` changes, and nothing is changed here",
+                        "on the right of a `<-` that changes a variable, `_` is what's on the left, as `score <- _ + 10`.",
                     );
                     return Self::error(place);
                 };
@@ -193,13 +198,10 @@ impl<'a> Checker<'a> {
                 if let Some(Type::Dict { .. }) = wanted.map(|wanted| self.program.types.get(wanted).clone()) {
                     Expression { kind: ExpressionKind::Dict(Vec::new()), type_id: wanted.unwrap_or(ERROR), place }
                 } else {
-                    // trace: D30
-                    self.refuse_why(
-                    place,
-                    "`{:}` can't say what the dictionary holds, so the variable's type has to be written",
-                    "a type is written where the value can't say it, as in `name : Dict<key: Text, value: Int> = {:}`.",
-                );
-                    Self::error(place)
+                    // trace: D239. What it holds comes from its first use.
+                    let (key, value) = (self.program.types.fresh(), self.program.types.fresh());
+                    let type_id = self.program.types.dict(key, value);
+                    Expression { kind: ExpressionKind::Dict(Vec::new()), type_id, place }
                 }
             }
             Kind::Unary { operator: UnaryOperator::Negate, operand }
@@ -216,13 +218,14 @@ impl<'a> Checker<'a> {
                     } else {
                         self.refuse_why(
                             place,
-                            format!("`-{digits}` is too small for an `Int`"),
-                            "an `Int` goes down to -9223372036854775808.",
+                            format!("`-{digits}` is too small for a whole number"),
+                            "a whole number (`Int`, 64-bit two's complement) goes down to -9223372036854775808.",
                         );
                         Self::error(place)
                     }
                 }
                 Kind::Float { text, approximate } => self.float_literal(text, *approximate, true, place),
+                Kind::Exact(text) => self.exact_literal(text, true, place),
                 _ => {
                     // The negated value lands where it's used, not its operand on its own.
                     let operand = self.expression_as_written(operand, wanted);
@@ -278,12 +281,13 @@ impl<'a> Checker<'a> {
             }
             Kind::Handled { call, fallback } => self.handled(call, fallback, wanted, place),
             Kind::Otherwise { call, cases, includes } => self.otherwise(call, cases, includes, wanted, place),
-            Kind::Measured { number, unit } => self.measured_literal(number, unit, place),
+            Kind::Measured { number, unit } => self.measured_literal(number, unit, wanted, place),
+            Kind::As(conversion) => self.convert(&conversion.value, conversion.way.as_ref(), &conversion.target, place),
             Kind::MeasureTo { value, unit } => self.measure_to(value, unit, place),
             Kind::Unit(unit) => {
                 self.refuse_why(
                     unit.place,
-                    "a unit stands right after its number, as `2 secs`, or in a type, as `Float[unit: secs]`",
+                    "a unit stands right after its number, as `2 secs`",
                     "a unit says what a number counts, so it goes with one.",
                 );
                 Self::error(place)
@@ -411,7 +415,7 @@ impl<'a> Checker<'a> {
                     self.refuse_why(
                         place,
                         format!("`places:` takes an integer written out, but this is `{places}`"),
-                        "`places:` says how many digits a `Float` shows after its point, as `{speed, places: 2}`.",
+                        "`places:` says how many digits a number shows after its point, as `{speed, places: 2}`.",
                     );
                     return None;
                 };
@@ -444,7 +448,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 place,
                 format!("`{{{inside}}}` isn't a variable with its fields and facts"),
-                "braces in text hold a variable, which may be followed by its fields and facts, never a calculation or a call; a `Float` can add `, places: 2`.",
+                "braces in text hold a variable, which may be followed by its fields and facts, never a calculation or a call; a number with a point can add `, places: 2`.",
             );
             return None;
         }
@@ -477,8 +481,8 @@ impl<'a> Checker<'a> {
             let found = self.describe(checked.type_id);
             self.refuse_why(
                 place,
-                format!("`places:` shows a `Float` to so many digits, but this is {found}"),
-                "`places:` is only for a `Float`, which otherwise shows every digit it needs.",
+                format!("`places:` shows a number to so many digits after its point, but this is {found}"),
+                "`places:` is only for a number with a point, which otherwise shows every digit it needs.",
             );
             return None;
         }
@@ -495,32 +499,52 @@ impl<'a> Checker<'a> {
         let Some((value, exact)) = read_float_literal(text) else {
             self.refuse_why(
                 place,
-                format!("`{text}` is too big for a `Float`"),
-                "a `Float` goes up to about 10 to the 308.",
+                format!("`{text}` is too big for a number written with a point"),
+                "a number written with a point (`Float`, IEEE 754 binary64) goes up to about 10 to the 308.",
             );
             return Self::error(place);
         };
         let sign = if negative { "-" } else { "" };
         if !exact && !approximate {
+            // trace: D240, D241. Both ways to write it, with no fix, since which was meant can't be known.
             self.refuse_why(
                 place,
-                format!(
-                    "`{sign}{text}` can't be stored exactly as a `Float`; the inexact number is written `{sign}~{text}`"
-                ),
-                "a `~` marks a `Float` that's only close to what's written.",
+                format!("`{sign}{text}` can't be stored exactly; it becomes {sign}{}", crate::number::stored_digits(value, text)),
+                &format!("a number written with a point (`Float`, IEEE 754 binary64) is stored in halves, quarters, eighths and so on. `1.0` and `0.5` fit exactly, but `0.1` and `4.99` don't. Write `{sign}~{text}` if close is enough, or `{sign}exactly {text}` if it must be exact, such as money."),
             );
             return Self::error(place);
         }
         if exact && approximate {
             self.refuse_why(
                 place,
-                format!("`{text}` is stored exactly as a `Float`, so it takes no `~`"),
-                "a `~` marks a `Float` that's only close to what's written.",
+                format!("`{text}` is stored exactly, so it takes no `~`"),
+                "a `~` marks a number that's only close to what's written.",
             );
             return Self::error(place);
         }
         let value = if negative { -value } else { value };
         Expression { kind: ExpressionKind::Float(value), type_id: FLOAT, place }
+    }
+
+    /// trace: D116, D240. `exactly 4.99`: an exact number, all its digits kept.
+    fn exact_literal(&mut self, text: &str, negative: bool, place: Place) -> Expression {
+        let Some(exact) = crate::decimal::HugeDecimal::read(text) else { return Self::error(place) };
+        let exact = if negative { exact.negated() } else { exact };
+        match crate::decimal::Decimal::rounded(&exact) {
+            Ok(decimal) if decimal.exact().compare(&exact) == std::cmp::Ordering::Equal => Expression {
+                kind: ExpressionKind::Number(crate::decimal::Number::Decimal(decimal)),
+                type_id: super::types::DECIMAL,
+                place,
+            },
+            _ => {
+                self.refuse_why(
+                    place,
+                    format!("`{text}` has more digits than an exact number keeps"),
+                    "an exact number (`Decimal`, IEEE 754 decimal128) keeps 34 digits.",
+                );
+                Self::error(place)
+            }
+        }
     }
 
     fn name(&mut self, name: &str, place: Place) -> Expression {
@@ -588,9 +612,9 @@ impl<'a> Checker<'a> {
         if self.program.types.unify(operand.type_id, wanted) {
             return true;
         }
-        let found = self.describe(operand.type_id);
+        let found = self.found(operand.place, operand.type_id);
         let wanted = self.describe(wanted);
-        self.refuse(operand.place, format!("{operator} takes {wanted}, but this is {found}"));
+        self.refuse(operand.place, format!("{found}, but {operator} takes {wanted}"));
         false
     }
 
@@ -637,6 +661,12 @@ impl<'a> Checker<'a> {
                     let right = self.expression_as_written(right, Some(left.type_id));
                     (left, right)
                 };
+                // trace: D120, D244. With units, `div` and `rem` go by them as `/` and `-` do, on any number but one with a
+                // point, which has no whole part to divide by.
+                let measured = |checker: &Self, side: &Expression| checker.program.types.measured(side.type_id);
+                if measured(self, &left).or_else(|| measured(self, &right)).is_some_and(|(base, _)| base != FLOAT) {
+                    return self.measured_binary(operator, left, right, operator_place, place);
+                }
                 if self.big_number(left.type_id).is_some() || self.big_number(right.type_id).is_some() {
                     return self.number_binary(operator, left, right, operator_place, place);
                 }
@@ -655,18 +685,21 @@ impl<'a> Checker<'a> {
                 // What's wanted only guides the sides' types: a side doesn't land there, the whole does, so
                 // `7.0 secs / 1.1 secs` is a plain `Float` even where one is wanted (D120).
                 // trace: D119. A number written beside another value takes its type, on either side.
-                let (left, right) = if super::numbers::is_literal(left) && !super::numbers::is_literal(right) {
+                let written = |side: &syntax::Expression<'a>| {
+                    super::numbers::is_literal(side) || super::numbers::is_measured_literal(side)
+                };
+                let (left, right) = if written(left) && !written(right) {
                     let right = self.expression_as_written(right, operand_wanted);
-                    let right_measured = self.program.types.measured(right.type_id).is_some();
-                    (self.expression_as_written(left, (!right_measured).then_some(right.type_id)), right)
+                    let beside = self.beside(left, &right);
+                    (self.expression_as_written(left, beside), right)
                 } else {
                     let left = self.expression_as_written(left, operand_wanted);
                     if operator == BinaryOperator::Power && self.big_number(left.type_id).is_some() {
                         return self.number_power(left, right, operator_place, place);
                     }
                     // A value with a unit says its own; the other side works its out (D120).
-                    let left_measured = self.program.types.measured(left.type_id).is_some();
-                    let right = self.expression_as_written(right, (!left_measured).then_some(left.type_id));
+                    let beside = self.beside(right, &left);
+                    let right = self.expression_as_written(right, beside);
                     (left, right)
                 };
                 if self.program.types.measured(left.type_id).is_some()
@@ -684,13 +717,8 @@ impl<'a> Checker<'a> {
                     let left_type = self.program.types.resolve(left.type_id);
                     let right_type = self.program.types.resolve(right.type_id);
                     if (left_type == INT && right_type == FLOAT) || (left_type == FLOAT && right_type == INT) {
-                        // trace: D16, Unio D162, D180
-                        self.refuse_why(
-                            operator_place,
-                            format!("{quoted} can't mix an `Int` and a `Float`"),
-                            "`Int` and `Float` don't mix quietly: `be.Float(…)` turns an `Int` into a `Float`, and a \
-                             number written with a point, as `2.0`, is a `Float`.",
-                        );
+                        // trace: D16, D247, Unio D162, D180
+                        self.refuse_mixed(operator_place, &quoted);
                     } else {
                         let left_text = self.describe(left.type_id);
                         let right_text = self.describe(right.type_id);
@@ -739,8 +767,8 @@ impl<'a> Checker<'a> {
                 {
                     self.refuse_why(
                         right.place,
-                        "an `Int` raised to a negative power isn't an integer",
-                        "an `Int`'s power is 0 or more; `be.Float(…)` gives `Float`s, whose powers can be negative.",
+                        "a whole number to a negative power isn't a whole number",
+                        "a whole number's power is 0 or more; a number written with a point, as `2.0`, can be raised to a negative one.",
                     );
                     return Self::error(place);
                 }
@@ -751,6 +779,18 @@ impl<'a> Checker<'a> {
                     place,
                 }
             }
+        }
+    }
+
+    /// trace: D119, D120, D244. What a side of an operator is guided by, from the other side: its type when it has no unit.
+    /// Beside a value with one, only a number written out is guided, by the value's number type, and keeps its own unit
+    /// or none.
+    fn beside(&mut self, side: &syntax::Expression<'a>, other: &Expression) -> Option<TypeId> {
+        let Some((base, _)) = self.program.types.measured(other.type_id) else { return Some(other.type_id) };
+        if super::numbers::is_measured_literal(side) {
+            Some(other.type_id)
+        } else {
+            super::numbers::is_literal(side).then_some(base).filter(|&base| super::units::is_big(base))
         }
     }
 
@@ -817,7 +857,7 @@ impl<'a> Checker<'a> {
                 let dict = self.program.types.dict(key, value);
                 if !self.program.types.unify(checked.type_id, dict) {
                     let found = self.describe(checked.type_id);
-                    self.refuse(receiver.place, format!("`key:` reaches a value of a `Dict`, but this is {found}"));
+                    self.refuse(receiver.place, format!("`key:` reaches a value of pairs, but this is {found}"));
                     return Self::error(place);
                 }
                 let checked_key = self.expression(&entry.value, Some(key));
@@ -1033,13 +1073,10 @@ impl<'a> Checker<'a> {
             }
             _ => {
                 let Some(first) = items.first() else {
-                    // trace: D30
-                    self.refuse_why(
-                        place,
-                        "`{}` can't say what the list holds, so the variable's type has to be written",
-                        "a type is written where the value can't say it, as in `name : List<Text> = {}`.",
-                    );
-                    return Self::error(place);
+                    // trace: D239. What it holds comes from its first use.
+                    let item = self.program.types.fresh();
+                    let type_id = self.program.types.list(item);
+                    return Expression { kind: ExpressionKind::List(Vec::new()), type_id, place };
                 };
                 let first = self.expression(first, None);
                 let item = first.type_id;
@@ -1074,8 +1111,8 @@ impl<'a> Checker<'a> {
                 // trace: Unio D169
                 self.refuse_why(
                     place,
-                    "`{all: value}` is only allowed where the length is known, as for an `Array`",
-                    "`{all: value}` takes its length from the type, as in `board : Array<Int>[len: 64] = {all: 0}`.",
+                    "`{all: value}` is only allowed where the length is known",
+                    "`{all: value}` takes its length from the name's `len:`, as in `board[len: 64] = {all: 0}`.",
                 );
                 return Self::error(place);
             };
@@ -1410,7 +1447,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 place,
                 format!("this slide is a chain of {plain}, and one or two calls are written as calls"),
-                "a chain of three or more calls is a slide; a shorter one is written with `( )`, as in `show_msg(be.Text(n))`.",
+                "a chain of three or more calls is a slide; a shorter one is written with `( )`, as in `show_msg(as_label(n))`.",
             );
             return Self::error(place);
         }
@@ -1427,6 +1464,10 @@ impl<'a> Checker<'a> {
         let Some(path) = name_path(target) else { return false };
         let Some(&first) = path.first() else { return false };
         let full = path.join(".");
+        // A conversion until D247, refused where it's called.
+        if first == "be" {
+            return false;
+        }
         let plain = self.procedure_names.contains_key(full.as_str())
             || self.doors.iter().any(|door| door.name == full)
             || super::BUILT_IN_WORDS.contains(&first);

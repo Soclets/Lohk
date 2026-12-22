@@ -19,8 +19,9 @@ trait Visitor {
     fn expression(&mut self, _expression: &Expression, _handled: bool) {}
 }
 
-/// Why a type that can't be worked out is written (D30).
-const TYPE_WRITTEN: &str = "a type is written where nothing says it, as `name : Type = …`.";
+/// Why a type can't be worked out: only a name made empty waits for its first use (D239).
+const NEVER_SETTLED: &str =
+    "an empty `{}`, or a `Maybe.none`, takes what it holds from its first use, and nothing in the script says it.";
 
 /// Two visitors looking at a block in one walk, each seeing everything in the order it would alone. Walks are
 /// generic over their visitor, so each visitor's checks are compiled into its walk rather than called through a
@@ -203,13 +204,6 @@ fn walk_expression<V: Visitor + ?Sized>(expression: &Expression, handled: bool, 
             for (key, value) in pairs {
                 plain(key);
                 plain(value);
-            }
-        }
-        ExpressionKind::Range { from, end, step, .. } => {
-            plain(from);
-            plain(end);
-            if let Some(step) = step {
-                plain(step);
             }
         }
         ExpressionKind::ListAdd { value, position, .. } => {
@@ -681,11 +675,7 @@ impl Checker<'_> {
             Requirement::Comparable => {}
             Requirement::Textable => {
                 if matches!(kind, Type::Text) {
-                    self.refuse_why(
-                        place,
-                        "this is already a `Text`, so `be.Text` does nothing",
-                        "it gives back the same value, so the `be.` can go.",
-                    );
+                    self.refuse_already(place, TEXT);
                 }
             }
             Requirement::Member { name, result } => {
@@ -726,7 +716,7 @@ impl Checker<'_> {
                     self.program.types.unify(*item, TEXT);
                 }
                 Type::Dict { .. } => {
-                    self.refuse(place, "a `Dict`'s value is reached with `key:`");
+                    self.refuse(place, "a value of pairs is reached with `key:`");
                     self.program.types.settle_as_error(*item);
                 }
                 _ => {
@@ -740,7 +730,7 @@ impl Checker<'_> {
                     self.program.types.unify(*item, found_item);
                 }
                 Type::Dict { .. } => {
-                    self.refuse(place, "a dictionary's value is reached with `key:`");
+                    self.refuse(place, "a value of pairs is reached with `key:`");
                     self.program.types.settle_as_error(*item);
                 }
                 _ => {
@@ -773,7 +763,7 @@ impl Checker<'_> {
     }
 
     /// Checks everything whose type has been worked out since it was asked for.
-    fn solve_ready(&mut self) {
+    pub(super) fn solve_ready(&mut self) {
         loop {
             let mut progress = false;
             for pending in std::mem::take(&mut self.pending) {
@@ -782,18 +772,6 @@ impl Checker<'_> {
                 } else {
                     self.discharge(&pending);
                     progress = true;
-                }
-            }
-            for deferred in std::mem::take(&mut self.deferred) {
-                if self.program.types.is_settled(deferred.parameter) {
-                    if !self.program.types.unify(deferred.argument, deferred.parameter) {
-                        let found = self.describe(deferred.argument);
-                        let wanted = self.describe(deferred.parameter);
-                        self.refuse(deferred.place, format!("this is {found}, but {} is {wanted}", deferred.purpose));
-                    }
-                    progress = true;
-                } else {
-                    self.deferred.push(deferred);
                 }
             }
             if !progress {
@@ -843,14 +821,10 @@ impl Checker<'_> {
         by_type
     }
 
-    /// Works types out as far as they go. When `last` is set and no procedure is still being checked, what the
-    /// bodies leave open is decided where only one type fits, and refused otherwise (D5).
-    #[allow(clippy::too_many_lines)] // deciding what's left open, then refusing the rest, in one pass
-    pub(super) fn solve(&mut self, last: bool) {
+    /// Works types out as far as they go, once everything has been checked: what's still open is decided where only one
+    /// type fits, and refused where something needs it and nothing says it. A type nothing needs stays open (D239).
+    pub(super) fn solve(&mut self) {
         self.solve_ready();
-        if !last || self.demand_depth > 0 {
-            return;
-        }
         // With nothing waiting on a type, there's nothing for the candidates to decide.
         while !self.pending.is_empty() {
             let single = self
@@ -865,119 +839,14 @@ impl Checker<'_> {
             self.program.types.unify(open, only);
             self.solve_ready();
         }
-        // Worked out only when a procedure leaves a type open, for its message.
-        let mut candidates: Option<HashMap<TypeId, Option<Vec<TypeId>>>> = None;
-        let why = "a parameter's type is worked out from its own procedure's body; where the body can't decide, the \
-                   type is written after the name, as in `name: Type`.";
-        let mut batch = std::mem::take(&mut self.batch);
-        for &id in &batch {
-            let Some(procedure) = self.program.procedure(id) else { continue };
-            // Usually every parameter and the result are settled (D81), and there's nothing to say.
-            let settled = |types: &super::types::TypeTable, type_id| types.is_settled(type_id);
-            if settled(&self.program.types, procedure.result)
-                && procedure.parameters.iter().all(|&parameter| {
-                    self.program
-                        .variables
-                        .get(parameter.0 as usize)
-                        .is_none_or(|variable| settled(&self.program.types, variable.type_id))
-                })
-            {
-                continue;
-            }
-            let name = procedure.name.clone();
-            let parameters = procedure.parameters.clone();
-            let result = procedure.result;
-            let procedure_place = procedure.place;
-            // Parameters left open together, as `a` and `b` in `a + b`, are refused together.
-            let mut groups: Vec<(TypeId, Vec<String>, Place, bool)> = Vec::new();
-            for parameter in parameters {
-                let Some(variable) = self.variable(parameter) else { continue };
-                if self.program.types.is_settled(variable.type_id) {
-                    continue;
-                }
-                let root = self.program.types.resolve(variable.type_id);
-                let quoted = format!("`{}`", variable.name);
-                match groups.iter_mut().find(|(known, _, _, _)| *known == root) {
-                    Some((_, names, _, read)) => {
-                        names.push(quoted);
-                        *read |= variable.read;
-                    }
-                    None => groups.push((root, vec![quoted], variable.place, variable.read)),
-                }
-            }
-            for (type_id, mut names, place, read) in groups {
-                let root = self.program.types.resolve(type_id);
-                let last_name = names.pop().unwrap_or_default();
-                let parameter_names =
-                    if names.is_empty() { last_name } else { format!("{} and {last_name}", names.join(", ")) };
-                if candidates.is_none() {
-                    candidates = Some(self.open_candidates());
-                }
-                let what = match candidates.as_ref().and_then(|candidates| candidates.get(&root)) {
-                    Some(Some(fitting)) if fitting.len() > 1 => {
-                        let mut listed: Vec<String> =
-                            fitting.iter().map(|&candidate| format!("a {}", self.describe(candidate))).collect();
-                        let last_listed = listed.pop().unwrap_or_default();
-                        // trace: D5: the message names the types that would fit, and suggests none.
-                        format!(
-                            "{parameter_names} could be {} or {last_listed}, and `{name}`'s body doesn't say which",
-                            listed.join(", ")
-                        )
-                    }
-                    Some(Some(fitting)) if fitting.is_empty() => {
-                        format!("no type fits everything `{name}`'s body does with {parameter_names}")
-                    }
-                    Some(_) => format!("`{name}`'s body doesn't say enough to work out the type of {parameter_names}"),
-                    None => format!("nothing in `{name}`'s body says what type {parameter_names} is"),
-                };
-                // A parameter that's never read is its own stop; it needs no second message.
-                if read {
-                    self.refuse_why(place, what, why);
-                }
-                self.program.types.settle_as_error(type_id);
-            }
-            if !self.program.types.is_settled(result) {
-                if !self.has_refusals() {
-                    self.refuse_why(
-                        procedure_place,
-                        format!("what `{name}` gives back can't be worked out from its body"),
-                        "a procedure's result comes from its `return`s; where they can't say, it's written with `-> Type`.",
-                    );
-                }
-                self.program.types.settle_as_error(result);
-            }
-        }
-        // The emptied list is kept for the next batch, unless one was started meanwhile.
-        batch.clear();
-        if self.batch.is_empty() {
-            self.batch = batch;
-        }
-        self.solve_ready();
         for pending in std::mem::take(&mut self.pending) {
             if self.program.types.is_open(pending.subject) {
                 if !self.has_refusals() {
-                    self.refuse_why(pending.place, "this value's type can't be worked out", TYPE_WRITTEN);
+                    self.refuse_why(pending.place, "this value's type can't be worked out", NEVER_SETTLED);
                 }
                 self.program.types.settle_as_error(pending.subject);
             }
             self.discharge(&pending);
-        }
-        self.deferred.clear();
-        // Once every procedure has been checked, anything still open can never be worked out.
-        if !self.every_procedure_checked {
-            return;
-        }
-        let open: Vec<(TypeId, Place, String)> = (0u32..)
-            .zip(&self.program.variables)
-            .filter(|(_, variable)| !self.program.types.is_settled(variable.type_id))
-            .filter(|(index, variable)| !variable.top_level || self.made.contains(&VariableId(*index)))
-            .map(|(_, variable)| (variable.type_id, variable.place, variable.name.clone()))
-            .collect();
-        for (type_id, place, name) in open {
-            if self.messages.is_empty() {
-                self.refuse_why(place, format!("`{name}`'s type can't be worked out"), TYPE_WRITTEN);
-            }
-            self.program.types.settle_as_error(type_id);
         }
     }
 
@@ -1128,7 +997,7 @@ impl Checker<'_> {
         messages.append(&mut handling.messages);
         messages.append(&mut loops.messages);
 
-        // trace: D84. A procedure that can fail writes `! [ … ]` in its header, matching what the body does exactly.
+        // trace: D84, D232. A procedure that can fail writes `! { … }` in its header, matching what the body does exactly.
         // A requirement's method has no body: its failures are what it lists (D168).
         for (procedure, written) in self
             .program
@@ -1145,7 +1014,7 @@ impl Checker<'_> {
                     .map(|&failure| facts.program.failure_name(failure).to_owned())
                     .collect::<Vec<_>>()
                     .join(", ");
-                super::header_with(&self.source_line(procedure.place.line), "", Some(&format!(" ! [{list}]")))
+                super::header_with(&self.source_line(procedure.place.line), "", Some(&format!(" ! {{{list}}}")))
             };
             let Some(written) = written else {
                 if !procedure.failures.is_empty() {

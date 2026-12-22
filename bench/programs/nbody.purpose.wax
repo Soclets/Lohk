@@ -1,18 +1,18 @@
 // Purpose: float maths on a record's fields. One point is moved `steps` times; nothing is called or allocated.
 record Point
-    x : Float
-    y : Float
-    vx : Float
-    vy : Float
+    x `0.0`
+    y `0.0`
+    vx `0.0`
+    vy `0.0`
 end
 
-proc run(steps : Int) -> Float
-    mut point : _ = Point{x: 0.0, y: 0.0, vx: 1.0, vy: 0.5}
+proc run(steps `0`) `0.0`
+    mut point <- Point{x: 0.0, y: 0.0, vx: 1.0, vy: 0.5}
     for unused step from 1 to steps
-        point.vx = point.vx * ~0.999 + ~0.001
-        point.vy = point.vy * ~0.999 - ~0.0005
-        point.x = point.x + point.vx * ~0.01
-        point.y = point.y + point.vy * ~0.01
+        point.vx <- point.vx * ~0.999 + ~0.001
+        point.vy <- point.vy * ~0.999 - ~0.0005
+        point.x <- point.x + point.vx * ~0.01
+        point.y <- point.y + point.vy * ~0.01
     end
     return point.x + point.y
 end

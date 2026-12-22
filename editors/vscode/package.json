@@ -2,7 +2,7 @@
   "name": "wax",
   "displayName": "Wax",
   "description": "Wax, the sandboxed scripting language for game mods: its language server, colouring, a Run button and a debugger.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "Soclets",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
@@ -113,7 +113,7 @@
             "A `\\\\ Type` note is written after every line that makes a name."
           ],
           "default": "off",
-          "markdownDescription": "Whether the editor writes a checked `\\\\ Type` note after a line that makes a name, as `potions: _ = stock[key: \"potion\"] ?? 0 \\\\ Int` (D208). Every note in a file is checked whatever this says."
+          "markdownDescription": "Whether the editor writes a checked `\\\\ Type` note after a line that makes a name, as `` potions = stock[key: \"potion\"] ?? 0 \\\\ `0` `` (D208). Every note in a file is checked whatever this says."
         },
         "wax.blockNotes": {
           "type": "boolean",

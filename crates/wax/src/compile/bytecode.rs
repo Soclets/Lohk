@@ -512,12 +512,6 @@ pub enum Instruction {
         left: Register,
         site: u16,
     },
-    /// A `range(…)` kept as a list: from, end and step in `base` and the two registers after it (D99).
-    MakeRange {
-        to: Register,
-        base: Register,
-        inclusive: bool,
-    },
     /// `left ** right` on two `Int`s: checked for overflow and for a negative power (D108).
     PowerInt {
         to: Register,

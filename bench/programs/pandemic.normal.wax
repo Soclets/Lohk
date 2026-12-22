@@ -5,73 +5,73 @@
 
 one_of State
     healthy
-    infected{days : Int}
-    recovered{days_left : Int}
+    infected{days `0`}
+    recovered{days_left `0`}
     dead
 end
 
 record Person
-    health : Float
-    immunity : Float
-    age : Int
-    x : Int
-    y : Int
-    state : State
+    health `0.0`
+    immunity `0.0`
+    age `0`
+    x `0`
+    y `0`
+    state State
 end
 
-people_count : _ = 10000
-side : _ = 100
+people_count = 10000
+side = 100
 
 // The script's own random numbers, so every language plays the same epidemic: the "minimal standard" generator of
 // Park and Miller, whose numbers stay below 2^47.
-mut seed : _ = 1
+mut seed <- 1
 
-proc random_int -> Int
-    seed = seed * 48271 rem.floor 2147483647
+proc random_int `0`
+    seed <- seed * 48271 rem.floor 2147483647
     return seed
 end
 
-proc random_float -> Float
-    return be.Float(random_int()) / 2147483647.0
+proc random_float `0.0`
+    return (random_int() as `0.0`) / 2147483647.0
 end
 
-proc make_town -> List<Person>
-    mut people : List<Person> = {}
+proc make_town {Person}
+    mut people <- {}
     for unused i from 1 to people_count
-        health : _ = 0.5 + 0.5 * random_float()
-        immunity : _ = random_float()
-        age : _ = random_int() rem.floor 90
-        x : _ = random_int() rem.floor side
-        y : _ = random_int() rem.floor side
+        health = 0.5 + 0.5 * random_float()
+        immunity = random_float()
+        age = random_int() rem.floor 90
+        x = random_int() rem.floor side
+        y = random_int() rem.floor side
         people |> add(Person{health: health, immunity: immunity, age: age, x: x, y: y, state: State.healthy})
     end
     for i from 1 to 10
-        people[pos: i].state = State.infected{days: 1}
+        people[pos: i].state <- State.infected{days: 1}
     end
     return people
 end
 
-proc move(people : List<Person>) -> List<Person>
-    mut town : _ = people
+proc move(people {Person}) {Person}
+    mut town <- people
     for i from 1 to town.len
         if town[pos: i].state not_eq State.dead
-            way : _ = random_int() rem.floor 5
+            way = random_int() rem.floor 5
             if way eq 1 and town[pos: i].x > 0
-                town[pos: i].x = town[pos: i].x - 1
+                town[pos: i].x <- town[pos: i].x - 1
             elif way eq 2 and town[pos: i].x < side - 1
-                town[pos: i].x = town[pos: i].x + 1
+                town[pos: i].x <- town[pos: i].x + 1
             elif way eq 3 and town[pos: i].y > 0
-                town[pos: i].y = town[pos: i].y - 1
+                town[pos: i].y <- town[pos: i].y - 1
             elif way eq 4 and town[pos: i].y < side - 1
-                town[pos: i].y = town[pos: i].y + 1
+                town[pos: i].y <- town[pos: i].y + 1
             end
         end
     end
     return town
 end
 
-proc place_on_grid(people : List<Person>) -> List<List<Int>>
-    mut cells : List<List<Int>> = {}
+proc place_on_grid(people {Person}) `{{0}}`
+    mut cells <- {}
     for unused cell from 1 to side * side
         cells |> add({})
     end
@@ -83,10 +83,10 @@ proc place_on_grid(people : List<Person>) -> List<List<Int>>
     return cells
 end
 
-proc spread(people : List<Person>, cells : List<List<Int>>, germ : Germ) -> List<Person>
-    mut town : _ = people
+proc spread(people {Person}, cells `{{0}}`, germ Germ) {Person}
+    mut town <- people
     for i from 1 to town.len
-        person : _ = town[pos: i]
+        person = town[pos: i]
         match person.state
             case infected{days}
                 if days at_least 1
@@ -95,7 +95,7 @@ proc spread(people : List<Person>, cells : List<List<Int>>, germ : Germ) -> List
                             for_each j in cells[pos: y * side + x + 1]
                                 if town[pos: j].state eq State.healthy
                                     if random_float() < germ.catchiness * (1.0 - town[pos: j].immunity)
-                                        town[pos: j].state = State.infected{days: 0}
+                                        town[pos: j].state <- State.infected{days: 0}
                                     end
                                 end
                             end
@@ -110,31 +110,31 @@ proc spread(people : List<Person>, cells : List<List<Int>>, germ : Germ) -> List
     return town
 end
 
-proc progress(people : List<Person>, germ : Germ) -> List<Person>
-    mut town : _ = people
+proc progress(people {Person}, germ Germ) {Person}
+    mut town <- people
     for i from 1 to town.len
-        person : _ = town[pos: i]
+        person = town[pos: i]
         match person.state
             case infected{days}
                 if days at_least germ.days_before_symptoms
-                    risk : _ = germ.deadliness * (1.0 - person.health) * be.Float(person.age) / 50.0
-                    roll : _ = random_float()
+                    risk = germ.deadliness * (1.0 - person.health) * (person.age as `0.0`) / 50.0
+                    roll = random_float()
                     if roll < risk
-                        town[pos: i].state = State.dead
+                        town[pos: i].state <- State.dead
                     elif roll < risk + ~0.05 + person.health * ~0.2
-                        town[pos: i].state = State.recovered{days_left: germ.immunity_days}
+                        town[pos: i].state <- State.recovered{days_left: germ.immunity_days}
                     else
-                        town[pos: i].state = State.infected{days: days + 1}
-                        town[pos: i].health = max(person.health - germ.deadliness * 0.25, 0.0)
+                        town[pos: i].state <- State.infected{days: days + 1}
+                        town[pos: i].health <- max(person.health - germ.deadliness * 0.25, 0.0)
                     end
                 else
-                    town[pos: i].state = State.infected{days: days + 1}
+                    town[pos: i].state <- State.infected{days: days + 1}
                 end
             case recovered{days_left}
                 if days_left at_most 1
-                    town[pos: i].state = State.healthy
+                    town[pos: i].state <- State.healthy
                 else
-                    town[pos: i].state = State.recovered{days_left: days_left - 1}
+                    town[pos: i].state <- State.recovered{days_left: days_left - 1}
                 end
             case healthy
             case dead
@@ -143,33 +143,33 @@ proc progress(people : List<Person>, germ : Germ) -> List<Person>
     return town
 end
 
-proc run(day_count : Int) -> Text
-    mut answer : _ = ""
+proc run(day_count `0`) `""`
+    mut answer <- ""
     for_each germ in germs()
-        seed = 20261129
-        mut people : _ = make_town()
+        seed <- 20261129
+        mut people <- make_town()
         for day from 1 to day_count
-            people = move(people)
-            cells : _ = place_on_grid(people)
-            people = spread(people, cells, germ)
-            people = progress(people, germ)
-            mut healthy : _ = 0
-            mut infected : _ = 0
-            mut recovered : _ = 0
-            mut dead : _ = 0
+            people <- move(people)
+            cells = place_on_grid(people)
+            people <- spread(people, cells, germ)
+            people <- progress(people, germ)
+            mut healthy <- 0
+            mut infected <- 0
+            mut recovered <- 0
+            mut dead <- 0
             for_each person in people
                 match person.state
                     case healthy
-                        healthy = healthy + 1
+                        healthy <- healthy + 1
                     case infected
-                        infected = infected + 1
+                        infected <- infected + 1
                     case recovered
-                        recovered = recovered + 1
+                        recovered <- recovered + 1
                     case dead
-                        dead = dead + 1
+                        dead <- dead + 1
                 end
             end
-            answer = "{answer}{germ.name} {day} {healthy} {infected} {recovered} {dead}{newln}"
+            answer <- "{answer}{germ.name} {day} {healthy} {infected} {recovered} {dead}{newln}"
         end
     end
     return answer

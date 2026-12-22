@@ -37,6 +37,8 @@ pub enum Keyword {
     Defaults,
     As,
     Fam,
+    /// `exactly`, in front of a number that must be exact (D240).
+    Exactly,
     True,
     False,
     And,
@@ -84,6 +86,7 @@ impl Keyword {
             "defaults" => Keyword::Defaults,
             "as" => Keyword::As,
             "fam" => Keyword::Fam,
+            "exactly" => Keyword::Exactly,
             "true" => Keyword::True,
             "false" => Keyword::False,
             "and" => Keyword::And,
@@ -138,6 +141,7 @@ impl Keyword {
             Keyword::Defaults => "defaults",
             Keyword::As => "as",
             Keyword::Fam => "fam",
+            Keyword::Exactly => "exactly",
             Keyword::True => "true",
             Keyword::False => "false",
             Keyword::And => "and",
@@ -158,6 +162,12 @@ impl Keyword {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Symbol {
     Equals,
+    /// `<-`, putting a value into a name that can change (D237).
+    Change,
+    /// The backtick that opens a type holding a plainest value, as `` `0` `` (D247).
+    TypeStart,
+    /// The backtick that closes it.
+    TypeEnd,
     Less,
     Greater,
     /// The `<` that opens a type's blanks, as in `List<Text>`.
@@ -200,6 +210,8 @@ impl Symbol {
     pub fn text(self) -> &'static str {
         match self {
             Symbol::Equals => "=",
+            Symbol::Change => "<-",
+            Symbol::TypeStart | Symbol::TypeEnd => "`",
             Symbol::Less | Symbol::TypeOpen => "<",
             Symbol::Greater | Symbol::TypeClose => ">",
             Symbol::Plus => "+",
@@ -246,7 +258,7 @@ pub enum TokenKind<'a> {
     /// Text in double quotes, without the quotes, as written (D16, Unio D21).
     Text(&'a str),
     Symbol(Symbol),
-    /// `_`: the current value of what an `=` changes (D147). It reads as a value, and is never a name.
+    /// `_`: the current value of what a `<-` changes (D147, D237). It reads as a value, and is never a name.
     Underscore,
     /// The note after `end \\`, naming the block the `end` closes, with single spaces between its words (D102).
     Note(String),
@@ -268,6 +280,7 @@ impl TokenKind<'_> {
                 }
             }
             TokenKind::Text(_) => "text".to_owned(),
+            TokenKind::Symbol(Symbol::TypeStart | Symbol::TypeEnd) => "a backtick".to_owned(),
             TokenKind::Symbol(symbol) => format!("`{}`", symbol.text()),
             TokenKind::Underscore => "`_`".to_owned(),
             TokenKind::Note(note) => format!("`\\\\ {note}`"),
@@ -376,6 +389,8 @@ struct Lexer<'a> {
     open_brackets: Vec<(Symbol, Place)>,
     /// How many type `<` are open.
     type_depth: u32,
+    /// The backtick of a type being read, while it's open: a type is written on one line (D247).
+    open_type: Option<Place>,
     /// Spacing mistakes found while reading the statement's lines, beyond the gaps between its tokens.
     mistakes: Vec<SpacingMistake>,
     /// The `///` comment waiting for the line it describes.
@@ -442,6 +457,7 @@ fn lex_as(source: &str, reading: Reading) -> Result<Lexed<'_>, Message> {
         current_place: Place::default(),
         open_brackets,
         type_depth: 0,
+        open_type: None,
         mistakes: Vec::new(),
         documented: None,
         slide_ended: false,
@@ -845,6 +861,7 @@ impl<'a> Lexer<'a> {
                             | Symbol::CloseCurly
                             | Symbol::Question
                             | Symbol::TypeClose
+                            | Symbol::TypeEnd
                     )
             )
         )
@@ -1020,6 +1037,22 @@ impl<'a> Lexer<'a> {
                         ('-', Some('>')) => (Symbol::Arrow, 2),
                         (':', Some(':')) => (Symbol::Path, 2),
                         ('=', _) => (Symbol::Equals, 1),
+                        // trace: D237. `<-` puts a value into a name that can change; `a < -5` compares.
+                        ('<', Some('-')) if characters.get(index + 2) != Some(&'>') => {
+                            if let Some(message) = self.change_in_a_value(place_of(2), (characters, index)) {
+                                return Err(message);
+                            }
+                            (Symbol::Change, 2)
+                        }
+                        // trace: D247. A type holding a plainest value goes in backticks.
+                        ('`', _) => {
+                            if self.open_type.take().is_some() {
+                                (Symbol::TypeEnd, 1)
+                            } else {
+                                self.open_type = Some(place_of(1));
+                                (Symbol::TypeStart, 1)
+                            }
+                        }
                         ('<', _) => {
                             // A `<` touching a type's name opens its blanks; any other `<` compares (Unio D17). One
                             // touching a procedure's name with `?` after it opens its type parameters (D161).
@@ -1169,7 +1202,30 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
+        if let Some(place) = self.open_type.take() {
+            return Err(Message::refused(place, "this backtick is never closed")
+                .with_why("a type is written between two backticks, on one line."));
+        }
         Ok(())
+    }
+
+    /// trace: D237. A `<-` where a value is being worked out, with nothing between it and a number, as `if hp <-5`:
+    /// it's two symbols run together there, so the fix puts them apart. Anywhere else `<-` changes a name.
+    fn change_in_a_value(&self, place: Place, (characters, index): (&[char], usize)) -> Option<Message> {
+        let changes = !matches!(
+            self.current().first().map(|token| &token.kind),
+            Some(TokenKind::Keyword(Keyword::If | Keyword::Elif | Keyword::While | Keyword::Return | Keyword::Instead))
+        ) && self.open_brackets.is_empty();
+        if changes || characters.get(index + 2).is_none_or(|&next| next == ' ') {
+            return None;
+        }
+        let before: String = characters.get(..index).unwrap_or(&[]).iter().collect();
+        let after: String = characters.get(index + 2..).unwrap_or(&[]).iter().collect();
+        Some(
+            Message::refused(place, "`<-` puts a value into a name, and nothing is changed here")
+                .with_fix(format!("{} < -{after}", before.trim_end()))
+                .with_why("`<` compares, with a space on each side; `<-`, written together, puts a value into a name."),
+        )
     }
 }
 
@@ -1328,9 +1384,15 @@ fn check_spacing(tokens: &[Token], found: &[SpacingMistake], source: &str, descr
         let Gap::Spaces(actual) = after.gap else {
             continue;
         };
-        // trace: D228. A `:` giving a type has a space before it, and one giving a value none; the parser knows which
-        // it reads, and checks the space before it there.
+        // trace: D228. The space before a `:` is the parser's to check, which knows what the `:` is for.
         if matches!(after.kind, TokenKind::Symbol(Symbol::Colon)) {
+            continue;
+        }
+        // Only a name, a `^` or a `*` before the gap can make it one of the special ones below (D140).
+        if !matches!(before.kind, TokenKind::Name(_) | TokenKind::Symbol(Symbol::Caret | Symbol::Star))
+            && !matches!(after.kind, TokenKind::Symbol(Symbol::OpenCurly))
+            && actual == wanted_spaces(&before.kind, &after.kind)
+        {
             continue;
         }
         // `div.floor` and its like are operators, with a space on each side like any other (Unio D70, D98).
@@ -1345,6 +1407,15 @@ fn check_spacing(tokens: &[Token], found: &[SpacingMistake], source: &str, descr
             && matches!(after.kind, TokenKind::Symbol(Symbol::OpenCurly))
             && matches!(&before.kind, TokenKind::Name(word) if *word == "handles" || *word == "meets"
                 || (description && *word == "scripts"));
+        // trace: D231, D247. A `{` after a name lists a case's parts, touching it, or is a type, apart from it, as
+        // `loot {Enemy}`; the parser knows which it reads, and checks the space there.
+        if matches!(after.kind, TokenKind::Symbol(Symbol::OpenCurly))
+            && matches!(before.kind, TokenKind::Name(_))
+            && !after_labels
+            && !after_handles
+        {
+            continue;
+        }
         // trace: D172. On a `for` line, `from`, `to`, `before` and `step_by` stand apart from what follows them.
         let after_counting_word =
             matches!(tokens.first().map(|token| &token.kind), Some(TokenKind::Keyword(Keyword::For)))
@@ -1405,15 +1476,17 @@ fn ends_with_rounding(tokens: &[Token]) -> bool {
 fn wanted_spaces(before: &TokenKind, after: &TokenKind) -> u32 {
     use Symbol::{
         CloseCurly, CloseRound, CloseSquare, Colon, Comma, Dot, Negate, OpenCurly, OpenRound, OpenSquare, Question,
-        TypeClose, TypeOpen,
+        TypeClose, TypeEnd, TypeOpen, TypeStart,
     };
     if let TokenKind::Symbol(
-        Comma | Colon | CloseRound | CloseSquare | CloseCurly | Dot | Question | TypeOpen | TypeClose,
+        Comma | Colon | CloseRound | CloseSquare | CloseCurly | Dot | Question | TypeOpen | TypeClose | TypeEnd,
     ) = after
     {
         return 0;
     }
-    if let TokenKind::Symbol(OpenRound | OpenSquare | OpenCurly | Dot | TypeOpen | Negate | Symbol::Path) = before {
+    if let TokenKind::Symbol(OpenRound | OpenSquare | OpenCurly | Dot | TypeOpen | TypeStart | Negate | Symbol::Path) =
+        before
+    {
         return 0;
     }
     // trace: D110, D179, Unio D43. A group's name or `_` touches its `::`.
@@ -1427,7 +1500,12 @@ fn wanted_spaces(before: &TokenKind, after: &TokenKind) -> u32 {
         TokenKind::Name(_)
             | TokenKind::Underscore
             | TokenKind::TypeName(_)
-            | TokenKind::Symbol(TypeClose | CloseSquare | CloseRound | CloseCurly)
+            // A type's plainest value inside another, with a limit of its own, as `{0[min: 0]}` (D245).
+            | TokenKind::Int(_)
+            | TokenKind::Float { .. }
+            | TokenKind::Text(_)
+            | TokenKind::Keyword(Keyword::False)
+            | TokenKind::Symbol(TypeClose | TypeEnd | CloseSquare | CloseRound | CloseCurly)
     );
     match after {
         // A call's `(` touches the procedure's name; a grouping `(` stands apart.
@@ -1440,11 +1518,7 @@ fn wanted_spaces(before: &TokenKind, after: &TokenKind) -> u32 {
         TokenKind::Symbol(OpenSquare) if touches_brackets => 0,
         // So does the `{` of building a record or a case, and of a case's parts, as `Enemy{…}` and `case hurt{…}`
         // (D228, D231). A list's `{` after a word stands apart, as `labels {…}` and `= {1, 2}`.
-        TokenKind::Symbol(OpenCurly)
-            if matches!(before, TokenKind::Name(_) | TokenKind::TypeName(_) | TokenKind::Symbol(TypeClose)) =>
-        {
-            0
-        }
+        TokenKind::Symbol(OpenCurly) if matches!(before, TokenKind::Name(_) | TokenKind::TypeName(_)) => 0,
         _ => 1,
     }
 }
@@ -1461,7 +1535,7 @@ mod tests {
     // trace: D8
     #[test]
     fn d08_a_line_carries_on_inside_an_open_bracket() {
-        let lines = lex("total : _ = (first +\n    second)\nmut x : _ = 1\n").unwrap_or_default();
+        let lines = lex("total = (first +\n    second)\nmut x <- 1\n").unwrap_or_default();
         assert_eq!(lines.lines.len(), 2);
     }
 
@@ -1469,17 +1543,16 @@ mod tests {
     #[test]
     fn d24_names_and_types() {
         assert_eq!(
-            kinds("hp_max : Int = 3"),
+            kinds("mut target <- Enemy"),
             vec![
-                TokenKind::Name("hp_max"),
-                TokenKind::Symbol(Symbol::Colon),
-                TokenKind::TypeName("Int"),
-                TokenKind::Symbol(Symbol::Equals),
-                TokenKind::Int("3"),
+                TokenKind::Keyword(Keyword::Mut),
+                TokenKind::Name("target"),
+                TokenKind::Symbol(Symbol::Change),
+                TokenKind::TypeName("Enemy"),
             ]
         );
-        assert!(lex("getService = 3").is_err());
-        assert!(lex("hp__max = 3").is_err());
+        assert!(lex("getService <- 3").is_err());
+        assert!(lex("hp__max <- 3").is_err());
     }
 
     #[test]
@@ -1508,22 +1581,22 @@ mod tests {
     // trace: D63
     #[test]
     fn d63_comments_blank_lines_and_line_endings() {
-        assert_eq!(kinds("// hi\na : _ = 1 // one\r\n"), kinds("a : _ = 1"));
-        assert_eq!(kinds("comment old\n    broken ((( stuff\n\n\n\tend\nend\na: _ = 1"), kinds("a : _ = 1"));
+        assert_eq!(kinds("// hi\na = 1 // one\r\n"), kinds("a = 1"));
+        assert_eq!(kinds("comment old\n    broken ((( stuff\n\n\n\tend\nend\na = 1"), kinds("a = 1"));
         assert_eq!(kinds("/// Doubles.\nproc double(n)"), kinds("proc double(n)"));
         let kind = |source: &str| lex(source).err().map(|message| message.kind);
-        assert_eq!(kind("a = 1\n\n\nb = 2"), Some(MessageKind::Refused));
-        assert_eq!(kind("a : _ = 1\n\nb : _ = 2"), None);
+        assert_eq!(kind("a <- 1\n\n\nb <- 2"), Some(MessageKind::Refused));
+        assert_eq!(kind("a = 1\n\nb = 2"), None);
         assert_eq!(kind("/// Nothing after."), Some(MessageKind::Refused));
-        assert_eq!(kind("comment never\na = 1"), Some(MessageKind::Refused));
+        assert_eq!(kind("comment never\na <- 1"), Some(MessageKind::Refused));
         assert_eq!(kind("\ta = 1"), Some(MessageKind::Refused));
         assert_eq!(kind("a = 1 \r b"), Some(MessageKind::NotDesignedYet));
         // trace: D91, D106, Unio D145
-        assert_eq!(kind("x = 1// hi"), Some(MessageKind::Refused));
-        assert_eq!(kind("total : _ = (1 +\n    // the second\n    2)"), None);
-        assert_eq!(kind("total = (1 +\n        2)"), Some(MessageKind::Refused));
-        assert_eq!(kind("    // misplaced\nx = 1"), Some(MessageKind::Refused));
-        assert_eq!(kind("if x\n    y : _ = 1\n    // the end of the way\nend"), None);
+        assert_eq!(kind("x <- 1// hi"), Some(MessageKind::Refused));
+        assert_eq!(kind("total = (1 +\n    // the second\n    2)"), None);
+        assert_eq!(kind("total <- (1 +\n        2)"), Some(MessageKind::Refused));
+        assert_eq!(kind("    // misplaced\nx <- 1"), Some(MessageKind::Refused));
+        assert_eq!(kind("if x\n    y = 1\n    // the end of the way\nend"), None);
     }
 
     // trace: D102
@@ -1535,16 +1608,27 @@ mod tests {
             vec![TokenKind::Keyword(Keyword::End), TokenKind::Note("proc on_hit".into())]
         );
         assert_eq!(
-            kinds("x = 1 \\\\ Int"),
+            kinds("x = 1 \\\\ `0`"),
             vec![
                 TokenKind::Name("x"),
                 TokenKind::Symbol(Symbol::Equals),
                 TokenKind::Int("1"),
-                TokenKind::Note("Int".into())
+                TokenKind::Note("`0`".into())
             ]
         );
-        assert_eq!(kinds("comment old\n    stuff\nend \\\\ comment old\na : _ = 1"), kinds("a : _ = 1"));
+        assert_eq!(kinds("comment old\n    stuff\nend \\\\ comment old\na = 1"), kinds("a = 1"));
         assert!(lex("comment old\n    stuff\nend \\\\ comment other\n").is_err());
+    }
+
+    // trace: D237. `<-` changes a name, spaced on each side; `a < -5` compares, and a comparison's `<-5` is told so.
+    #[test]
+    fn d237_an_arrow_changes_and_a_less_than_compares() {
+        assert_eq!(kinds("hp <- 5").get(1), Some(&TokenKind::Symbol(Symbol::Change)));
+        assert_eq!(kinds("hp < -5").get(1), Some(&TokenKind::Symbol(Symbol::Less)));
+        let fix = |source: &str| lex(source).err().and_then(|message| message.fix.clone()).unwrap_or_default();
+        assert_eq!(fix("hp <-5"), "hp <- 5");
+        assert_eq!(fix("hp<-5"), "hp <- 5");
+        assert_eq!(fix("if hp <-5"), "if hp < -5");
     }
 
     // trace: D63
@@ -1552,7 +1636,7 @@ mod tests {
     fn d63_a_backslash_makes_the_next_character_literal() {
         assert_eq!(cook_text(r#"She said \"hi\" and \\ left \{"#), "She said \"hi\" and \\ left {");
         // trace: D92
-        let kind = lex(r#"a = "new\nline""#).err().map(|message| message.kind);
+        let kind = lex(r#"a <- "new\nline""#).err().map(|message| message.kind);
         assert_eq!(kind, Some(MessageKind::Refused));
     }
 }

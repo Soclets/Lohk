@@ -1055,7 +1055,7 @@ impl Debugger {
                         object([
                             ("name", name.name.clone().into()),
                             ("value", value_text(view, name, *base).into()),
-                            ("type", view.compiled.types.written(name.type_id).into()),
+                            ("type", view.compiled.types.spelled(name.type_id).into()),
                             ("variablesReference", 0u32.into()),
                         ])
                     })
@@ -1322,7 +1322,7 @@ fn value_text(view: &DebugView, name: &DebugName, base: usize) -> String {
     }
 }
 
-/// trace: D204. Changes a `mut` name while paused, as an `=` there would: the value written as a script writes a value,
+/// trace: D204. Changes a `mut` name while paused, as a `<-` there would: the value written as a script writes a value,
 /// of any type, checked as a value given to the name is, units and limits included. A change that would be refused
 /// isn't made, and says why in Wax's words.
 fn set_value(
@@ -1336,8 +1336,16 @@ fn set_value(
         return Err(format!("`{}` isn't `mut`, so it never changes (D2, D204)", name.name));
     }
     let compiled = view.compiled;
-    let wanted = compiled.types.written(name.type_id);
-    let value = reader(written.trim(), &wanted).map_err(|why| format!("`{}` is `{wanted}`: {why}", name.name))?;
+    if !compiled.types.says_what_it_holds(name.type_id) {
+        // trace: D239. Nothing in the script ever says what an empty `{}` or a `Maybe.none` holds.
+        return Err(format!(
+            "nothing in the script says what `{}` holds, so there's nothing it could be given",
+            name.name
+        ));
+    }
+    let wanted = compiled.types.spelled(name.type_id);
+    let value = reader(written.trim(), &wanted)
+        .map_err(|why| format!("`{}` holds {}: {why}", name.name, compiled.types.describe(name.type_id)))?;
     let Some(crossing) = name.crossing.as_ref() else {
         return Err(format!("`{}` can't be changed here", name.name));
     };

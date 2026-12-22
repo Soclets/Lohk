@@ -91,20 +91,20 @@ static wax_doors *make_doors(game *the_game) {
 }
 
 static const char *SCRIPT =
-    "proc fight(rounds : Int) -> Int\n"
-    "    mut total : _ = 0\n"
+    "proc fight(rounds `0`) `0`\n"
+    "    mut total <- 0\n"
     "    for round from 1 to rounds\n"
     "        damage(round, 3)\n"
-    "        total = total + round\n"
+    "        total <- total + round\n"
     "    end\n"
     "    return total\n"
     "end\n"
     "\n"
-    "proc greet(name : Text) -> Text\n"
+    "proc greet(name `\"\"`) `\"\"`\n"
     "    return shout(\"hi {name}\")\n"
     "end\n"
     "\n"
-    "proc doubled(n : Int) -> Int ! {too_high}\n"
+    "proc doubled(n `0`) `0` ! {too_high}\n"
     "    return pick(n)?\n"
     "end\n"
     "\n"
@@ -113,14 +113,14 @@ static const char *SCRIPT =
     "    damage(1, 1)\n"
     "end\n"
     "\n"
-    "proc names -> List<Text>\n"
+    "proc names `{\"\"}`\n"
     "    return {\"Ann\", \"Bo\"}\n"
     "end\n"
     "\n"
-    "proc swap(mut a : Int, mut b : Int)\n"
-    "    old : _ = a\n"
-    "    a = b\n"
-    "    b = old\n"
+    "proc swap(mut a `0`, mut b `0`)\n"
+    "    old = a\n"
+    "    a <- b\n"
+    "    b <- old\n"
     "end\n";
 
 static void test_calls(void) {
@@ -227,7 +227,7 @@ static void test_messages(void) {
     game the_game = {0};
     wax_doors *doors = make_doors(&the_game);
     wax_script *script = NULL;
-    const char *bad = "x : _ = 1\nx = 2\n";
+    const char *bad = "x = 1\nx <- 2\n";
     CHECK(wax_script_load("bad.wax", bad, strlen(bad), doors, LIMITS, &script) == WAX_REFUSED);
     CHECK(script == NULL);
     CHECK(wax_message_count() >= 1);
@@ -235,13 +235,13 @@ static void test_messages(void) {
     /* With a fix, the whole text shows `fix:` in place of `what:` (Unio D101); the part is there all the same. */
     CHECK(wax_message_what(0) != NULL && strstr(wax_message_what(0), "can't be given a new value") != NULL);
     CHECK(wax_message_text(0) != NULL && strstr(wax_message_text(0), "fix:") != NULL);
-    CHECK(wax_message_fix(0) != NULL && strcmp(wax_message_fix(0), "mut x : _ = 1") == 0);
+    CHECK(wax_message_fix(0) != NULL && strcmp(wax_message_fix(0), "mut x <- 1") == 0);
     CHECK(wax_message_why(0) != NULL);
     CHECK(wax_message_file(0) != NULL && strcmp(wax_message_file(0), "bad.wax") == 0);
     CHECK(wax_message_line(0) == 1 && wax_message_column(0) == 1 && wax_message_width(0) == 1);
     CHECK(wax_message_what(99) == NULL && wax_message_line(99) == 0);
     /* A script that stops: a failed check, with its place. */
-    const char *stops = "proc boom -> Int\n    return 9223372036854775807 + 1\nend\n";
+    const char *stops = "proc boom `0`\n    return 9223372036854775807 + 1\nend\n";
     CHECK(wax_script_load("stops.wax", stops, strlen(stops), doors, LIMITS, &script) == WAX_OK);
     wax_arg result;
     wax_task task;
@@ -294,7 +294,7 @@ static double seconds(void) {
 static int bench(long count) {
     game the_game = {0};
     wax_doors *doors = make_doors(&the_game);
-    const char *source = "proc run(n : Int)\n    for round from 1 to n\n        damage(round, 2)\n    end\nend\n";
+    const char *source = "proc run(n `0`)\n    for round from 1 to n\n        damage(round, 2)\n    end\nend\n";
     wax_script *script = NULL;
     wax_limits limits = {UINT64_MAX, 1 << 24};
     if (wax_script_load("bench.wax", source, strlen(source), doors, limits, &script) != WAX_OK) return 1;
@@ -333,8 +333,8 @@ static void test_description(void) {
         fclose(file);
         CHECK(read > 0);
         CHECK(strstr(text, "scripts {\"*.wax\"}") != NULL);
-        CHECK(strstr(text, "/// Shouts the text back.\nproc shout(value : Text) -> Text") != NULL);
-        CHECK(strstr(text, "proc wait(seconds : Int)\n    labels {seconds as seconds}\n    pauses\nend") != NULL);
+        CHECK(strstr(text, "/// Shouts the text back.\nproc shout(value `\"\"`) `\"\"`") != NULL);
+        CHECK(strstr(text, "proc wait(seconds `0`)\n    labels {seconds as seconds}\n    pauses\nend") != NULL);
     }
     remove("api-test.d.wax");
     wax_doors_free(doors);

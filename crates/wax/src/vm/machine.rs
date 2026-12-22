@@ -375,15 +375,6 @@ fn rare_instruction(
     };
     let stop = |stop: Stop| (stop, pc);
     match instruction {
-        Instruction::MakeRange { to, base, inclusive } => {
-            let numbers = [
-                get(registers, base)?.cast_signed(),
-                get(registers, base.wrapping_add(1))?.cast_signed(),
-                get(registers, base.wrapping_add(2))?.cast_signed(),
-            ];
-            let list = make_range(numbers, inclusive, heap).map_err(stop)?;
-            set(registers, to, list)?;
-        }
         Instruction::EqualCase { to, value, case } => {
             // trace: D95, D14. One pair compared, counted as one unit of work, as the general comparison counts it.
             heap.work = heap.work.saturating_add(1);
@@ -489,44 +480,6 @@ fn rare_instruction(
         _ => return Err(broken("an instruction handed over that isn't one of these", pc)),
     }
     Ok(None)
-}
-
-/// A `range(…)` kept as a list (D99), checked as a `for_each` checks one (Unio D172), with its memory counted before
-/// it's built, so a range of billions stops at the cap instead of being built. Kept out of [`run`]'s loop.
-#[inline(never)]
-fn make_range([from, end, step]: [i64; 3], inclusive: bool, heap: &mut Heap) -> Result<u64, Stop> {
-    let label = if inclusive { "to" } else { "before" };
-    let when = || Some(format!("`range(from: {from}, {label}: {end}, step_by: {step})`"));
-    if step == 0 {
-        return Err(Stop::CheckFailed {
-            what: "this range's step is 0".to_owned(),
-            when: when(),
-            why: Some("a range with a step of 0 never reaches its end.".to_owned()),
-        });
-    }
-    if if step > 0 { from > end } else { from < end } {
-        return Err(Stop::CheckFailed {
-            what: "this range's step points away from its end".to_owned(),
-            when: when(),
-            why: Some("a range's step points towards its end; a negative `step_by:` counts down.".to_owned()),
-        });
-    }
-    let distance = (i128::from(end) - i128::from(from)).unsigned_abs();
-    let stride = i128::from(step).unsigned_abs();
-    let count = if inclusive { distance / stride + 1 } else { distance.div_ceil(stride) };
-    let needed = usize::try_from(count).ok().and_then(|count| count.checked_mul(SLOT_COST)).unwrap_or(usize::MAX);
-    if needed > heap.room_left() {
-        return Err(Stop::from(HeapError::OutOfMemory { needed, in_use: heap.in_use(), cap: heap.cap() }));
-    }
-    let count = usize::try_from(count).unwrap_or(0);
-    let mut items = Vec::with_capacity(count);
-    let mut value = i128::from(from);
-    for _ in 0..count {
-        items.push(i64::try_from(value).unwrap_or(0).cast_unsigned());
-        value += i128::from(step);
-    }
-    heap.work = heap.work.saturating_add(count as u64);
-    Ok(heap.allocate(Object::List { items, references: false }, needed)?)
 }
 
 /// A number landing in a ranged type (D107, D128): past a hard edge it stops the script; past a `.clamp` edge it's
@@ -2049,8 +2002,7 @@ pub fn run(
             Instruction::Crash => return Err((Stop::Crashed { failure }, pc)),
             // The instructions a script meets rarely, or that do a lot at once, share one case here and are worked
             // in a function of their own, so the loop's own machine code stays small and its hot paths fast.
-            Instruction::MakeRange { .. }
-            | Instruction::EqualValues { .. }
+            Instruction::EqualValues { .. }
             | Instruction::EqualCase { .. }
             | Instruction::PowerInt { .. }
             | Instruction::PowerFloat { .. }

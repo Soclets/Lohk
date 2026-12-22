@@ -537,12 +537,6 @@ pub fn write(instruction: Instruction, out: &mut Writer) {
             out.u16(left);
             out.u16(site);
         }
-        Instruction::MakeRange { to, base, inclusive } => {
-            out.u8(94);
-            out.u16(to);
-            out.u16(base);
-            out.u8(u8::from(inclusive));
-        }
         Instruction::PowerInt { to, left, right } => {
             out.u8(95);
             out.u16(to);
@@ -1084,7 +1078,6 @@ pub fn read(input: &mut Reader) -> Result<Instruction, FileError> {
         91 => Instruction::ClearFailure,
         92 => Instruction::Crash,
         93 => Instruction::EqualValues { to: input.u16()?, left: input.u16()?, site: input.u16()? },
-        94 => Instruction::MakeRange { to: input.u16()?, base: input.u16()?, inclusive: input.flag()? },
         95 => Instruction::PowerInt { to: input.u16()?, left: input.u16()?, right: input.u16()? },
         96 => Instruction::PowerFloat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
         97 => Instruction::Maths { to: input.u16()?, base: input.u16()?, function: input.u8()? },
@@ -1413,7 +1406,6 @@ pub fn facts(instruction: Instruction) -> Facts {
             Facts { registers: [0, 0, 0], numbered: [Some((Table::Failure, u32::from(failure)))], jump: Some(offset) }
         }
         Instruction::EqualValues { to, left, .. } => Facts { registers: [to, left, 0], numbered: [None], jump: None },
-        Instruction::MakeRange { to, base, .. } => Facts { registers: [to, base, 0], numbered: [None], jump: None },
         Instruction::PowerInt { to, left, right, .. } => {
             Facts { registers: [to, left, right], numbered: [None], jump: None }
         }

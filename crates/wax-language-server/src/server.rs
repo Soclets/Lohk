@@ -343,7 +343,7 @@ impl Server {
                         "completionProvider",
                         object([(
                             "triggerCharacters",
-                            Json::List(vec![".".into(), "(".into(), "[".into(), "{".into(), ",".into(), " ".into()]),
+                            Json::List([".", "(", "[", "{", ",", " ", "`"].into_iter().map(Json::from).collect()),
                         )]),
                     ),
                     ("definitionProvider", true.into()),
@@ -961,7 +961,7 @@ fn hover(analysis: &Analysis, line: u32, character: u32) -> Json {
     let mut shown = String::new();
     let code = match (&definition.first_line, &definition.type_text) {
         (Some(first), _) if !definition.kind.is_name() && definition.kind != Kind::Field => first.clone(),
-        (_, Some(type_text)) if definition.kind != Kind::Case => format!("{} : {type_text}", definition.name),
+        (_, Some(type_text)) if definition.kind != Kind::Case => format!("{} {type_text}", definition.name),
         _ => definition.name.clone(),
     };
     shown.push_str("```wax\n");
@@ -984,7 +984,7 @@ fn hover(analysis: &Analysis, line: u32, character: u32) -> Json {
         .type_note(line, false)
         .filter(|_| analysis.makings.iter().any(|(making, index)| *making == line && *index == found.definition))
     {
-        let _ = write!(shown, "\n\nIts type note, `\\\\ {note}`, is one click away in the light bulb.");
+        let _ = write!(shown, "\n\nIts type note, ``\\\\ {note}``, is one click away in the light bulb.");
     }
     object([
         ("contents", object([("kind", "markdown".into()), ("value", shown.into())])),

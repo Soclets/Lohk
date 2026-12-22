@@ -201,7 +201,7 @@ fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-const COUNTING: &str = "mut tries : _ = 0\nfor round from 1 to 3\n    tries = _ + round\n    show_msg(\"round {round}: {tries}\")\nend\nbest : _ = tries * 2\nshow_msg(\"best {best}\")\n";
+const COUNTING: &str = "mut tries <- 0\nfor round from 1 to 3\n    tries <- _ + round\n    show_msg(\"round {round}: {tries}\")\nend\nbest = tries * 2\nshow_msg(\"best {best}\")\n";
 
 // trace: D202, D203. A breakpoint pauses the script at its line, where its names and values can be looked at.
 #[test]
@@ -233,7 +233,7 @@ fn d202_a_breakpoint_pauses_at_its_line_with_the_names_in_reach() {
 // trace: D202. Stepping in, over and out of a procedure.
 #[test]
 fn d202_stepping_goes_into_over_and_out_of_procedures() {
-    let text = "proc doubled(n : Int) -> Int\n    twice : _ = n * 2\n    return twice\nend\n\na : _ = doubled(4)\nb : _ = doubled(a)\nshow_msg(\"{a} {b}\")\n";
+    let text = "proc doubled(n `0`) `0`\n    twice = n * 2\n    return twice\nend\n\na = doubled(4)\nb = doubled(a)\nshow_msg(\"{a} {b}\")\n";
     let path = script("stepping", text);
     let mut editor = Editor::launch(&path_text(&path), &[6]);
     editor.wait_for("stopped");
@@ -254,7 +254,7 @@ fn d202_stepping_goes_into_over_and_out_of_procedures() {
 // trace: D204. Only `mut` names change, to values an `=` there would accept.
 #[test]
 fn d204_a_paused_script_mut_names_change_as_an_equals_would() {
-    let text = "mut hp : Int[min: 0, max: 100] = 10\nmut speed : Float[unit: px] = 1.5 px\nlevel : _ = 3\nshow_msg(\"{hp} {speed} {level}\")\nhp = _ - 1\nspeed = _ + 0.5 px\nshow_msg(\"{hp} {speed}\")\n";
+    let text = "mut hp[min: 0, max: 100] <- 10\nmut speed <- 1.5 px\nlevel = 3\nshow_msg(\"{hp} {speed} {level}\")\nhp <- _ - 1\nspeed <- _ + 0.5 px\nshow_msg(\"{hp} {speed}\")\n";
     let path = script("changing", text);
     let mut editor = Editor::launch(&path_text(&path), &[4]);
     editor.wait_for("stopped");
@@ -264,7 +264,7 @@ fn d204_a_paused_script_mut_names_change_as_an_equals_would() {
     assert_eq!(fixed.get("success").boolean(), Some(false));
     assert!(fixed.get("message").text().unwrap_or("").contains("isn't `mut`"), "{}", fixed.write());
     let wrong_type = editor.set("hp", "5.5");
-    assert!(wrong_type.get("message").text().unwrap_or("").contains("is `Int`"), "{}", wrong_type.write());
+    assert!(wrong_type.get("message").text().unwrap_or("").contains("holds a whole number"), "{}", wrong_type.write());
     let past_max = editor.set("hp", "101");
     assert!(past_max.get("message").text().unwrap_or("").contains("max: 100"), "{}", past_max.write());
     let no_unit = editor.set("speed", "2.5");
@@ -309,7 +309,7 @@ fn d205_stepping_back_goes_to_the_statement_before() {
 // trace: D205. What came from outside is replayed exactly: `ask` gets the same answers going back as it did first.
 #[test]
 fn d205_going_back_replays_what_came_from_outside() {
-    let text = "name : _ = ask(\"Who? \")\nother : _ = ask(\"And? \")\nshow_msg(\"{name} and {other}\")\n";
+    let text = "name = ask(\"Who? \")\nother = ask(\"And? \")\nshow_msg(\"{name} and {other}\")\n";
     let path = script("replay", text);
     let _ = std::fs::write(path.with_file_name("input.txt"), "Mia\nZoe\n");
     let mut editor = Editor::launch(&path_text(&path), &[3]);
@@ -332,7 +332,7 @@ fn d205_going_back_replays_what_came_from_outside() {
 #[test]
 fn d203_a_breakpoint_in_a_hosts_call_pauses_that_call() {
     let text =
-        "mut total : _ = 0\n\nproc add(amount : Int)\n    total = _ + amount\n    show_msg(\"total {total}\")\nend\n";
+        "mut total <- 0\n\nproc add(amount `0`)\n    total <- _ + amount\n    show_msg(\"total {total}\")\nend\n";
     let path = script("calls", text);
     let _ = std::fs::write(path.with_file_name("calls.txt"), "add(2)\nadd(3)\n");
     let mut editor = Editor::launch(&path_text(&path), &[5]);
@@ -363,7 +363,7 @@ fn d203_a_breakpoint_in_a_hosts_call_pauses_that_call() {
 // included, each new value checked as an `=` would check it; a refused one changes nothing and says why.
 #[test]
 fn d204_every_type_can_be_changed_while_paused() {
-    let text = "record Enemy\n    name : Text\n    hp : Int\nend\n\none_of Mood\n    calm\n    angry{level : Int}\nend\n\nmut goblin : _ = Enemy{name: \"Goblin\", hp: 30}\nmut mood : Mood = Mood.calm\nmut bag : List<Text> = {\"sword\"}\nmut stock : Dict<key: Text, value: Int> = {\"potion\": 1}\nmut found : Maybe<Int> = Maybe.none\nmut pause : Float[unit: secs] = 1.5 secs\nshow_msg(\"start\")\nshow_msg(\"{goblin.name} {goblin.hp}\")\nmatch mood\n    case calm\n        show_msg(\"calm\")\n    case angry{level}\n        show_msg(\"angry {level}\")\nend\npotions : _ = stock[key: \"potion\"] ?? 0\nshow_msg(\"{bag.len} {potions}\")\nmatch found\n    case some{value}\n        show_msg(\"found {value}\")\n    case none\n        show_msg(\"none\")\nend\nshow_msg(\"{pause}\")\ngoblin.hp = _ - 1\nmood = Mood.calm\nbag |> add(\"shield\")\nstock[key: \"potion\"] = 5\nfound = Maybe.none\npause = 0.5 secs\n";
+    let text = "record Enemy\n    name `\"\"`\n    hp `0`\nend\n\none_of Mood\n    calm\n    angry{level `0`}\nend\n\nmut goblin <- Enemy{name: \"Goblin\", hp: 30}\nmut mood <- Mood.calm\nmut bag <- {\"sword\"}\nmut stock <- {\"potion\": 1}\nmut found <- Maybe.none\nmut pause <- 1.5 secs\nshow_msg(\"start\")\nshow_msg(\"{goblin.name} {goblin.hp}\")\nmatch mood\n    case calm\n        show_msg(\"calm\")\n    case angry{level}\n        show_msg(\"angry {level}\")\nend\npotions = stock[key: \"potion\"] ?? 0\nshow_msg(\"{bag.len} {potions}\")\nmatch found\n    case some{value}\n        show_msg(\"found {value}\")\n    case none\n        show_msg(\"none\")\nend\nshow_msg(\"{pause}\")\ngoblin.hp <- _ - 1\nmood <- Mood.calm\nbag |> add(\"shield\")\nstock[key: \"potion\"] <- 5\nfound <- Maybe.some{value: 1}\npause <- 0.5 secs\n";
     let path = script("every_type", text);
     let mut editor = Editor::launch(&path_text(&path), &[17]);
     editor.wait_for("stopped");
@@ -390,7 +390,7 @@ fn d204_every_type_can_be_changed_while_paused() {
         let refused = editor.set(name, value);
         assert_eq!(refused.get("success").boolean(), Some(false), "{name} = {value}: {}", refused.write());
         let why = refused.get("message").text().unwrap_or("");
-        assert!(why.starts_with(&format!("`{name}` is `")), "{why}");
+        assert!(why.starts_with(&format!("`{name}` holds ")), "{why}");
     }
     assert_eq!(editor.finish(), Some(0));
     assert_eq!(editor.shown(), "start\nOrc 50\nangry 3\n2 7\nfound 4\n2.5 secs\n");

@@ -3,29 +3,29 @@ scripts {"enemies/*.wax"}
 
 /// A person or monster in the world.
 record Character
-    name : Text
-    hp : Int
+    name `""`
+    hp `0`
 end
 
 /// Moves a character, stopping at walls.
-proc move(who : Character, by : Float[unit: px]) ! {blocked}
+proc move(who Character, by `0.0 px`) ! {blocked}
     labels {by as by}
 end
 
 /// Waits for a while, letting the rest of the game carry on.
-proc wait(time : Float[unit: secs])
+proc wait(time `0.0 secs`)
     labels {time as secs}
     pauses
 end
 
 /// The character nearest this one.
-proc nearest -> Character
+proc nearest Character
 end
 
 /// Shows a line above the character's head.
 fam.proc say
-    say(text : Text)
+    say(text `""`)
     end
-    say.loudly(text : Text)
+    say.loudly(text `""`)
     end
 end

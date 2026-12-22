@@ -1,18 +1,18 @@
-proc run(words : Int) -> Int
-    mut counts : Dict<key: Text, value: Int> = {:}
-    mut seed : _ = 42
-    mut made : _ = 0
+proc run(words `0`) `0`
+    mut counts <- {:}
+    mut seed <- 42
+    mut made <- 0
     while made < words
-        seed = (seed * 1664525 + 1013904223) rem.floor 4294967296
-        number : _ = seed div.floor 65536 rem.floor 5000
-        word : _ = "word{number}"
-        counts[key: word] = (counts[key: word] ?? 0) + 1
-        made = made + 1
+        seed <- (seed * 1664525 + 1013904223) rem.floor 4294967296
+        number = seed div.floor 65536 rem.floor 5000
+        word = "word{number}"
+        counts[key: word] <- (counts[key: word] ?? 0) + 1
+        made <- made + 1
     end
-    mut most : _ = 0
+    mut most <- 0
     for_each count in counts
         if count > most
-            most = count
+            most <- count
         end
     end
     return counts.len * 1000000 + most

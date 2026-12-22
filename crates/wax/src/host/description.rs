@@ -146,28 +146,51 @@ fn write_note(out: &mut String, indent: &str, note: Option<&str>) {
     }
 }
 
-/// A type as a script writes it (D30, D31, D111).
+/// A type as a script writes it: the plainest value of its kind in backticks, or its names alone (D245, D247).
 #[must_use]
 pub fn type_text(host_type: &HostType) -> String {
+    let inside = inside_text(host_type);
+    if holds_a_value(host_type) { format!("`{inside}`") } else { inside }
+}
+
+/// Whether a type has a plainest value anywhere in it, so it goes in backticks (D247).
+fn holds_a_value(host_type: &HostType) -> bool {
+    match host_type {
+        HostType::Int | HostType::Float | HostType::Bool | HostType::Text | HostType::Decimal => true,
+        HostType::Measured { base, .. } => holds_a_value(base),
+        HostType::List(inner) | HostType::Maybe(inner) => holds_a_value(inner),
+        HostType::Dict(key, value) => holds_a_value(key) || holds_a_value(value),
+        HostType::Nothing
+        | HostType::HugeInt
+        | HostType::HugeDecimal
+        | HostType::Record { .. }
+        | HostType::OneOf { .. }
+        | HostType::Named(_) => false,
+    }
+}
+
+/// The type without its backticks. How a `HugeInt` or a `HugeDecimal` is written isn't decided (D243, D245), so each is
+/// its name, which reading the description back stops at.
+fn inside_text(host_type: &HostType) -> String {
     match host_type {
         HostType::Nothing => "nothing".to_owned(),
-        HostType::Int => "Int".to_owned(),
-        HostType::Float => "Float".to_owned(),
-        HostType::Bool => "Bool".to_owned(),
-        HostType::Text => "Text".to_owned(),
+        HostType::Int => "0".to_owned(),
+        HostType::Float => "0.0".to_owned(),
+        HostType::Bool => "false".to_owned(),
+        HostType::Text => "\"\"".to_owned(),
         HostType::HugeInt => "HugeInt".to_owned(),
-        HostType::Decimal => "Decimal".to_owned(),
+        HostType::Decimal => "exactly 0.0".to_owned(),
         HostType::HugeDecimal => "HugeDecimal".to_owned(),
-        HostType::List(item) => format!("List<{}>", type_text(item)),
-        HostType::Dict(key, value) => format!("Dict<key: {}, value: {}>", type_text(key), type_text(value)),
-        HostType::Maybe(inner) => format!("Maybe<{}>", type_text(inner)),
+        HostType::List(item) => format!("{{{}}}", inside_text(item)),
+        HostType::Dict(key, value) => format!("{{{}: {}}}", inside_text(key), inside_text(value)),
+        HostType::Maybe(inner) => format!("Maybe<{}>", inside_text(inner)),
         HostType::Record { name, .. } | HostType::OneOf { name, .. } | HostType::Named(name) => name.clone(),
-        HostType::Measured { base, unit } => format!("{}[unit: {unit}]", type_text(base)),
+        HostType::Measured { base, unit } => format!("{} {unit}", inside_text(base)),
     }
 }
 
 fn fields_text(fields: &[(String, HostType)]) -> String {
-    fields.iter().map(|(name, field)| format!("{name} : {}", type_text(field))).collect::<Vec<_>>().join(", ")
+    fields.iter().map(|(name, field)| format!("{name} {}", type_text(field))).collect::<Vec<_>>().join(", ")
 }
 
 fn write_type(out: &mut String, host_type: &HostType, note: Option<&str>) {
@@ -176,7 +199,7 @@ fn write_type(out: &mut String, host_type: &HostType, note: Option<&str>) {
         HostType::Record { name, fields } => {
             let _ = writeln!(out, "record {name}");
             for (field, field_type) in fields {
-                let _ = writeln!(out, "{LEVEL}{field} : {}", type_text(field_type));
+                let _ = writeln!(out, "{LEVEL}{field} {}", type_text(field_type));
             }
             out.push_str("end\n");
         }
@@ -220,7 +243,7 @@ fn value_names(signature: &DoorSignature, names: &[String]) -> Vec<String> {
     chosen
 }
 
-/// A door's first line, as `proc move(who : Character, by : Float[unit: px]) ! {blocked}`, with its `labels` line
+/// A door's first line, as `` proc move(who Character, by `0.0 px`) ! {blocked} ``, with its `labels` line
 /// and `pauses` under it (D190, D41, D52).
 fn write_door(
     out: &mut String,
@@ -237,12 +260,12 @@ fn write_door(
         let parameters: Vec<String> = names
             .iter()
             .zip(&door.parameters)
-            .map(|(name, parameter)| format!("{name} : {}", type_text(&parameter.host_type)))
+            .map(|(name, parameter)| format!("{name} {}", type_text(&parameter.host_type)))
             .collect();
         let _ = write!(out, "({})", parameters.join(", "));
     }
     if door.result != HostType::Nothing {
-        let _ = write!(out, " -> {}", type_text(&door.result));
+        let _ = write!(out, " {}", type_text(&door.result));
     }
     if !door.failures.is_empty() {
         let _ = write!(out, " ! {{{}}}", door.failures.join(", "));
@@ -278,7 +301,7 @@ struct Reader<'tree, 'a> {
 }
 
 impl<'a> Reader<'_, 'a> {
-    /// The text a type's setting is written with, as `px per secs` after `unit:`.
+    /// The text a type's unit is written with, as `px per secs`.
     fn written(&self, place: Place) -> String {
         let line = self.source.split('\n').nth(place.line.saturating_sub(1) as usize).unwrap_or("");
         line.chars().skip(place.column.saturating_sub(1) as usize).take(place.width as usize).collect()
@@ -297,9 +320,7 @@ impl<'a> Reader<'_, 'a> {
             "Float" => HostType::Float,
             "Bool" => HostType::Bool,
             "Text" => HostType::Text,
-            "HugeInt" => HostType::HugeInt,
             "Decimal" => HostType::Decimal,
-            "HugeDecimal" => HostType::HugeDecimal,
             "List" => HostType::List(Box::new(blank(self, 0)?)),
             "Maybe" => HostType::Maybe(Box::new(blank(self, 0)?)),
             "Dict" => HostType::Dict(Box::new(blank(self, 0)?), Box::new(blank(self, 1)?)),
@@ -310,8 +331,8 @@ impl<'a> Reader<'_, 'a> {
             [(path, value)] if matches!(path.as_slice(), [word] if word.text == "unit") => {
                 Ok(HostType::Measured { base: Box::new(plain), unit: self.written(value.place) })
             }
-            _ => Err(Message::refused(written.place, format!("a door's `{name}` takes no settings but `unit:`"))
-                .with_why("a host's door takes Wax's own types, with a unit on an `Int` or a `Float` (D111).")),
+            _ => Err(Message::refused(written.place, "a door's type has no limits")
+                .with_why("a host's door takes Wax's own types, and a number may have a unit, with no limits (D111).")),
         }
     }
 

@@ -52,7 +52,7 @@ fn request(seq: u32, command: &str, arguments: Json) -> Json {
 // trace: D202. A script loaded as usual has no debugger's marks: a game without the debugger pays nothing for it.
 #[test]
 fn d202_the_debugger_is_off_unless_the_host_turns_it_on() -> Result<(), Vec<wax::Message>> {
-    let tree = wax::syntax::parser::parse("x : _ = 1\nshow_msg(\"{x}\")\n").map_err(|message| vec![message])?;
+    let tree = wax::syntax::parser::parse("x = 1\nshow_msg(\"{x}\")\n").map_err(|message| vec![message])?;
     let mut doors = Doors::new();
     doors.add("show_msg", |_text: String| {}).map_err(|message| vec![message])?;
     let program = wax::check::check(&tree, &doors.signatures(), &doors.types(), doors.unit_groups())?;
@@ -203,9 +203,9 @@ mod editor {
 
 use editor::Editor;
 
-const TICKING: &str = "mut total : _ = 0\n\nproc tick(amount : Int) -> Int\n    before : _ = total\n    total = _ + amount\n    return before * 100 + total\nend\n";
+const TICKING: &str = "mut total <- 0\n\nproc tick(amount `0`) `0`\n    before = total\n    total <- _ + amount\n    return before * 100 + total\nend\n";
 
-const COUNTING: &str = "proc count(to : Int) -> Int\n    mut sum : _ = 0\n    for number from 1 to to\n        sum = _ + number\n    end\n    return sum\nend\n";
+const COUNTING: &str = "proc count(to `0`) `0`\n    mut sum <- 0\n    for number from 1 to to\n        sum <- _ + number\n    end\n    return sum\nend\n";
 
 fn value_of(names: &[(String, String)], wanted: &str) -> String {
     names.iter().find(|(name, _)| name == wanted).map(|(_, value)| value.clone()).unwrap_or_default()
@@ -286,7 +286,7 @@ fn d203_a_task_paused_by_the_debugger_can_be_cancelled() -> Result<(), wax::Erro
     assert!(debugger.start().is_ok());
     debugger.begin_run();
     let doors = Doors::new();
-    let source = "mut names : _ = {\"a\"}\n\nproc add(name : Text) -> Int\n    longer : _ = \"{name}!\"\n    names |> add(longer)\n    return names.len\nend\n";
+    let source = "mut names <- {\"a\"}\n\nproc add(name `\"\"`) `0`\n    longer = \"{name}!\"\n    names |> add(longer)\n    return names.len\nend\n";
     let mut script = Script::load_for_debugger("names.wax", source, &doors, LIMITS, &debugger)?;
     let Called::Paused(task) = script.call::<i64>("add", ("b".to_owned(),))? else { panic!("no pause") };
     editor.stopped();
@@ -358,7 +358,7 @@ fn d217_the_past_before_the_hosts_last_call_is_look_only() -> Result<(), wax::Er
     Ok(())
 }
 
-const ORCS: &str = "mut rage : _ = 0\n\nproc roar(loud : Int) -> Int\n    rage = _ + loud\n    return rage\nend\n";
+const ORCS: &str = "mut rage <- 0\n\nproc roar(loud `0`) `0`\n    rage <- _ + loud\n    return rage\nend\n";
 
 // trace: D202, D203, D51. One editor follows every script a game loads for it: each script's top level and tasks are
 // threads of their own, breakpoints are kept by file, and each script pauses and goes on by itself.

@@ -10,9 +10,6 @@ use crate::syntax::tree as syntax;
 /// Why a handler is marked `*` where it's used (Unio D42, D129).
 const JUMP_MARK: &str = "a handler that can `return`, `break` or `fail` leaves the code around the call, so it's marked `^` where it's used, as `?? _::^give_up`; one that can't takes no `^`.";
 
-/// The built-ins that can fail, which `handles { … }` can name (D101, D129).
-const FAILING_BUILT_INS: [&str; 6] = ["be.Int", "be.Bool", "be.Float", "be.HugeInt", "be.Decimal", "be.HugeDecimal"];
-
 /// Whether a block can leave the code around it by `return` or `fail`, or by a `break` out of a loop around it
 /// (D129). `loops` counts the loops entered inside it, whose `break`s stay inside.
 fn can_jump(block: &[syntax::Statement], loops: u32) -> bool {
@@ -91,26 +88,24 @@ impl<'a> Checker<'a> {
             for path in &group.handles {
                 let full = path.iter().map(|word| word.text).collect::<Vec<_>>().join(".");
                 let place = path.first().map_or(group.place, |word| word.place);
-                // trace: D129. `handles` names any procedure that can fail: the script's, a door, or a built-in.
-                let can_fail = match self.procedure_names.get(full.as_str()) {
-                    Some(&procedure) => self.program.procedure(procedure).is_some_and(|procedure| procedure.can_fail),
-                    None => match self.doors.iter().find(|door| door.name == full) {
-                        Some(door) => !door.failures.is_empty(),
-                        None if FAILING_BUILT_INS.contains(&full.as_str()) => true,
-                        None => {
-                            self.refuse(
-                                place,
-                                format!("there's no procedure or door named `{full}` for `{}` to handle", name.text),
-                            );
-                            continue;
-                        }
-                    },
+                // trace: D129. `handles` names any procedure that can fail: the script's, or a door. How it lists a
+                // conversion isn't decided, and the parser stops there (D247).
+                let can_fail = if let Some(&procedure) = self.procedure_names.get(full.as_str()) {
+                    self.program.procedure(procedure).is_some_and(|procedure| procedure.can_fail)
+                } else if let Some(door) = self.doors.iter().find(|door| door.name == full) {
+                    !door.failures.is_empty()
+                } else {
+                    self.refuse(
+                        place,
+                        format!("there's no procedure or door named `{full}` for `{}` to handle", name.text),
+                    );
+                    continue;
                 };
                 if !can_fail {
                     self.refuse_why(
                         place,
                         format!("`{full}` can't fail, so `{}` has nothing to handle for it", name.text),
-                        "`handles [ … ]` names the procedures, doors and built-ins that can fail, whose failures the group's handlers deal with.",
+                        "`handles { … }` names the procedures and doors that can fail, whose failures the group's handlers deal with.",
                     );
                 }
             }
@@ -133,21 +128,6 @@ impl<'a> Checker<'a> {
                 self.program.procedure(*procedure).map(|found| found.name.clone())
             }
             ExpressionKind::DoorCall { door, .. } => self.doors.get(*door as usize).map(|door| door.name.clone()),
-            ExpressionKind::Convert { conversion: super::tree::Conversion::TextToInt, .. } => Some("be.Int".to_owned()),
-            ExpressionKind::Convert { conversion: super::tree::Conversion::TextToBool, .. } => {
-                Some("be.Bool".to_owned())
-            }
-            ExpressionKind::Convert { conversion: super::tree::Conversion::Number(number), .. } => {
-                let target = match number.to {
-                    super::tree::NumberType::Int => "Int",
-                    super::tree::NumberType::Float => "Float",
-                    super::tree::NumberType::Text => "Text",
-                    super::tree::NumberType::Huge => "HugeInt",
-                    super::tree::NumberType::Decimal => "Decimal",
-                    super::tree::NumberType::HugeDecimal => "HugeDecimal",
-                };
-                Some(format!("be.{target}"))
-            }
             _ => None,
         };
         let member = using.name.text;

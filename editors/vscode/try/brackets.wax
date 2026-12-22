@@ -1,31 +1,31 @@
-// A tour of Wax's new brackets and `|>`. Each comment says what to try on the lines under it.
+// A tour of Wax's brackets and `|>`. Each comment says what to try on the lines under it.
 
-// `( )` holds a procedure's parameters, each with its own type after a spaced ` : `.
-// Try: delete the space before `:` in `amount : Int`, then click another line: the space comes back.
-proc heal(hp : Int, amount : Int) -> Int
+// `( )` holds a procedure's parameters, each with its own type right after its name, and what comes out follows it.
+// Try: put a `:` between `amount` and its type; the light bulb's fix takes it away.
+proc heal(hp `0`, amount `0`) `0`
     return hp + amount
 end
 
 // `{ }` lists the parts of something: here, a list's items.
 // Try: change the `{` and `}` to `[` and `]`; the red mark's light bulb puts the braces back.
-bag : List<Text> = {"sword", "potion"}
+bag = {"sword", "potion"}
 
 record Enemy
-    name : Text
-    hp : Int
+    name `""`
+    hp `0`
 
-    proc take_damage(mut enemy : Enemy, amount : Int)
-        enemy.hp = max(_ - amount, 0)
+    proc take_damage(mut enemy Enemy, amount `0`)
+        enemy.hp <- max(_ - amount, 0)
     end
 
-    proc is_alive(enemy : Enemy) -> Bool
+    proc is_alive(enemy Enemy) `false`
         return enemy.hp > 0
     end
 end
 
 // A record is built with `{ }`, naming every field.
 // Try: delete `hp: 30`, then press Ctrl+Space inside the braces: only the field still to give is offered.
-mut goblin : _ = Enemy{name: "Gob", hp: 30}
+mut goblin <- Enemy{name: "Gob", hp: 30}
 
 // A method is called after `|>`, with the value on its left first. `goblin` is underlined, dotted: the call changes it.
 // Try: delete `take_damage(12)`, then press Ctrl+Space after `|> `: `Enemy`'s methods come first.
@@ -33,10 +33,10 @@ goblin |> take_damage(12)
 
 // A method with nothing else to give is written bare.
 // Try: write `goblin.is_alive()` in its place; the light bulb's fix turns it back into `goblin |> is_alive`.
-alive : _ = goblin |> is_alive
+alive = goblin |> is_alive
 
-// `[ ]` only says which one: an item, or a type's setting.
+// `[ ]` only says which one: an item, or a limit.
 // Try: hover over `first` to see its type.
-first : _ = bag[pos: 1]
-healed : _ = heal(goblin.hp, 5)
+first = bag[pos: 1]
+healed = heal(goblin.hp, 5)
 show_msg("{first}, {healed}, {alive}, {bag}")

@@ -213,35 +213,18 @@ mod tests {
 
     #[test]
     fn scanning_reads_words_text_notes_and_comments() {
-        let pieces: Vec<Piece> = scan("hp : _ = \"{hp} hp\" \\\\ Int // left").iter().map(|span| span.piece).collect();
+        let pieces: Vec<Piece> = scan("hp = \"{hp} hp\" \\\\ `0` // left").iter().map(|span| span.piece).collect();
         assert_eq!(
             pieces,
-            [
-                Piece::Word,
-                Piece::Symbol,
-                Piece::Word,
-                Piece::Symbol,
-                Piece::Text,
-                Piece::Word,
-                Piece::Text,
-                Piece::Note,
-                Piece::Comment
-            ]
+            [Piece::Word, Piece::Symbol, Piece::Text, Piece::Word, Piece::Text, Piece::Note, Piece::Comment]
         );
         assert_eq!(scan("x = 1.5 + a.b")[2].length, 3);
     }
 
     #[test]
     fn blocks_are_found_by_depth() {
-        let lines = [
-            "proc heal(amount : Int)",
-            "    bonus : _ = 5",
-            "    if bonus > 1",
-            "        x : _ = 1",
-            "    end",
-            "end",
-            "y : _ = 2",
-        ];
+        let lines =
+            ["proc heal(amount `0`)", "    bonus = 5", "    if bonus > 1", "        x = 1", "    end", "end", "y = 2"];
         assert_eq!(block_opened_by(&lines, 0), Some((0, 5)));
         assert_eq!(block_around(&lines, 1), Some((0, 5)));
         assert_eq!(block_around(&lines, 3), Some((2, 4)));

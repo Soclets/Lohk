@@ -70,6 +70,13 @@ fn doors(output: &Arc<Mutex<String>>) -> Result<Doors, Message> {
     doors.add("ask", |_question: String| "7".to_owned())?;
     doors.add("rand", |low: i64, _high: i64| low)?.labels(["from", "to"])?;
     doors.add("wait", |_seconds: i64| Pause::<()>::new())?.labels(["seconds"])?;
+    // Numbers of any size, which no script can write a type for yet (D243): these give the ones scripts work with.
+    doors.add("huge_int", |digits: String| {
+        wax::big::Big::parse(&digits).unwrap_or_else(|| wax::big::Big::from_i64(0))
+    })?;
+    doors.add("huge_decimal", |digits: String| {
+        wax::decimal::HugeDecimal::from_text(&digits).unwrap_or_else(|| wax::decimal::HugeDecimal::from_int(0))
+    })?;
     Ok(doors)
 }
 

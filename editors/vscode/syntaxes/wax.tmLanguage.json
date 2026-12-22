@@ -11,10 +11,19 @@
       "include": "#note"
     },
     {
+      "include": "#plain_type"
+    },
+    {
       "include": "#text"
     },
     {
+      "include": "#exact"
+    },
+    {
       "include": "#number"
+    },
+    {
+      "include": "#conversion"
     },
     {
       "include": "#counting"
@@ -24,9 +33,6 @@
     },
     {
       "include": "#type"
-    },
-    {
-      "include": "#assumed_type"
     },
     {
       "include": "#label"
@@ -125,10 +131,31 @@
         }
       ]
     },
-    "assumed_type": {
-      "comment": "D179, D209: `_` after a name's `:` or inside `< >` is the type Wax assumes.",
+    "plain_type": {
+      "comment": "D245, D247: a type is the plainest value of its kind, in backticks, coloured as one piece.",
       "name": "entity.name.type.wax",
-      "match": "(?:(?<=: )|(?<=<))_\\b"
+      "match": "`[^`]*`"
+    },
+    "exact": {
+      "comment": "D240: `exactly` in front of a number that must be exact.",
+      "match": "\\b(exactly)\\b",
+      "captures": {
+        "1": {
+          "name": "keyword.control.wax"
+        }
+      }
+    },
+    "conversion": {
+      "comment": "D247, D248, D250: `as`, with the way after its dot.",
+      "match": "\\b(as)(?:\\.(floor|ceil|trunc|nearest\\.even|nearest|shown))?\\b",
+      "captures": {
+        "1": {
+          "name": "keyword.control.wax"
+        },
+        "2": {
+          "name": "keyword.control.wax"
+        }
+      }
     }
   }
 }

@@ -199,22 +199,23 @@ mod editor {
 
 use editor::{Editor, folder, write};
 
-const GAME: &str = "scripts {\"enemies/*.wax\"}\n\n/// A person in the world.\nrecord Character\n    name : Text\n    hp : Int\nend\n\n/// Moves a character, stopping at walls.\nproc move(who : Character, by : Int) ! {blocked}\n    labels {by as by}\nend\n\n/// Waits for a while.\nproc wait(time : Int)\n    labels {time as secs}\n    pauses\nend\n\nproc nearest -> Character\nend\n\nfam.proc say\n    say(text : Text)\n    end\n    say.loudly(text : Text)\n    end\nend\n";
+const GAME: &str = "scripts {\"enemies/*.wax\"}\n\n/// A person in the world.\nrecord Character\n    name `\"\"`\n    hp `0`\nend\n\n/// Moves a character, stopping at walls.\nproc move(who Character, by `0`) ! {blocked}\n    labels {by as by}\nend\n\n/// Waits for a while.\nproc wait(time `0`)\n    labels {time as secs}\n    pauses\nend\n\nproc nearest Character\nend\n\nfam.proc say\n    say(text `\"\"`)\n    end\n    say.loudly(text `\"\"`)\n    end\nend\n";
 
 // trace: D196, D206. A refusal is marked as you type, as an error, with its fix one click away.
 #[test]
 fn d196_refusals_show_as_you_type_with_their_fix_one_click_away() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/plain.wax";
-    editor.open(uri, "mut tries : _ = 0\ntries = _ + 1\nshow_msg(\"{tries}\")\n");
+    editor.open(uri, "mut tries <- 0\ntries <- _ + 1\nshow_msg(\"{tries}\")\n");
     assert!(editor.marks(uri).is_empty(), "{:?}", editor.marks(uri));
-    editor.change(uri, "mut tries : _ = 0\ntires = tries + 1\nshow_msg(\"{tries}\")\n");
+    editor.change(uri, "mut tries <- 0\ntires <- tries + 1\nshow_msg(\"{tries}\")\n");
     let marks = editor.marks(uri);
     assert!(
-        marks.iter().any(|(line, message)| *line == 1 && message.contains("there's no `tires` to change")),
+        marks.iter().any(|(line, message)| *line == 1 && message.contains("there's no variable `tires` to change")),
         "{marks:?}"
     );
-    // The fix is a code action that replaces the line.
+    // trace: D237. The fix is a code action that replaces the line.
+    editor.change(uri, "mut tries <- 0\ntries = 4\nshow_msg(\"{tries}\")\n");
     let diagnostics = editor.last("textDocument/publishDiagnostics", uri).get("diagnostics").clone();
     let actions = editor.request(
         "textDocument/codeAction",
@@ -234,7 +235,7 @@ fn d196_refusals_show_as_you_type_with_their_fix_one_click_away() {
         .list()
         .iter()
         .find(|action| {
-            action.get("kind").text() == Some("quickfix") && action.get("title").text().unwrap_or("").contains("tires")
+            action.get("kind").text() == Some("quickfix") && action.get("title").text().unwrap_or("").contains("tries")
         })
         .map(|action| {
             action
@@ -244,7 +245,7 @@ fn d196_refusals_show_as_you_type_with_their_fix_one_click_away() {
                 .first()
                 .map_or(String::new(), |edit| edit.get("newText").text().unwrap_or("").to_owned())
         });
-    assert_eq!(fixed.as_deref(), Some("tires : _ = tries + 1"));
+    assert_eq!(fixed.as_deref(), Some("tries <- 4"));
 }
 
 // trace: D196. Spacing is never marked on the line being typed; leaving the line puts it right.
@@ -252,7 +253,7 @@ fn d196_refusals_show_as_you_type_with_their_fix_one_click_away() {
 fn d196_spacing_is_put_right_when_the_cursor_leaves_the_line() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/spacing.wax";
-    editor.open(uri, "a : _ = 1\nb : _ = a+2\nshow_msg(\"{b}\")\n");
+    editor.open(uri, "a = 1\nb = a+2\nshow_msg(\"{b}\")\n");
     editor.cursor(uri, 1);
     assert!(editor.marks(uri).is_empty(), "spacing is marked on the line being typed: {:?}", editor.marks(uri));
     editor.cursor(uri, 2);
@@ -263,9 +264,9 @@ fn d196_spacing_is_put_right_when_the_cursor_leaves_the_line() {
         .list()
         .first()
         .map_or("", |change| change.get("newText").text().unwrap_or(""));
-    assert_eq!(new_text, "b : _ = a + 2");
+    assert_eq!(new_text, "b = a + 2");
     // A later line's other refusals are still found while a line's spacing is wrong.
-    editor.change(uri, "a : _ = 1\nb : _ = a+2\nc : _ = 3\n");
+    editor.change(uri, "a = 1\nb = a+2\nc = 3\n");
     editor.cursor(uri, 1);
     let marks = editor.marks(uri);
     assert!(marks.iter().any(|(line, message)| *line == 2 && message.contains("`c` is never used")), "{marks:?}");
@@ -276,13 +277,16 @@ fn d196_spacing_is_put_right_when_the_cursor_leaves_the_line() {
 fn d206_d207_an_unused_name_is_marked_once_the_cursor_leaves_its_block() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/unused.wax";
-    editor.open(uri, "proc heal(amount : Int) -> Int\n    bonus : _ = 5\n    return amount\nend\n\nlater : _ = heal(1)\nshow_msg(\"{later}\")\n");
+    editor.open(
+        uri,
+        "proc heal(amount `0`) `0`\n    bonus = 5\n    return amount\nend\n\nlater = heal(1)\nshow_msg(\"{later}\")\n",
+    );
     editor.cursor(uri, 2);
     assert!(editor.marks(uri).iter().all(|(_, message)| !message.contains("bonus")), "{:?}", editor.marks(uri));
     editor.cursor(uri, 5);
     assert!(editor.marks(uri).iter().any(|(line, message)| *line == 1 && message.contains("`bonus` is never used")));
     // trace: D207
-    editor.change(uri, "spare : _ = 5\nshow_msg(\"hi\")\n");
+    editor.change(uri, "spare = 5\nshow_msg(\"hi\")\n");
     editor.cursor(uri, 0);
     assert!(editor.marks(uri).is_empty(), "{:?}", editor.marks(uri));
     editor.cursor(uri, 1);
@@ -294,7 +298,7 @@ fn d206_d207_an_unused_name_is_marked_once_the_cursor_leaves_its_block() {
 fn d194_suggestions_put_what_fits_first_and_hide_nothing() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/suggest.wax";
-    let text = "hp : _ = 10\nname : _ = \"Mia\"\nmut total : _ = 0\ntotal = \nshow_msg.\nx : _ = rand(\n";
+    let text = "hp = 10\nname = \"Mia\"\nmut total <- 0\ntotal <- \nshow_msg.\nx = rand(\n";
     editor.open(uri, text);
     let suggestions = editor.at("textDocument/completion", uri, 3, 8);
     let mut items: Vec<(String, String)> = suggestions
@@ -333,7 +337,7 @@ fn d189_to_d201_a_description_gives_the_editor_the_game_doors() {
     let _ = std::fs::create_dir_all(root.join("enemies"));
     let description = root.join("game.d.wax");
     write(&description, GAME);
-    let text = "me : _ = nearest()\nproc patrol\n    move(me, by: 3) ?? ignore\n    wait(secs: 2)\n    say.loudly(\"{me.hp}\")\nend\n";
+    let text = "me = nearest()\nproc patrol\n    move(me, by: 3) ?? ignore\n    wait(secs: 2)\n    say.loudly(\"{me.hp}\")\nend\n";
     let uri = write(&root.join("enemies/goblin.wax"), text);
     let mut editor = Editor::start();
     editor.open(&uri, text);
@@ -347,15 +351,15 @@ fn d189_to_d201_a_description_gives_the_editor_the_game_doors() {
     let hover = editor.at("textDocument/hover", &uri, 2, 5);
     let shown = hover.at(&["contents", "value"]).text().unwrap_or("").to_owned();
     assert!(
-        shown.contains("proc move(who : Character, by : Int) ! {blocked}") && shown.contains("stopping at walls"),
+        shown.contains("proc move(who Character, by `0`) ! {blocked}") && shown.contains("stopping at walls"),
         "{shown}"
     );
     let on_name =
         editor.at("textDocument/hover", &uri, 0, 0).at(&["contents", "value"]).text().unwrap_or("").to_owned();
-    assert!(on_name.contains("me : Character"), "{on_name}");
+    assert!(on_name.contains("me Character"), "{on_name}");
     let on_field =
         editor.at("textDocument/hover", &uri, 4, 20).at(&["contents", "value"]).text().unwrap_or("").to_owned();
-    assert!(on_field.contains("hp : Int") && on_field.contains("Character"), "{on_field}");
+    assert!(on_field.contains("hp `0`") && on_field.contains("Character"), "{on_field}");
     // trace: D201. Going to a door's definition lands on its line in the description.
     let definition = editor.at("textDocument/definition", &uri, 3, 5);
     assert_eq!(definition.get("uri").text(), Some(uri_of(&description).as_str()));
@@ -409,7 +413,7 @@ fn d192_two_descriptions_for_one_script_are_named() {
 fn d201_renaming_changes_every_use_and_refuses_a_clash() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/rename.wax";
-    editor.open(uri, "hp : _ = 10\nmaxed : _ = hp + 1\nshow_msg(\"{hp} {maxed}\")\n");
+    editor.open(uri, "hp = 10\nmaxed = hp + 1\nshow_msg(\"{hp} {maxed}\")\n");
     let rename = |editor: &mut Editor, name: &str| {
         editor.request(
             "textDocument/rename",
@@ -433,7 +437,7 @@ fn d201_renaming_changes_every_use_and_refuses_a_clash() {
 fn d7_each_kind_of_name_is_its_own_kind_of_code() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/colour.wax";
-    let text = "record Spot\n    x : Int\n\n    proc nudged(spot : Spot) -> Int\n        return spot.x + 1\n    end\nend\n\nproc twice(n : Int) -> Int\n    return n * 2\nend\n\nmut here : _ = Spot{x: 1}\nhere = Spot{x: twice(here |> nudged)}\nshow_msg.same_line(\"{here.x}\")\nunused roll : _ = rand(from: 1, to: 6)\n";
+    let text = "record Spot\n    x `0`\n\n    proc nudged(spot Spot) `0`\n        return spot.x + 1\n    end\nend\n\nproc twice(n `0`) `0`\n    return n * 2\nend\n\nmut here <- Spot{x: 1}\nhere <- Spot{x: twice(here |> nudged)}\nshow_msg.same_line(\"{here.x}\")\nunused roll = rand(from: 1, to: 6)\n";
     editor.open(uri, text);
     let legend = [
         "keyword",
@@ -484,7 +488,7 @@ fn d7_each_kind_of_name_is_its_own_kind_of_code() {
 fn d208_notes_are_written_when_the_settings_say() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/notes.wax";
-    let text = "stock : Dict<key: Text, value: Int> = {\"potion\": 3}\npotions : _ = stock[key: \"potion\"] ?? 0\nhp : _ = 10\nif potions > hp\n    show_msg(\"many\")\nend\nshow_msg(\"done\")\n";
+    let text = "stock = {\"potion\": 3}\npotions = stock[key: \"potion\"] ?? 0\nhp = 10\nif potions > hp\n    show_msg(\"many\")\nend\nshow_msg(\"done\")\n";
     editor.open(uri, text);
     editor.cursor(uri, 1);
     editor.cursor(uri, 2);
@@ -507,10 +511,10 @@ fn d208_notes_are_written_when_the_settings_say() {
                 .map_or(String::new(), |change| change.get("newText").text().unwrap_or("").to_owned())
         })
     };
-    assert_eq!(written(&editor), "potions : _ = stock[key: \"potion\"] ?? 0 \\\\ Int");
+    assert_eq!(written(&editor), "potions = stock[key: \"potion\"] ?? 0 \\\\ `0`");
     let count = editor.edits.len();
     editor.cursor(uri, 3);
-    assert_eq!(editor.edits.len(), count, "`hp: _ = 10` shows its type, so it gets no note");
+    assert_eq!(editor.edits.len(), count, "`hp = 10` shows its type, so it gets no note");
     editor.cursor(uri, 5);
     editor.cursor(uri, 6);
     assert_eq!(written(&editor), "end \\\\ if");
@@ -533,7 +537,7 @@ fn d208_notes_are_written_when_the_settings_say() {
         ]),
     );
     assert!(
-        actions.list().iter().any(|action| action.get("title").text().unwrap_or("").contains("\\\\ Int")),
+        actions.list().iter().any(|action| action.get("title").text().unwrap_or("").contains("\\\\ `0`")),
         "{}",
         actions.write()
     );
@@ -544,7 +548,7 @@ fn d208_notes_are_written_when_the_settings_say() {
 fn d196_certain_spaces_go_in_as_you_type() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/typing.wax";
-    editor.open(uri, "if true\n\nx : _ = 1 //\n");
+    editor.open(uri, "if true\n\nx = 1 //\n");
     let indent = editor.request(
         "textDocument/onTypeFormatting",
         object([
@@ -608,7 +612,7 @@ fn d199_a_host_hands_its_doors_to_the_server_directly() -> Result<(), wax::Messa
 fn d216_unio_colours_under_solarized_follow_the_setting() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/solarized.wax";
-    editor.open(uri, "proc twice(n : Int) -> Int\n    return n * 2\nend\n\nshow_msg(\"{twice(4)}\")\n");
+    editor.open(uri, "proc twice(n `0`) `0`\n    return n * 2\nend\n\nshow_msg(\"{twice(4)}\")\n");
     let unio = 1 << 2;
     let marked = |editor: &mut Editor| -> Vec<bool> {
         let data: Vec<u32> = editor
@@ -636,15 +640,12 @@ fn d216_unio_colours_under_solarized_follow_the_setting() {
     assert!(marked(&mut editor).iter().all(|marked| !marked));
 }
 
-// trace: D179, D209, D147. `_` where a type goes is coloured as a type, and as a name where it stands for one; a `for`
-// line's name is called its counter on hover, as the standard calls it (D172).
+// trace: D7, D247. A type in backticks is coloured as one piece, a type, and `_` is the value it stands for.
 #[test]
-fn d209_an_assumed_type_is_coloured_as_a_type() {
+fn d247_a_type_in_backticks_is_coloured_as_a_type() {
     let mut editor = Editor::start();
-    let uri = "file:///tmp/wax-lsp-unsaved/assumed.wax";
-    let text =
-        "mut hp : _ = 40\nbag : List<_> = {1}\nhp = _ + bag.len\nfor round from 1 to 2\n    hp = _ + round\nend\n";
-    editor.open(uri, text);
+    let uri = "file:///tmp/wax-lsp-unsaved/coloured.wax";
+    editor.open(uri, "proc heal(hp `0`, names `{\"\"}`) `0`\n    return hp + names.len\nend\nmut hp_now <- 1\nhp_now <- _ + 1\nshow_msg(\"{hp_now}\")\n");
     let data: Vec<u32> = editor
         .request("textDocument/semanticTokens/full", object([("textDocument", object([("uri", uri.into())]))]))
         .get("data")
@@ -652,34 +653,32 @@ fn d209_an_assumed_type_is_coloured_as_a_type() {
         .iter()
         .filter_map(Json::count)
         .collect();
-    // Back to each piece's line and column, to find the `_`s.
     let (mut line, mut start) = (0, 0);
     let mut kinds = Vec::new();
     for token in data.chunks(5) {
-        let [delta_line, delta_start, _, kind, _] = token else { continue };
+        let [delta_line, delta_start, length, kind, _] = token else { continue };
         if *delta_line > 0 {
             start = 0;
         }
         line += delta_line;
         start += delta_start;
-        kinds.push(((line, start), *kind));
+        kinds.push(((line, start), *length, *kind));
     }
-    let kind_at = |at: (u32, u32)| kinds.iter().find(|(place, _)| *place == at).map(|(_, kind)| *kind);
-    let (variable, type_kind) = (Some(1), Some(7));
-    assert_eq!(kind_at((0, 9)), type_kind, "`hp : _`");
-    assert_eq!(kind_at((1, 11)), type_kind, "`List<_>`");
-    assert_eq!(kind_at((2, 5)), variable, "`hp = _ + …`");
-    let hover = editor.at("textDocument/hover", uri, 3, 5);
-    assert!(hover.write().contains("counter"), "{}", hover.write());
+    let at = |place: (u32, u32)| kinds.iter().find(|(at, _, _)| *at == place).map(|(_, length, kind)| (*length, *kind));
+    let (variable, type_kind) = (1, 7);
+    assert_eq!(at((0, 13)), Some((3, type_kind)), "{kinds:?}");
+    assert_eq!(at((0, 24)), Some((6, type_kind)), "{kinds:?}");
+    assert_eq!(at((0, 32)), Some((3, type_kind)), "{kinds:?}");
+    assert_eq!(at((4, 10)), Some((1, variable)), "{kinds:?}");
 }
 
-// trace: D194, D209. Where a type is written, the dropdown has types, not values: after `->`, a parameter's `:`, a
-// making line's `:` (with `_`) and inside `< >`; a comparison's `<` and a record's values stay values.
+// trace: D194, D245, D247. Where a type is written, the dropdown has types, not values: after a parameter's name, inside
+// `< >` and after `as`; a comparison's `<` and a record's values stay values.
 #[test]
 fn d194_a_type_place_suggests_types() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/types.wax";
-    let text = "record Enemy\n    hp : Int\nend\n\nproc greet(name : Text) -> \nhp : \nbag : List<\nif 3 < \ngoblin : _ = Enemy{hp: \n";
+    let text = "record Enemy\n    hp `0`\nend\n\nproc greet(name `\"\"`) \nproc hurt(by )\nproc swap(who Maybe<>)\nunused n = 3 as \nif 3 < \ngoblin = Enemy{hp: \n";
     editor.open(uri, text);
     let labels = |editor: &mut Editor, line: u32, character: u32| -> Vec<String> {
         editor
@@ -689,14 +688,18 @@ fn d194_a_type_place_suggests_types() {
             .filter_map(|item| item.get("label").text().map(str::to_owned))
             .collect()
     };
-    // trace: D209. `_` where a name is made, a part of its type included, as `List<_>`.
-    for (line, character, underscore) in [(4, 27, false), (4, 17, false), (5, 5, true), (6, 11, true)] {
+    // After a parameter's name, inside `< >`, and after `as`.
+    for (line, character) in [(5, 13), (6, 20), (7, 16)] {
         let found = labels(&mut editor, line, character);
-        assert!(found.contains(&"Int".to_owned()) && found.contains(&"Enemy".to_owned()), "{line}: {found:?}");
+        assert!(found.contains(&"`0`".to_owned()) && found.contains(&"Enemy".to_owned()), "{line}: {found:?}");
         assert!(!found.contains(&"acos".to_owned()), "values where a type goes, line {line}: {found:?}");
-        assert_eq!(found.contains(&"_".to_owned()), underscore, "{line}: {found:?}");
     }
-    for (line, character) in [(7, 7), (8, 23)] {
+    // trace: D247. Inside backticks already, a type needs none of its own.
+    editor.open(uri, "record Enemy\n    hp `0`\nend\n\nproc open(xs `\n");
+    let ticked = labels(&mut editor, 4, 14);
+    assert!(ticked.contains(&"0".to_owned()) && !ticked.contains(&"`0`".to_owned()), "{ticked:?}");
+    editor.open(uri, text);
+    for (line, character) in [(8, 7), (9, 19)] {
         let found = labels(&mut editor, line, character);
         assert!(found.contains(&"acos".to_owned()), "a value's place, line {line}: {found:?}");
     }
@@ -719,9 +722,9 @@ fn d102_an_opened_block_gets_its_end() {
         edits.list().iter().filter_map(|edit| edit.get("newText").text()).collect()
     };
     let cases = [
-        ("open.wax", "proc greet(name : Text)\n\nshow_msg(\"hi\")\n", 1, true),
+        ("open.wax", "proc greet(name `\"\"`)\n\nshow_msg(\"hi\")\n", 1, true),
         ("at_end.wax", "if true\n", 1, true),
-        ("closed.wax", "proc greet(name : Text)\n\n    show_msg(name)\nend\n", 1, false),
+        ("closed.wax", "proc greet(name `\"\"`)\n\n    show_msg(name)\nend\n", 1, false),
         ("with_else.wax", "if true\n\nelse\n    show_msg(\"no\")\nend\n", 1, false),
         ("nested.wax", "proc go\n    while true\n\nend\n", 2, true),
         ("carry_on.wax", "if true\n    show_msg(\"yes\")\nelse\n\nend\n", 3, false),
@@ -740,7 +743,7 @@ fn d102_an_opened_block_gets_its_end() {
 fn d60_a_call_picked_from_the_dropdown_has_its_brackets() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/brackets.wax";
-    editor.open(uri, "proc tick\n    show_msg(\"tick\")\nend\n\nbag : List<Text> = {\"a\"}\nsho\nbag.\ntic\nbag |> \n");
+    editor.open(uri, "proc tick\n    show_msg(\"tick\")\nend\n\nbag = {\"a\"}\nsho\nbag.\ntic\nbag |> \n");
     let insert = |editor: &mut Editor, line: u32, character: u32, label: &str| -> String {
         editor
             .at("textDocument/completion", uri, line, character)
@@ -758,7 +761,7 @@ fn d60_a_call_picked_from_the_dropdown_has_its_brackets() {
 }
 
 /// The script every place below is typed into: a record with a method, a `one_of`, names, and a procedure with a label.
-const PLACES: &str = "record Enemy\n    name : Text\n    hp : Int\n\n    proc is_alive(enemy : Enemy) -> Bool\n        return enemy.hp > 0\n    end\nend\n\none_of Mood\n    calm\n    angry{level : Int}\nend\n\nmut gold : _ = 10\nbag : List<Text> = {\"sword\"}\ngoblin : _ = Enemy{name: \"Goblin\", hp: 30}\n\nproc heal(target : Enemy, amount : Int) -> Int\n    labels {amount as by}\n    return target.hp + amount\nend\n\n";
+const PLACES: &str = "record Enemy\n    name `\"\"`\n    hp `0`\n\n    proc is_alive(enemy Enemy) `false`\n        return enemy.hp > 0\n    end\nend\n\none_of Mood\n    calm\n    angry{level `0`}\nend\n\nmut gold <- 10\nbag = {\"sword\"}\ngoblin = Enemy{name: \"Goblin\", hp: 30}\n\nproc heal(target Enemy, amount `0`) `0`\n    labels {amount as by}\n    return target.hp + amount\nend\n\n";
 
 /// The suggestions where the last `|` on its line is in `typed`, typed after [`PLACES`] as a person types it, each label in the order
 /// shown: what fits first.
@@ -815,55 +818,49 @@ fn d194_suggestions_know_where_the_cursor_is() {
     let places = &mut editor;
     // After a value's `.`: its fields and facts, and nothing of another type; never a method (D233).
     has(
-        &suggested(places, "unused alive : _ = goblin.|"),
+        &suggested(places, "unused alive = goblin.|"),
         &["name", "hp"],
         &["len", "add", "gold", "is_alive"],
         "record's .",
     );
-    has(&suggested(places, "unused n : _ = bag.|"), &["len"], &["name", "hp", "has", "add"], "list's .");
+    has(&suggested(places, "unused n = bag.|"), &["len"], &["name", "hp", "has", "add"], "list's .");
     // trace: D233. After a value and `|>`: its methods first, Wax's own included.
-    let piped = suggested(places, "unused alive : _ = goblin |> |");
+    let piped = suggested(places, "unused alive = goblin |> |");
     has(&piped, &["is_alive"], &["name", "hp", "len"], "record's |>");
     before(&piped, "is_alive", "show_msg", "a method before what isn't one");
     has(&suggested(places, "bag |> |"), &["add", "remove"], &["has", "len", "name"], "list's |>");
     // After a door's or a built-in's word and `.`: its narrowings.
     has(&suggested(places, "show_msg.|"), &["same_line"], &["gold", "len"], "door's .");
-    has(&suggested(places, "unused n : _ = be.|"), &["Int", "Float", "Text"], &["gold"], "built-in's .");
     // Inside a call: values of the type that argument wants first; after a label, values for that label.
-    let call = suggested(places, "unused healed : _ = heal(|");
+    let call = suggested(places, "unused healed = heal(|");
     before(&call, "goblin", "gold", "first argument, an Enemy");
     has(&call, &["goblin", "Enemy"], &["show_msg", "true"], "first argument");
-    let label = suggested(places, "unused healed : _ = heal(goblin, by: |");
+    let label = suggested(places, "unused healed = heal(goblin, by: |");
     before(&label, "gold", "goblin", "after `by:`, an Int");
     has(&label, &["gold", "sqrt"], &["show_msg", "true", "by:"], "after a label");
-    has(&suggested(places, "unused healed : _ = heal(goblin, |"), &["by:"], &["show_msg"], "the next argument");
+    has(&suggested(places, "unused healed = heal(goblin, |"), &["by:"], &["show_msg"], "the next argument");
     // Half typed: the word being typed narrows nothing here; the editor narrows the list by it.
-    has(&suggested(places, "unused healed : _ = heal(gob|"), &["goblin"], &["show_msg"], "half a name");
+    has(&suggested(places, "unused healed = heal(gob|"), &["goblin"], &["show_msg"], "half a name");
     // After `case`: the cases not handled yet.
     has(
-        &suggested(places, "mood : Mood = Mood.calm\nmatch mood\n    case calm\n    case |"),
+        &suggested(places, "mood = Mood.calm\nmatch mood\n    case calm\n    case |"),
         &["angry"],
         &["calm", "gold"],
         "after `case`",
     );
-    has(&suggested(places, "unused m : _ = Mood.|"), &["calm", "angry"], &["gold"], "a one_of's cases");
+    has(&suggested(places, "unused m = Mood.|"), &["calm", "angry"], &["gold"], "a one_of's cases");
     // Inside a record's brackets: its fields not given yet.
+    has(&suggested(places, "unused orc = Enemy{name: \"Orc\", |"), &["hp:"], &["name:", "gold"], "a record's fields");
+    // Where a type goes: types only (D245, D247).
     has(
-        &suggested(places, "unused orc : _ = Enemy{name: \"Orc\", |"),
-        &["hp:"],
-        &["name:", "gold"],
-        "a record's fields",
-    );
-    // Where a type goes: types only, with `_` where a name is made (D209).
-    has(
-        &suggested(places, "unused n : |"),
-        &["Int", "Text", "Enemy", "Mood", "_"],
+        &suggested(places, "proc tally(count |"),
+        &["`0`", "Enemy", "Mood"],
         &["gold", "show_msg"],
-        "a name's type",
+        "a parameter's type",
     );
-    has(&suggested(places, "unused n : List<|"), &["Int", "Enemy", "_"], &["gold"], "inside a type's < >");
-    has(&suggested(places, "proc tally(count : |"), &["Int", "Enemy"], &["_", "gold"], "a parameter's type");
-    has(&suggested(places, "proc tally -> |"), &["Int"], &["_", "gold"], "a result's type");
+    has(&suggested(places, "proc tally(who Maybe<|"), &["`0`", "Enemy"], &["gold"], "inside a type's < >");
+    has(&suggested(places, "proc tally(count `|"), &["0", "{0}"], &["gold", "`0`"], "inside backticks");
+    has(&suggested(places, "unused n = gold as |"), &["`\"\"`", "`0.0`"], &["gold"], "after `as`");
     // At a line's start: what can start a line in that block, keywords only where they're allowed.
     has(
         &suggested(places, "|"),
@@ -890,7 +887,7 @@ fn d194_suggestions_know_where_the_cursor_is() {
     // Inside a comment: nothing.
     assert!(suggested(places, "// a note about gol|").is_empty(), "a comment");
     // Where an `Int` goes, a `Bool` written out never is.
-    has(&suggested(places, "gold = |"), &["gold", "sqrt"], &["true", "false", "show_msg"], "an Int's place");
+    has(&suggested(places, "gold <- |"), &["gold", "sqrt"], &["true", "false", "show_msg"], "an Int's place");
 }
 
 fn request_for(editor: &mut Editor, method: &str, uri: &str) -> Json {
@@ -936,7 +933,7 @@ fn d20_blocks_and_comment_runs_fold() {
     let uri = "file:///tmp/wax-lsp-unsaved/folding.wax";
     editor.open(
         uri,
-        "// one\n// two\nproc tally(n : Int) -> Int\n    if n > 2\n        return n\n    end\n    return 0\nend\n",
+        "// one\n// two\nproc tally(n `0`) `0`\n    if n > 2\n        return n\n    end\n    return 0\nend\n",
     );
     let folds: Vec<(u32, u32)> = request_for(&mut editor, "textDocument/foldingRange", uri)
         .list()
@@ -953,7 +950,7 @@ fn d20_blocks_and_comment_runs_fold() {
 fn d201_every_use_of_a_name_is_picked_out() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/uses.wax";
-    editor.open(uri, "mut gold : _ = 10\ngold = gold + 5\nshow_msg(\"{gold}\")\n");
+    editor.open(uri, "mut gold <- 10\ngold <- gold + 5\nshow_msg(\"{gold}\")\n");
     let marks = editor.at("textDocument/documentHighlight", uri, 1, 9);
     let lines: Vec<u32> = marks.list().iter().filter_map(|mark| mark.at(&["range", "start", "line"]).count()).collect();
     assert!(lines.iter().filter(|line| **line == 1).count() == 2 && lines.contains(&0), "{}", marks.write());
@@ -972,8 +969,8 @@ fn d201_every_use_of_a_name_is_picked_out() {
 fn d196_formatting_puts_the_whole_file_right() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/format.wax";
-    // trace: D228. A `:` giving a type is spaced on each side, and one giving a value has no space before it.
-    editor.open(uri, "total: _ = 1+2\nshow_msg(\"{total}\" )\nproc heal(hp: Int, by : Int) -> Int\n    return hp + by\nend\nhealed : _ = heal(total, by : 2)\nshow_msg(\"{healed}\")\n");
+    // trace: D228, D247. A type stands one space after its name, and a `:` giving a value has no space before it.
+    editor.open(uri, "total = 1+2\nshow_msg(\"{total}\" )\nproc heal(hp  `0`, by `0`) `0`\n    return hp + by\nend\nhealed = heal(total, by : 2)\nshow_msg(\"{healed}\")\n");
     let edits = request_for(&mut editor, "textDocument/formatting", uri);
     let fixed: Vec<(u32, String)> = edits
         .list()
@@ -985,10 +982,10 @@ fn d196_formatting_puts_the_whole_file_right() {
             )
         })
         .collect();
-    assert!(fixed.contains(&(0, "total : _ = 1 + 2".to_owned())), "{fixed:?}");
+    assert!(fixed.contains(&(0, "total = 1 + 2".to_owned())), "{fixed:?}");
     assert!(fixed.contains(&(1, "show_msg(\"{total}\")".to_owned())), "{fixed:?}");
-    assert!(fixed.contains(&(2, "proc heal(hp : Int, by : Int) -> Int".to_owned())), "{fixed:?}");
-    assert!(fixed.contains(&(5, "healed : _ = heal(total, by: 2)".to_owned())), "{fixed:?}");
+    assert!(fixed.contains(&(2, "proc heal(hp `0`, by `0`) `0`".to_owned())), "{fixed:?}");
+    assert!(fixed.contains(&(5, "healed = heal(total, by: 2)".to_owned())), "{fixed:?}");
 }
 
 // trace: D41, D195. While a call is typed, its first line shows with the parameter the cursor is at picked out.
@@ -1018,13 +1015,13 @@ fn d41_a_calls_parameters_show_while_its_typed() {
             .unwrap_or_default();
         (signature.get("label").text().unwrap_or("").to_owned(), active, picked)
     };
-    let (label, active, picked) = shown("unused h : _ = heal(");
+    let (label, active, picked) = shown("unused h = heal(");
     assert_eq!(
         (label.as_str(), active, picked.as_str()),
-        ("proc heal(target : Enemy, amount : Int) -> Int", Some(0), "target : Enemy")
+        ("proc heal(target Enemy, amount `0`) `0`", Some(0), "target Enemy")
     );
-    let (_, active, picked) = shown("unused h : _ = heal(goblin, by: ");
-    assert_eq!((active, picked.as_str()), (Some(1), "amount : Int"));
+    let (_, active, picked) = shown("unused h = heal(goblin, by: ");
+    assert_eq!((active, picked.as_str()), (Some(1), "amount `0`"));
     let (label, active, _) = shown("show_msg(");
     assert!(label.contains("show_msg") && active == Some(0), "{label} {active:?}");
 }
@@ -1034,8 +1031,8 @@ fn d41_a_calls_parameters_show_while_its_typed() {
 fn d201_a_name_is_found_in_every_script() {
     let root = folder("workspace-symbols");
     let _ = std::fs::create_dir_all(root.join("guards"));
-    write(&root.join("guards").join("patrol.wax"), "proc patrol(steps : Int)\n    show_msg(\"{steps}\")\nend\n");
-    write(&root.join("records.wax"), "record Guard\n    name : Text\nend\n");
+    write(&root.join("guards").join("patrol.wax"), "proc patrol(steps `0`)\n    show_msg(\"{steps}\")\nend\n");
+    write(&root.join("records.wax"), "record Guard\n    name `\"\"`\nend\n");
     let mut editor = Editor::start_in(Some(&root));
     let found = |editor: &mut Editor, query: &str| -> Vec<(String, String)> {
         editor
@@ -1062,7 +1059,7 @@ fn d201_a_name_is_found_in_every_script() {
 fn d225_the_editor_marks_what_a_call_can_change() {
     let mut editor = Editor::start();
     let uri = "file:///tmp/wax-lsp-unsaved/changes.wax";
-    let text = "record Enemy\n    hp : Int\n\n    proc take_damage(mut enemy : Enemy, amount : Int)\n        enemy.hp = _ - amount\n    end\nend\n\nproc heal(mut target : Enemy, potion : Int)\n    labels {potion as with}\n    target.hp = _ + potion\nend\n\nmut goblin : _ = Enemy{hp: 3}\nmut party : _ = {Enemy{hp: 4}}\nheal(goblin, with: 5)\ngoblin |> take_damage(1)\nparty[pos: 1] |> take_damage(2)\n";
+    let text = "record Enemy\n    hp `0`\n\n    proc take_damage(mut enemy Enemy, amount `0`)\n        enemy.hp <- _ - amount\n    end\nend\n\nproc heal(mut target Enemy, potion `0`)\n    labels {potion as with}\n    target.hp <- _ + potion\nend\n\nmut goblin <- Enemy{hp: 3}\nmut party <- {Enemy{hp: 4}}\nheal(goblin, with: 5)\ngoblin |> take_damage(1)\nparty[pos: 1] |> take_damage(2)\n";
     editor.open(uri, text);
     let changes = editor.last("wax/changes", uri);
     let spots: Vec<(u32, u32, u32)> = changes

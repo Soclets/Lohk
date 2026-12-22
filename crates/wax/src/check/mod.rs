@@ -27,9 +27,9 @@ use tree::{
 use types::{BOOL, CaseType, ERROR, FLOAT, INT, NOTHING, OneOfType, RecordType, TEXT, Type, TypeId};
 
 /// The words Wax provides itself (D11, D22, D107, D109, D114, D118). A script's own names can't take them.
-const BUILT_IN_WORDS: [&str; 17] = [
-    "range", "sqrt", "be", "newln", "tab", "abs", "min", "max", "clamp", "sin", "cos", "tan", "asin", "acos", "atan2",
-    "pi", "lerp",
+const BUILT_IN_WORDS: [&str; 16] = [
+    "sqrt", "be", "newln", "tab", "abs", "min", "max", "clamp", "sin", "cos", "tan", "asin", "acos", "atan2", "pi",
+    "lerp",
 ];
 
 /// The types Wax provides itself (D16, D32, D38).
@@ -42,7 +42,6 @@ enum ProcedureState {
     Checked,
 }
 
-/// Something a type must allow, checked once the type is worked out (D5).
 /// How a statement can leave the block it's in (D68).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Leaving {
@@ -62,6 +61,7 @@ const NO_SHADOWING: &str = "one spelling means one thing wherever it's seen.";
 /// Why the top level can't hand anything to a caller (D67).
 pub(super) const TOP_LEVEL: &str = "the top level runs once, when the script loads, with nobody calling it.";
 
+/// Something a type must allow, checked once the type is worked out (D5).
 #[derive(Clone, Debug)]
 enum Requirement {
     /// `Int` or `Float`: maths and ordering.
@@ -70,7 +70,7 @@ enum Requirement {
     Ordered,
     /// `Int`, `Float`, `Bool` or `Text`: `eq` and `not_eq` (D64).
     Comparable,
-    /// What `be.Text` converts: `Int`, `Float` or `Bool`.
+    /// What `as` turns into text: anything that isn't text already (D100, D247).
     Textable,
     /// Has the field or fact `name`, of type `result` (D27, Unio D79).
     Member { name: String, result: TypeId },
@@ -92,13 +92,12 @@ struct Pending {
     purpose: String,
 }
 
-/// An argument whose parameter's type wasn't worked out yet at the call (D5).
+/// trace: D237. A name made with the wrong one of `=` and `<-`: where its message is, and what decides its fix once the
+/// whole script is checked, whether the name is ever changed.
 #[derive(Clone, Debug)]
-struct DeferredArgument {
-    argument: TypeId,
-    parameter: TypeId,
-    place: Place,
-    purpose: String,
+struct WrongMaking {
+    name: Place,
+    variable: VariableId,
 }
 
 #[derive(Default)]
@@ -164,8 +163,6 @@ pub(crate) struct Checker<'a> {
     handlers_in_use: Vec<String>,
     /// Their names.
     host_type_names: Names<'a, ()>,
-    /// Whether a type being read may leave out the parts its value shows: a name's written type (D82).
-    partial_types: bool,
     /// The `\\` type notes written so far, each with its name and where it is, checked at the end (D208).
     type_notes: Vec<(VariableId, String, Place)>,
     /// The script as it's written, for fixes that show a whole line put right.
@@ -186,9 +183,9 @@ pub(crate) struct Checker<'a> {
     made: HashSet<VariableId>,
     context: Context<'a>,
     pending: Vec<Pending>,
-    deferred: Vec<DeferredArgument>,
     demand_depth: u32,
-    batch: Vec<ProcedureId>,
+    /// The names made with `mut` and `=`, whose fix waits until every change is known (D237).
+    wrong_makings: Vec<WrongMaking>,
     /// Procedures' contexts, emptied, for the next procedure checked to reuse (D140).
     spare_contexts: Vec<Context<'a>>,
     /// What `_` reads while the value of an `=` that changes something is checked: the changed name, or its part
@@ -236,7 +233,11 @@ pub fn check(
     host_types: &[HostType],
     host_units: &[HostUnitGroup],
 ) -> Result<Program, Vec<Message>> {
-    let inspected = inspect(script, doors, host_types, host_units);
+    let mut inspected = inspect(script, doors, host_types, host_units);
+    // trace: D236. A name never used, or never changed, is only sure once nothing else is refused, so those wait.
+    if inspected.messages.iter().any(|message| message.concern != crate::message::Concern::NotUsedYet) {
+        inspected.messages.retain(|message| message.concern != crate::message::Concern::NotUsedYet);
+    }
     if inspected.messages.is_empty() { Ok(inspected.program) } else { Err(inspected.messages) }
 }
 
@@ -267,7 +268,6 @@ pub fn inspect(
         host_types,
         host_units,
         host_type_names: Names::default(),
-        partial_types: false,
         type_notes: Vec::new(),
         plain_names: Names::default(),
         changing_names: Names::default(),
@@ -292,9 +292,8 @@ pub fn inspect(
         made: std::mem::take(&mut spare.made),
         context: Context::default(),
         pending: Vec::new(),
-        deferred: Vec::new(),
         demand_depth: 0,
-        batch: Vec::new(),
+        wrong_makings: Vec::new(),
         spare_contexts: Vec::new(),
         current: None,
         top_level_position: 0,
@@ -454,8 +453,9 @@ impl<'a> Checker<'a> {
             self.ensure_checked(ProcedureId(u32::try_from(index).unwrap_or(u32::MAX)));
         }
         self.every_procedure_checked = true;
-        self.solve(true);
+        self.solve();
         self.check_type_notes();
+        self.fix_wrong_makings();
         let scope = self.context.scopes.pop().unwrap_or_default();
         self.check_unused(&scope);
         self.context.keep_scope(scope);
@@ -722,7 +722,7 @@ impl<'a> Checker<'a> {
                 break;
             }
         }
-        let why = "a type can hold itself only where a value can end: in a `one_of` beside a case that ends, or in a `List`, a `Dict` or a `Maybe`, as `next : Maybe<Node>`.";
+        let why = "a type can hold itself only where a value can end: in a `one_of` beside a case that ends, or in a `List`, a `Dict` or a `Maybe`, as `next Maybe<Node>`.";
         for item in &script.items {
             match item {
                 syntax::Item::Record(record) => {
@@ -792,20 +792,36 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `Int[…]` or `Float[…]` with its limits, `min:` and `max:` stopping the script past them and `min.clamp:` and
-    /// `max.clamp:` pulling a value back, one of each kind per edge (D107).
-    fn ranged_type(
-        &mut self,
-        written: &syntax::TypeExpression<'a>,
-        settings: &[(Vec<syntax::Word<'a>>, syntax::Expression<'a>)],
-        base: TypeId,
-        float: bool,
-    ) -> TypeId {
-        let huge = written.name.text == "HugeInt";
+    /// A whole number or one with a point with its limits, `min:` and `max:` stopping the script past them and
+    /// `min.clamp:` and `max.clamp:` pulling a value back, one of each kind per edge (D107). `place` is what has them.
+    fn ranged_type(&mut self, base: TypeId, settings: &[&Setting<'a>], place: Place) -> TypeId {
+        let whole = place;
+        let plain =
+            self.program.types.measured(base).map_or_else(|| self.program.types.resolve(base), |(plain, _)| plain);
+        let (float, huge) = match plain {
+            INT => (false, false),
+            FLOAT => (true, false),
+            types::HUGE_INT => (false, true),
+            ERROR => return ERROR,
+            types::DECIMAL | types::HUGE_DECIMAL => {
+                // D107 gives limits to an `Int` and a `Float`, and D115 to a `HugeInt`; nothing gives a decimal any.
+                self.not_designed(place, "a limit on an exact number");
+                return ERROR;
+            }
+            _ => {
+                let (limit, found) = (limit_name(settings), self.describe(base));
+                self.refuse_why(
+                    place,
+                    format!("this has the limit `{limit}`, but it holds {found}"),
+                    "`min:`, `max:`, `min.clamp:` and `max.clamp:` are a number's limits, `len.max:` a list's, and `len:` says how many an array holds.",
+                );
+                return ERROR;
+            }
+        };
         let mut limits = types::Limits { min: None, max: None, float, huge };
         for (path, value) in settings {
             let setting = path.iter().map(|word| word.text).collect::<Vec<_>>().join(".");
-            let place = path.first().map_or(written.place, |word| word.place);
+            let place = path.first().map_or(whole, |word| word.place);
             let (is_min, clamp) = match setting.as_str() {
                 "min" => (true, false),
                 "max" => (false, false),
@@ -814,8 +830,8 @@ impl<'a> Checker<'a> {
                 _ => {
                     self.refuse_why(
                         place,
-                        format!("`{}` has no setting `{setting}`", written.name.text),
-                        "a number's settings are its limits: `min:`, `max:`, `min.clamp:` and `max.clamp:`.",
+                        format!("a number has no limit `{setting}`"),
+                        "a number's limits are `min:`, `max:`, `min.clamp:` and `max.clamp:`.",
                     );
                     return ERROR;
                 }
@@ -851,7 +867,7 @@ impl<'a> Checker<'a> {
             };
             if crossed {
                 self.refuse_why(
-                    written.place,
+                    whole,
                     "this number's lowest edge is above its highest",
                     "a ranged number's `min` is at most its `max`, so some value fits.",
                 );
@@ -889,7 +905,7 @@ impl<'a> Checker<'a> {
             _ => {
                 self.refuse_why(
                     expression.place,
-                    "this number's limit has to be a `HugeInt`, written out",
+                    "this number's limit has to be a whole number, written out",
                     "a number's limits are known while loading, and are of its own type.",
                 );
                 None
@@ -923,7 +939,7 @@ impl<'a> Checker<'a> {
             (ExpressionKind::Float(value), true) => Some(value.to_bits()),
             (ExpressionKind::Error, _) => None,
             _ => {
-                let wanted = if float { "a `Float`" } else { "an `Int`" };
+                let wanted = if float { "a number with a point" } else { "a whole number" };
                 self.refuse_why(
                     expression.place,
                     format!("this number's limit has to be {wanted}, written out"),
@@ -1023,15 +1039,15 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 written.name.place,
                 format!("`{name}` isn't one of this procedure's type parameters"),
-                "a type parameter is declared in `< >` right after its procedure's name, as `proc first<?Item: any.type>(items : List<?Item>)`, and used inside that procedure.",
+                "a type parameter is declared in `< >` right after its procedure's name, as `proc first<?Item: any.type>(items {?Item})`, and used inside that procedure.",
             );
             return ERROR;
         };
-        // trace: D218. A unit to be filled in stands in a type's `unit:` slot, never for a type.
+        // trace: D218. A unit to be filled in stands after a type's number, never for a type.
         if self.program.types.requirement_of(found).and_then(types::unit_limit).is_some() {
             self.refuse_why(
                 written.name.place,
-                format!("`{name}` stands for a unit, so it goes in a type's `unit:`, as `Float[unit: {name}]`"),
+                format!("`{name}` stands for a unit, so it goes after a number, as `0.0 {name}`"),
                 "a unit to be filled in, declared `any.unit` or with a unit group, stands for a unit, never a type.",
             );
             return ERROR;
@@ -1104,22 +1120,6 @@ impl<'a> Checker<'a> {
             self.cursor_type();
             return ERROR;
         }
-        if name == "_" {
-            // trace: D209, D179. `_` stands for a type, or part of one, only where a name is made.
-            if !self.partial_types {
-                self.refuse_why(
-                    written.place,
-                    "`_` stands for a type only where a name is made",
-                    "making a name can write `_` for the type assumed from its value, or for part of it, as `best : List<_> = {3, 12, 7}`; everywhere else a type is written out.",
-                );
-                return ERROR;
-            }
-            if !written.blanks.is_empty() || !written.settings.is_empty() {
-                self.refuse(written.place, "`_` stands for a whole type, with nothing after it");
-                return ERROR;
-            }
-            return self.program.types.fresh();
-        }
         // trace: D161. `?Item` is one of the procedure's own type parameters.
         if name.starts_with('?') {
             return self.type_parameter(written);
@@ -1132,139 +1132,49 @@ impl<'a> Checker<'a> {
             "Dict" => 2,
             _ => 0,
         };
-        // trace: D82. A name's written type may leave out the parts its value shows: they're worked out from it.
-        let left_out = written.blanks.is_empty() && blank_count > 0 && self.partial_types;
-        if written.blanks.len() != blank_count && !left_out {
+        if written.blanks.len() != blank_count {
             let what = match blank_count {
                 0 => format!("`{name}` has no `< >`"),
-                1 => format!("`{name}` takes one type in `< >`, as in `{name}<Text>`"),
-                _ => "`Dict` takes a key and a value, as in `Dict<key: Text, value: Int>`".to_owned(),
+                _ => format!("`{name}` takes one type in `< >`, as `{name}<Enemy>`"),
             };
             self.refuse(written.place, what);
             return ERROR;
         }
-        if matches!(name, "Decimal" | "HugeDecimal") && !written.settings.is_empty() {
-            // D115 gives a `HugeInt` units and limits; nothing says whether a decimal takes them.
-            self.not_designed(written.place, format!("units and limits on a `{name}`"));
+        // trace: D112, D244, D245. A number type's unit stands after its number; what else it has are its limits (D107).
+        if let Some(plain) = plain_number_type(name) {
+            let mut base = plain;
+            let mut limits = Vec::new();
+            for setting in &written.settings {
+                if let syntax::ExpressionKind::Unit(unit) = &setting.1.kind {
+                    let Some(unit) = self.resolve_unit(unit) else { return ERROR };
+                    base = self.measured_type(plain, unit);
+                } else {
+                    limits.push(setting);
+                }
+            }
+            return if limits.is_empty() { base } else { self.ranged_type(base, &limits, written.place) };
+        }
+        let limits: Vec<&Setting<'a>> = written.settings.iter().collect();
+        let Some(limit) = self.list_limit(&limits, written.place) else { return ERROR };
+        if limit.is_some() && !matches!(name, "List" | "Array") {
+            self.refuse(written.place, format!("`{}` has no limits, so it has no `[ ]`", written.name.text));
             return ERROR;
         }
-        // trace: D107, D112, D115. A `HugeInt` takes units and limits as an `Int` does.
-        if matches!(name, "Int" | "Float" | "HugeInt") && !written.settings.is_empty() {
-            let plain = match name {
-                "Float" => FLOAT,
-                "HugeInt" => types::HUGE_INT,
-                _ => INT,
-            };
-            // trace: D112. `unit:` gives the number a unit; its other settings are its limits (D107).
-            let unit =
-                written.settings.iter().find(|(path, _)| matches!(path.as_slice(), [word] if word.text == "unit"));
-            let base = match unit.map(|(_, value)| &value.kind) {
-                Some(syntax::ExpressionKind::Unit(unit)) => {
-                    let Some(unit) = self.resolve_unit(unit) else { return ERROR };
-                    self.measured_type(plain, unit)
-                }
-                _ => plain,
-            };
-            let limits: Vec<(Vec<syntax::Word>, syntax::Expression)> = written
-                .settings
-                .iter()
-                .filter(|(path, _)| !matches!(path.as_slice(), [word] if word.text == "unit"))
-                .cloned()
-                .collect();
-            if limits.is_empty() {
-                return base;
-            }
-            return self.ranged_type(written, &limits, base, name == "Float");
-        }
-        let mut settings: HashMap<String, i64> = HashMap::new();
-        for (path, value) in &written.settings {
-            let setting = path.iter().map(|word| word.text).collect::<Vec<_>>().join(".");
-            let allowed = matches!((name, setting.as_str()), ("List", "len.max") | ("Array", "len"));
-            let place = path.first().map_or(written.place, |word| word.place);
-            if !allowed {
-                self.refuse(place, format!("`{name}` has no setting `{setting}`"));
-                return ERROR;
-            }
-            let Some(number) = self.plain_int(value) else { return ERROR };
-            if number < 0 {
-                self.refuse(value.place, format!("`{setting}` can't be less than 0"));
-                return ERROR;
-            }
-            if settings.insert(setting.clone(), number).is_some() {
-                self.refuse(place, format!("`{setting}` is written twice"));
-                return ERROR;
-            }
-        }
         match name {
-            "Int" => INT,
-            "Float" => FLOAT,
             "Bool" => BOOL,
             "Text" => TEXT,
-            "HugeInt" => types::HUGE_INT,
-            "Decimal" => types::DECIMAL,
-            "HugeDecimal" => types::HUGE_DECIMAL,
             "List" | "Array" | "Maybe" => {
-                let item = if left_out {
-                    self.program.types.fresh()
-                } else {
-                    let Some((label, inner)) = written.blanks.first() else { return ERROR };
-                    if let Some(label) = label {
-                        // trace: D31
-                        self.refuse_why(
-                            label.place,
-                            format!("`{name}` holds one type, written without a label, as `List<Text>`"),
-                            "a type that holds one type needs no label, since nothing can be mixed up.",
-                        );
-                        return ERROR;
-                    }
-                    self.written_type(inner)
-                };
-                match name {
-                    "List" => self.program.types.intern(Type::List { item, max: settings.get("len.max").copied() }),
-                    "Maybe" => self.program.types.maybe(item),
-                    _ => {
-                        if let Some(&length) = settings.get("len") {
-                            self.program.types.intern(Type::Array { item, length })
-                        } else {
-                            // trace: Unio D167
-                            self.refuse_why(
-                                written.place,
-                                "an `Array` says how many items it holds, as in `Array<Int>[len: 64]`",
-                                "an array's length is part of its type.",
-                            );
-                            ERROR
-                        }
-                    }
-                }
-            }
-            "Dict" if left_out => {
-                let (key, value) = (self.program.types.fresh(), self.program.types.fresh());
-                self.program.types.dict(key, value)
+                let Some((_, inner)) = written.blanks.first() else { return ERROR };
+                let item = self.written_type(inner);
+                if name == "Maybe" { self.program.types.maybe(item) } else { self.list_type(item, limit) }
             }
             "Dict" => {
-                let mut key = None;
-                let mut value = None;
-                for (label, inner) in &written.blanks {
-                    let inner_type = self.written_type(inner);
-                    match label.as_ref().map(|label| label.text) {
-                        Some("key") if key.is_none() => key = Some((inner_type, inner.place)),
-                        Some("value") if value.is_none() => value = Some(inner_type),
-                        _ => {
-                            // trace: D31
-                            self.refuse_why(
-                                inner.place,
-                                "a `Dict` labels the two types it holds, `key:` and `value:`, as `Dict<key: Text, value: Int>`",
-                                "a type that holds more than one type labels each.",
-                            );
-                            return ERROR;
-                        }
-                    }
-                }
-                let (Some((key, key_place)), Some(value)) = (key, value) else { return ERROR };
-                if !self.check_key_type(key, key_place) {
+                let [(_, key), (_, value)] = written.blanks.as_slice() else { return ERROR };
+                let (key_type, value_type) = (self.written_type(key), self.written_type(value));
+                if !self.check_key_type(key_type, key.place) {
                     return ERROR;
                 }
-                self.program.types.dict(key, value)
+                self.program.types.dict(key_type, value_type)
             }
             _ => {
                 if let Some(&record) = self.record_names.get(name) {
@@ -1279,6 +1189,49 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// trace: D73, Unio D167, D239. The one limit of a list as written, `len.max: n`, or `len: n`, which makes it an
+    /// array: `Some(None)` with no limits, and `None` when what's written was refused.
+    #[allow(clippy::option_option)] // refused, none written, or one
+    fn list_limit(&mut self, settings: &[&Setting<'a>], place: Place) -> Option<Option<ListLimit>> {
+        let mut limit = None;
+        for (path, value) in settings {
+            let setting = path.iter().map(|word| word.text).collect::<Vec<_>>().join(".");
+            let place = path.first().map_or(place, |word| word.place);
+            if !matches!(setting.as_str(), "len.max" | "len") {
+                self.refuse_why(
+                    place,
+                    format!("a list has no limit `{setting}`"),
+                    "`len.max:` says the most a list may hold, and `len:` makes it an array, which holds exactly so many.",
+                );
+                return None;
+            }
+            let number = self.plain_int(value)?;
+            if number < 0 {
+                self.refuse(value.place, format!("`{setting}` can't be less than 0"));
+                return None;
+            }
+            if limit.is_some() {
+                self.refuse_why(
+                    place,
+                    "a list has one limit, and this is a second",
+                    "`len.max:` says the most a list may hold, and `len:` makes it an array, which holds exactly so many.",
+                );
+                return None;
+            }
+            limit = Some(if setting == "len" { ListLimit::Exactly(number) } else { ListLimit::Most(number) });
+        }
+        Some(limit)
+    }
+
+    /// A list of `item`, with its limit when it has one: an array when the limit is `len:`.
+    fn list_type(&mut self, item: TypeId, limit: Option<ListLimit>) -> TypeId {
+        self.program.types.intern(match limit {
+            Some(ListLimit::Exactly(length)) => Type::Array { item, length },
+            Some(ListLimit::Most(max)) => Type::List { item, max: Some(max) },
+            None => Type::List { item, max: None },
+        })
+    }
+
     /// trace: D222. A generic record or `one_of` by its name: whether it's a `one_of`, its number and its own type
     /// parameters.
     pub(super) fn generic_type_named(&self, name: &str) -> Option<(bool, u32, Vec<TypeId>)> {
@@ -1291,8 +1244,8 @@ impl<'a> Checker<'a> {
         Some((true, one_of, generic.args.clone()))
     }
 
-    /// trace: D222. A generic record or `one_of` written with its types in `< >`, as `Pair<Int, Text>`, each type
-    /// unlabelled, as `List<Text>`'s is; where a name is made, its types may be left out for the value to show (D82).
+    /// trace: D222. A generic record or `one_of` written with its types in `< >`, as `` `Pair<0, "">` ``, each type
+    /// unlabelled, in the order it declares them.
     fn generic_written(
         &mut self,
         written: &syntax::TypeExpression<'a>,
@@ -1304,10 +1257,10 @@ impl<'a> Checker<'a> {
             self.refuse(written.place, format!("`{name}` has no `[ ]`"));
             return ERROR;
         }
-        let example: Vec<&str> = parameters.iter().map(|_| "Int").collect();
-        let args = if written.blanks.is_empty() && self.partial_types {
-            parameters.iter().map(|&parameter| self.filled_in_later(parameter)).collect()
-        } else if written.blanks.len() == parameters.len() && written.blanks.iter().all(|(label, _)| label.is_none()) {
+        let example: Vec<&str> = parameters.iter().map(|_| "Enemy").collect();
+        let args = if written.blanks.len() == parameters.len()
+            && written.blanks.iter().all(|(label, _)| label.is_none())
+        {
             let blanks: Vec<_> = written.blanks.iter().map(|(_, blank)| blank).collect();
             let mut args = Vec::with_capacity(blanks.len());
             for (blank, &parameter) in blanks.into_iter().zip(parameters) {
@@ -1367,14 +1320,14 @@ impl<'a> Checker<'a> {
             Type::Float => {
                 self.refuse_why(
                     place,
-                    "a `Float` can't be a `Dict`'s key",
-                    "two neighbouring floats that print alike would be different keys.",
+                    "a number written with a point can't be a key",
+                    "two such numbers next to each other (`Float`, IEEE 754 binary64) can show alike and still be different keys.",
                 );
                 false
             }
             _ => {
                 let written = self.describe(key);
-                self.not_designed(place, format!("{written} as a `Dict`'s key"));
+                self.not_designed(place, format!("{written} as a key"));
                 false
             }
         }
@@ -1752,7 +1705,8 @@ impl<'a> Checker<'a> {
                 place: parameter.name.place,
             }));
         }
-        // trace: D81. A procedure that gives back a value writes `-> Type`; one that doesn't gives nothing.
+        // trace: D81, D247. A procedure that gives back a value writes its type after its `( )`; one that doesn't gives
+        // nothing.
         let result = match &procedure.result {
             Some(written) => self.written_type(written),
             None => NOTHING,
@@ -1925,11 +1879,11 @@ impl<'a> Checker<'a> {
     fn collect_plain_names(&mut self, script: &'a syntax::Script<'a>) {
         for item in &script.items {
             let syntax::Item::Statement(statement) = item else { continue };
-            let syntax::StatementKind::Name { marker, name, value, written_type, .. } = &statement.kind else {
+            let syntax::StatementKind::Name { marker, name, value, assign, .. } = &statement.kind else {
                 continue;
             };
-            // trace: D209. Plain `name = value` changes a name; it never makes one.
-            if *marker == syntax::Marker::None && written_type.is_none() {
+            // trace: D237. `name <- value` changes a name; it never makes one.
+            if *marker == syntax::Marker::None && *assign == syntax::Assign::Arrow {
                 continue;
             }
             if self.plain_names.contains_key(name.text) || self.changing_names.contains(name.text) {
@@ -1948,8 +1902,8 @@ impl<'a> Checker<'a> {
         let mut position = 0usize;
         for item in &script.items {
             let syntax::Item::Statement(statement) = item else { continue };
-            if let syntax::StatementKind::Name { marker, name, written_type, .. } = &statement.kind
-                && (*marker != syntax::Marker::None || written_type.is_some())
+            if let syntax::StatementKind::Name { marker, name, assign, .. } = &statement.kind
+                && (*marker != syntax::Marker::None || *assign == syntax::Assign::Equals)
                 && !self.globals.contains_key(name.text)
             {
                 let type_id = self.program.types.fresh();
@@ -2149,7 +2103,7 @@ impl<'a> Checker<'a> {
     }
 
     fn check_unused_in(&mut self, scope: &Names<'a, VariableId>) {
-        let mut unchanged: Vec<(Place, String)> = scope
+        let mut unchanged: Vec<(Place, String, VariableKind)> = scope
             .values()
             .filter_map(|&id| self.variable(id))
             .filter(|variable| {
@@ -2158,18 +2112,21 @@ impl<'a> Checker<'a> {
                     && (variable.kind == VariableKind::Parameter
                         || (variable.kind == VariableKind::Named && variable.read))
             })
-            .map(|variable| (variable.place, variable.name.clone()))
+            .map(|variable| (variable.place, variable.name.clone(), variable.kind))
             .collect();
-        unchanged.sort_by_key(|(place, _)| (place.line, place.column));
-        for (place, name) in unchanged {
-            // trace: D135. `mut` promises a change; the fix takes it away.
+        unchanged.sort_by_key(|(place, _, _)| (place.line, place.column));
+        for (place, name, kind) in unchanged {
+            // trace: D135, D237. `mut` promises a change; the fix takes it away, and `<-` with it.
             let line = self.source_line(place.line);
-            let before: String = line.chars().take(place.column.saturating_sub(1) as usize).collect();
+            let at = place.column.saturating_sub(1) as usize;
+            let before: String = line.chars().take(at).collect();
+            let after: String = line.chars().skip(at).collect();
             let mut message = Message::refused(place, format!("`{name}` is never changed, so it's made without `mut`"))
-                .with_why("`mut` marks a mutable variable, one that changes; one that never does is made without it.");
+                .with_why("`mut` marks a mutable variable, one that changes; one that never does is made with `=` and no `mut`.");
             if let Some(start) = before.rfind("mut ") {
-                let fixed = format!("{}{}", line.get(..start).unwrap_or(""), line.get(start + 4..).unwrap_or(""));
-                message = message.with_fix(fixed);
+                let after = if kind == VariableKind::Named { after.replacen(" <- ", " = ", 1) } else { after };
+                let before = format!("{}{}", before.get(..start).unwrap_or(""), before.get(start + 4..).unwrap_or(""));
+                message = message.with_fix(format!("{before}{after}"));
             }
             self.messages.push(message);
         }
@@ -2287,11 +2244,7 @@ impl<'a> Checker<'a> {
             self.spare_contexts.push(used.emptied());
         }
         self.demand_depth -= 1;
-        self.batch.push(id);
-        self.solve(false);
-        if self.demand_depth == 0 {
-            self.solve(true);
-        }
+        self.solve_ready();
     }
 
     // ---- blocks and statements ----
@@ -2405,14 +2358,29 @@ impl<'a> Checker<'a> {
         block.iter().any(Self::leaves)
     }
 
-    #[allow(clippy::too_many_lines)] // one case per kind of statement
     fn statement(&mut self, statement: &syntax::Statement<'a>) -> Option<Statement> {
         let place = statement.place;
+        // trace: D239. What this line works out, it settled; a procedure it calls may be checked meanwhile.
+        let around = std::mem::replace(&mut self.program.types.line, place);
+        let checked = self.statement_here(statement);
+        self.program.types.line = around;
+        checked
+    }
+
+    #[allow(clippy::too_many_lines)] // one case per kind of statement
+    fn statement_here(&mut self, statement: &syntax::Statement<'a>) -> Option<Statement> {
+        let place = statement.place;
         let kind = match &statement.kind {
-            syntax::StatementKind::Name { marker, name, written_type, value, type_note } => {
-                self.name_statement(*marker, name, written_type.as_deref(), value, type_note.as_ref())?
+            syntax::StatementKind::Name { marker, name, limits, assign, value, type_note } => {
+                let limits = limits.as_ref().map_or(&[][..], |limits| limits.as_slice());
+                self.name_statement((*marker, *assign), name, limits, value, type_note.as_deref())?
             }
-            syntax::StatementKind::Change { place: target, value } => self.change(target, value)?,
+            syntax::StatementKind::Change { place: target, assign, value } => {
+                if *assign == syntax::Assign::Equals {
+                    self.refuse_equals_change(target.place);
+                }
+                self.change(target, value)?
+            }
             // trace: D194. The editor's cursor on a line of its own.
             syntax::StatementKind::Expression(expression) if Self::is_cursor(expression) => {
                 self.cursor_line_start();
@@ -2438,7 +2406,7 @@ impl<'a> Checker<'a> {
                         self.refuse_why(
                             expression.place,
                             format!("this line works out {found}, but nothing uses it"),
-                            "a line that only works out a value does nothing; keep the value in a variable, or give it to a mutable variable with `=`.",
+                            "a line that only works out a value does nothing; keep the value in a variable, or put it into a mutable one with `<-`.",
                         );
                     } else if !self.program.types.unify(checked.type_id, NOTHING) {
                         let found = self.describe(checked.type_id);
@@ -2530,18 +2498,41 @@ impl<'a> Checker<'a> {
         if self.program.types.unify(expression.type_id, wanted) {
             return true;
         }
-        let found = self.describe(expression.type_id);
+        let found = self.found(expression.place, expression.type_id);
         let wanted_text = self.describe(wanted);
         // trace: Unio D89: "but" sets what's expected against what was found.
-        self.refuse(expression.place, format!("this is {found}, but {role} is {wanted_text}"));
+        let mut message = Message::refused(expression.place, format!("{found}, but {role} is {wanted_text}"));
+        // trace: D239. A type that came from a name's first use points back at it.
+        if let Some(settled) = self.program.types.settled_by(wanted).filter(|settled| settled.line != 0) {
+            message = message.with_because(format!("line {} settled that, using it first", settled.line), settled);
+        }
+        self.messages.push(message);
         false
+    }
+
+    /// trace: D241, D242. What was found where something else goes: the value as it's written and what it is, as
+    /// "`\"five\"` is text in quotes (`Text`, …)", or "this is …" where it's long or holds a backtick.
+    fn found(&self, place: Place, type_id: TypeId) -> String {
+        let line = self.script.line(place.line);
+        let from = place.column.saturating_sub(1) as usize;
+        let written: String = line.chars().skip(from).take(place.width as usize).collect();
+        let shows = !written.is_empty()
+            && place.width <= 40
+            && !written.contains(['`', '\n'])
+            && !written.starts_with(' ')
+            && !written.ends_with(' ');
+        if shows {
+            format!("`{written}` is {}", self.program.types.describe_shown(type_id))
+        } else {
+            format!("this is {}", self.describe(type_id))
+        }
     }
 
     /// trace: D16, Unio D187
     fn condition(&mut self, condition: &syntax::Expression<'a>, word: &str) -> Expression {
         let checked = self.expression(condition, Some(BOOL));
         if !self.program.types.unify(checked.type_id, BOOL) {
-            let found = self.describe(checked.type_id);
+            let found = self.found(condition.place, checked.type_id);
             let hint = match self.program.types.get(checked.type_id) {
                 Type::Int => ", as in `not_eq 0`",
                 Type::Float => ", as in `not_eq 0.0`",
@@ -2549,7 +2540,7 @@ impl<'a> Checker<'a> {
             };
             self.refuse_why(
                 condition.place,
-                format!("`{word}` checks a `Bool`, but this is {found}"),
+                format!("`{word}` checks what's true or false (`Bool`), but {found}"),
                 &format!("a number or text doesn't stand for true or false; compare it{hint}."),
             );
         }
@@ -2568,8 +2559,8 @@ impl<'a> Checker<'a> {
                     if left_type == Some(FLOAT) && right_type == Some(FLOAT) {
                         self.refuse_why(
                             *operator_place,
-                            format!("`{}` compares two `Float`s in a `while` condition", operator.text()),
-                            "a `Float` that changes each pass rarely lands exactly on a value, so the loop could never \
+                            format!("`{}` compares two numbers written with a point in a `while` condition", operator.text()),
+                            "such a number (`Float`, IEEE 754 binary64) that changes each pass rarely lands exactly on a value, so the loop could never \
                              stop; `<`, `>`, `at_least` or `at_most` say \"until it reaches\".",
                         );
                     }
@@ -2603,73 +2594,41 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `name: Type = value`, `Type` written or `_`, with `mut` or `unused` when written; or `name = value`, which only
-    /// changes (D2, D3, D30, D56, D209).
+    /// `name = value`, `unused name = value` and `mut name <- value`, each making a name, with its limits when it has any;
+    /// or `name <- value`, which only changes one (D2, D3, D56, D237, D239).
     fn name_statement(
         &mut self,
-        marker: syntax::Marker,
+        (marker, assign): (syntax::Marker, syntax::Assign),
         name: &syntax::Word<'a>,
-        written_type: Option<&syntax::TypeExpression<'a>>,
+        limits: &[Setting<'a>],
         value: &syntax::Expression<'a>,
         type_note: Option<&(String, Place)>,
     ) -> Option<StatementKind> {
         let existing = self.lookup(name.text, name.place);
         if marker == syntax::Marker::None
-            && written_type.is_none()
+            && limits.is_empty()
             && let Some(existing) = existing
         {
-            return self.set(existing, name, value);
+            if assign == syntax::Assign::Arrow {
+                return self.set(existing, name, value);
+            }
+            if self.variable(existing).is_some_and(|variable| variable.mutable) {
+                // trace: D237. `hp = 20` where `hp` can change has one fix, `hp <- 20`.
+                self.refuse_equals_change(name.place);
+                return self.set(existing, name, value);
+            }
         }
         if let Some(existing) = existing {
             self.refuse_existing(name, existing);
             return None;
         }
-        let refused_plain = self.refuse_untyped_making(marker, name, written_type.is_some());
+        let no_such_name = self.refuse_wrong_making(marker, assign, name, value);
         let name_is_free = self.check_new_name(name);
-        let wanted = self.making_type(written_type);
-        // trace: D147. An `=` that makes a name changes nothing, so `_` means nothing in its value.
+        // trace: D147. A name being made has no value yet, so `_` means nothing in its value.
         let outer = self.current.take();
-        let checked = self.expression(value, wanted);
+        let made = self.made_value(name, limits, value);
         self.current = outer;
-        let checked = match wanted {
-            Some(wanted) => self.land(checked, wanted),
-            None => checked,
-        };
-        let type_id = match wanted {
-            Some(wanted) => {
-                self.expect(&checked, wanted, &format!("`{}`", name.text));
-                if let Some(written) = written_type
-                    && !self.program.types.is_settled(wanted)
-                {
-                    // trace: D82. What the value doesn't show must be written.
-                    let kind = written.name.text;
-                    let example =
-                        if kind == "Dict" { "Dict<key: Text, value: Int>".to_owned() } else { format!("{kind}<Text>") };
-                    self.refuse_why(
-                        written.place,
-                        format!("`{kind}` leaves out what it holds, and the value doesn't show it"),
-                        &format!("a written type leaves out only what its value shows, so this one writes it, as `{example}`."),
-                    );
-                    // The name is still made, so that its uses aren't refused as well.
-                    self.program.types.settle_as_error(wanted);
-                }
-                wanted
-            }
-            None => checked.type_id,
-        };
-        if wanted.is_none()
-            && matches!(checked.kind, ExpressionKind::BuildCase { case: 0, .. })
-            && !self.program.types.is_settled(checked.type_id)
-        {
-            // trace: D30, D38
-            self.refuse_why(
-                value.place,
-                "`Maybe.none` can't say what the `Maybe` holds, so the variable's type has to be written",
-                "a type is written where the value can't say it, as in `name : Maybe<Int> = Maybe.none`.",
-            );
-            self.program.types.settle_as_error(checked.type_id);
-            return None;
-        }
+        let (checked, type_id) = made?;
         if self.program.types.resolve(checked.type_id) == NOTHING {
             // trace: Unio D38
             self.refuse_why(
@@ -2715,60 +2674,178 @@ impl<'a> Checker<'a> {
             }),
         };
         self.declare(name.text, id);
-        self.after_making(id, refused_plain, type_note);
-        Some(StatementKind::Make { variable: id, value: checked })
-    }
-
-    /// A refused plain `=`'s name counts as read (D209), and a type note is kept to check once every type is worked
-    /// out (D208).
-    fn after_making(&mut self, id: VariableId, refused_plain: bool, type_note: Option<&(String, Place)>) {
-        if refused_plain {
+        if no_such_name {
             self.mark_read(id);
         }
+        if marker == syntax::Marker::Mut && assign == syntax::Assign::Equals {
+            self.wrong_makings.push(WrongMaking { name: name.place, variable: id });
+        }
+        // trace: D208. Checked once every type is worked out.
         if let Some((note, place)) = type_note {
             self.type_notes.push((id, note.clone(), *place));
         }
+        Some(StatementKind::Make { variable: id, value: checked })
     }
 
-    /// trace: D209. Plain `=` only changes, and a line that makes a name writes its type, or `_`. Either is refused
-    /// here, and the name is still made, as if `_` were written, so its uses aren't refused as well. Gives whether it
-    /// was a plain `=` with nothing to change, whose name is then counted as read.
-    fn refuse_untyped_making(&mut self, marker: syntax::Marker, name: &syntax::Word<'a>, typed: bool) -> bool {
-        if typed {
+    /// A new name's value and its type, with the name's limits when it has any (D239): a list's shape its value, a number
+    /// lands in its range. An empty `{}` or a `Maybe.none` leaves what it holds open, for its first use to settle.
+    fn made_value(
+        &mut self,
+        name: &syntax::Word<'a>,
+        limits: &[Setting<'a>],
+        value: &syntax::Expression<'a>,
+    ) -> Option<(Expression, TypeId)> {
+        let limits: Vec<&Setting<'a>> = limits.iter().collect();
+        let of_list = limits.first().is_some_and(|(path, _)| path.first().is_some_and(|word| word.text == "len"));
+        let (checked, type_id) = if limits.is_empty() {
+            let checked = self.expression(value, None);
+            let type_id = checked.type_id;
+            (checked, type_id)
+        } else if of_list {
+            let limit = self.list_limit(&limits, name.place);
+            let item = self.program.types.fresh();
+            let wanted = limit.map_or(ERROR, |limit| self.list_type(item, limit));
+            let checked = self.expression(value, Some(wanted));
+            self.expect(&checked, wanted, &format!("`{}`", name.text));
+            (checked, wanted)
+        } else {
+            let checked = self.expression(value, None);
+            if self.program.types.is_open(checked.type_id) {
+                self.not_built(name.place, "a limit on a value whose type a later line settles (D239) isn't");
+                return None;
+            }
+            let ranged = self.ranged_type(checked.type_id, &limits, name.place);
+            (self.land(checked, ranged), ranged)
+        };
+        if !self.program.types.is_settled(type_id) {
+            self.program.types.wait_for(type_id);
+        }
+        Some((checked, type_id))
+    }
+
+    /// trace: D235, D237. The wrong one of `=` and `<-` where a name is made. Gives whether the line was a `<-` with nothing
+    /// to change, whose name is made all the same, and counts as read, so its uses aren't refused as well.
+    fn refuse_wrong_making(
+        &mut self,
+        marker: syntax::Marker,
+        assign: syntax::Assign,
+        name: &syntax::Word<'a>,
+        value: &syntax::Expression<'a>,
+    ) -> bool {
+        if assign == syntax::Assign::Equals {
+            // A name that's right to make with `=`, or a `mut` one whose fix waits until every change is known.
             return false;
         }
-        let fixed = self.with_assumed_type(name);
-        let plain = marker == syntax::Marker::None;
-        let message = if plain {
-            Message::refused(name.place, format!("there's no `{}` to change", name.text))
-                .with_why("`name = value` changes a mutable variable; making one writes its type, or `_` for the type assumed from the value, as `name : _ = value`.")
-        } else {
-            Message::refused(name.place, format!("making `{}` writes its type, or `_`", name.text))
-                .with_why("a line that makes a name writes its type, or `_` for the type assumed from the value.")
-        };
-        self.messages.push(message.with_fix(fixed));
-        plain
+        match marker {
+            syntax::Marker::None => {
+                let line: Vec<char> = self.source_line(value.place.line).chars().collect();
+                let from = value.place.column.saturating_sub(1) as usize;
+                let written: String = line.get(from..).unwrap_or(&[]).iter().take(value.place.width as usize).collect();
+                let written = if written.contains('`') || value.place.line != name.place.line || written.is_empty() {
+                    "value".to_owned()
+                } else {
+                    written
+                };
+                self.refuse_why(
+                    name.place,
+                    format!("there's no variable `{}` to change", name.text),
+                    &format!(
+                        "`name <- value` changes a mutable variable. A new one is made with `=`, as `{} = {written}`.",
+                        name.text
+                    ),
+                );
+                true
+            }
+            syntax::Marker::Unused => {
+                let symbol = self.symbol_after(name.place);
+                let mut message = Message::refused(symbol, "a name that never changes is made with `=`")
+                    .with_why("`=` says what a name is, for good, and `<-` puts a value into one that can change, made with `mut`.");
+                if let Some(fixed) = self.with_symbol(symbol, "=") {
+                    message = message.with_fix(fixed);
+                }
+                self.messages.push(message);
+                false
+            }
+            syntax::Marker::Mut => false,
+        }
     }
 
-    /// The type a line that makes a name writes, or `None` where it's `_` or missing, the value's own (D209, D179); `_`
-    /// inside a written type is that part of the value's (D82).
-    fn making_type(&mut self, written_type: Option<&syntax::TypeExpression<'a>>) -> Option<TypeId> {
-        let written = written_type?;
-        if written.name.text == "_" && written.blanks.is_empty() && written.settings.is_empty() {
+    /// trace: D237. Each name made with `mut` and `=`: one that's changed somewhere is made with `<-`, and one that never
+    /// is without `mut`, so there's exactly one fix.
+    fn fix_wrong_makings(&mut self) {
+        for WrongMaking { name, variable } in std::mem::take(&mut self.wrong_makings) {
+            let symbol = self.symbol_after(name);
+            let Some(found) = self.variable(variable) else { continue };
+            let changed = found.changed;
+            let mut message = Message::refused(symbol, "a name made with `mut` takes its value with `<-`").with_why(
+                "`=` says what a name is, for good, and `<-` puts a value into one that can change, made with `mut`.",
+            );
+            let fixed = if changed {
+                self.with_symbol(symbol, "<-")
+            } else {
+                let line = self.source_line(name.line);
+                let before: String = line.chars().take(name.column.saturating_sub(1) as usize).collect();
+                let after: String = line.chars().skip(name.column.saturating_sub(1) as usize).collect();
+                before.rfind("mut ").map(|start| {
+                    format!("{}{}{after}", before.get(..start).unwrap_or(""), before.get(start + 4..).unwrap_or(""))
+                })
+            };
+            if let Some(fixed) = fixed {
+                message = message.with_fix(fixed);
+            }
+            self.messages.push(message);
+        }
+    }
+
+    /// trace: D237. A change written with `=`, refused with the same line and `<-` as the fix.
+    fn refuse_equals_change(&mut self, target: Place) {
+        let symbol = self.symbol_after(target);
+        let mut message = Message::refused(target.to(symbol), "a change is written with `<-`")
+            .with_why("`=` says what a name is, for good, and `<-` puts a value into one that can change.");
+        if let Some(fixed) = self.with_symbol(symbol, "<-") {
+            message = message.with_fix(fixed);
+        }
+        self.messages.push(message);
+    }
+
+    /// Where the `=` or `<-` after a name or a part of one is, past its limits: the first one outside text on its line.
+    fn symbol_after(&self, target: Place) -> Place {
+        let line: Vec<char> = self.source_line(target.line).chars().collect();
+        let start = (target.column + target.width).saturating_sub(1) as usize;
+        let mut in_text = false;
+        let mut at = start;
+        while let Some(&character) = line.get(at) {
+            let width = match character {
+                '"' => {
+                    in_text = !in_text;
+                    0
+                }
+                '\\' if in_text => {
+                    at += 1;
+                    0
+                }
+                '=' if !in_text => 1,
+                '<' if !in_text && line.get(at + 1) == Some(&'-') => 2,
+                _ => 0,
+            };
+            if width > 0 {
+                return Place::new(target.line, u32::try_from(at + 1).unwrap_or(u32::MAX), width);
+            }
+            at += 1;
+        }
+        target
+    }
+
+    /// The line with the `=` or `<-` at `place` written as `symbol`.
+    fn with_symbol(&self, place: Place, symbol: &str) -> Option<String> {
+        let mut line: Vec<char> = self.source_line(place.line).chars().collect();
+        let from = place.column.checked_sub(1)? as usize;
+        let to = from + place.width as usize;
+        if to > line.len() {
             return None;
         }
-        self.partial_types = true;
-        let wanted = self.written_type(written);
-        self.partial_types = false;
-        Some(wanted)
-    }
-
-    /// The line making `name`, with `: _` written after the name (D209).
-    fn with_assumed_type(&self, name: &syntax::Word<'a>) -> String {
-        let line = self.source_line(name.place.line);
-        let end = (name.place.column + name.place.width).saturating_sub(1) as usize;
-        let at = line.char_indices().nth(end).map_or(line.len(), |(at, _)| at);
-        format!("{} : _{}", line.get(..at).unwrap_or(""), line.get(at..).unwrap_or(""))
+        line.splice(from..to, symbol.chars());
+        Some(line.into_iter().collect())
     }
 
     /// trace: D208. Each type note names its name's type, so it can't go stale.
@@ -2779,7 +2856,7 @@ impl<'a> Checker<'a> {
             if self.program.types.is_error(type_id) || !self.program.types.is_settled(type_id) {
                 continue;
             }
-            let written = self.program.types.written(type_id);
+            let written = self.program.types.spelled(type_id);
             if note == written {
                 continue;
             }
@@ -2787,7 +2864,7 @@ impl<'a> Checker<'a> {
             let at = line.char_indices().nth(place.column.saturating_sub(1) as usize).map_or(line.len(), |(at, _)| at);
             let fixed = format!("{}\\\\ {written}", line.get(..at).unwrap_or(""));
             self.messages.push(
-                Message::refused(place, format!("`{name}` is `{written}`, so its note is `\\\\ {written}`"))
+                Message::refused(place, format!("this note doesn't give `{name}`'s type"))
                     .with_fix(fixed)
                     .with_why("a type note gives the type of the name its line makes, so it can't go stale."),
             );
@@ -2813,13 +2890,14 @@ impl<'a> Checker<'a> {
             }
             return true;
         }
-        // trace: D2. A name made with `=` is refused where it's made, with that line and `mut` as the fix; the
-        // others can never change, and their `why:` says so.
+        // trace: D2, D237. A name made with `=` is refused where it's made, with that line made with `mut` and `<-` as
+        // the fix; the others can never change, and their `why:` says so.
         if kind == VariableKind::Named {
             let line = self.source_line(made_place.line);
             let at =
                 line.char_indices().nth(made_place.column.saturating_sub(1) as usize).map_or(line.len(), |(at, _)| at);
-            let fixed = format!("{}mut {}", line.get(..at).unwrap_or(""), line.get(at..).unwrap_or(""));
+            let made = line.get(at..).unwrap_or("").replacen(" = ", " <- ", 1);
+            let fixed = format!("{}mut {made}", line.get(..at).unwrap_or(""));
             let already = self
                 .messages
                 .iter()
@@ -2829,7 +2907,7 @@ impl<'a> Checker<'a> {
                     Message::refused(made_place, format!("`{name}` can't be given a new value"))
                         .with_fix(fixed)
                         .with_because(format!("line {} gives it a new value", place.line), place)
-                        .with_why("a variable changes only when it's mutable, made with `mut`."),
+                        .with_why("a variable changes only when it's mutable, made with `mut` and `<-`."),
                 );
             }
             return false;
@@ -2860,7 +2938,7 @@ impl<'a> Checker<'a> {
         false
     }
 
-    /// `name = value` where `name` already exists: a change (D2).
+    /// `name <- value` where `name` already exists: a change (D2, D237).
     fn set(
         &mut self,
         variable: VariableId,
@@ -2877,7 +2955,7 @@ impl<'a> Checker<'a> {
         changeable.then_some(StatementKind::Set { variable, value: checked })
     }
 
-    /// `name.field = value`, `name[pos: n] = value` and `name[key: k] = value` (D27, D32, Unio D80).
+    /// `name.field <- value`, `name[pos: n] <- value` and `name[key: k] <- value` (D27, D32, D237, Unio D80).
     #[allow(clippy::too_many_lines)] // a field, an item and a key, each checked and landed
     fn change(&mut self, target: &syntax::Expression<'a>, value: &syntax::Expression<'a>) -> Option<StatementKind> {
         let (receiver, step) = match &target.kind {
@@ -3022,7 +3100,7 @@ impl<'a> Checker<'a> {
         Some(self.change_inside(way, statement, target.place))
     }
 
-    /// Checks with `_` reading `current`, as it does in the value of an `=` that changes something (D147).
+    /// Checks with `_` reading `current`, as it does in the value of a `<-` that changes something (D147).
     fn with_current<T>(&mut self, current: Expression, check: impl FnOnce(&mut Self) -> T) -> T {
         let outer = self.current.replace(current);
         let checked = check(self);
@@ -3277,7 +3355,7 @@ impl<'a> Checker<'a> {
                             self.refuse_why(
                                 place,
                                 "a change can't go through a `Dict`'s key on its way, since the key might be missing",
-                                "a lookup is dealt with on its own line: the value is taken out, as `mut north : _ = shops[key: \"north\"] ?? crash`, changed, and put back, as `shops[key: \"north\"] = north`.",
+                                "a lookup is dealt with on its own line: the value is taken out, as `mut north <- shops[key: \"north\"] ?? crash`, changed, and put back, as `shops[key: \"north\"] <- north`.",
                             );
                             return None;
                         }
@@ -3318,20 +3396,22 @@ impl<'a> Checker<'a> {
         {
             // trace: D81. The header says what a procedure gives back.
             let checked = self.expression(value, None);
-            let found = self.program.types.written(checked.type_id);
+            let found = self.program.types.spelled(checked.type_id);
             let header =
                 self.procedure_syntax.get(procedure.0 as usize).map_or(Place::default(), |syntax| syntax.place);
             let mut message = Message::refused(
                 value.place,
                 format!(
-                    "this `return` gives back {}, but the procedure's header has no `-> Type`",
+                    "this `return` gives back {}, but the procedure's first line doesn't say so",
                     self.describe(checked.type_id)
                 ),
             )
-            .with_because(format!("line {} is the header", header.line), header)
-            .with_why("a procedure that gives back a value says so in its header, with `-> Type`.");
+            .with_because(format!("line {} is its first line", header.line), header)
+            .with_why(
+                "a procedure that gives back a value writes its type after the `( )`, as in\nproc double(a `0`) `0`",
+            );
             if !self.program.types.is_error(checked.type_id) && self.program.types.is_settled(checked.type_id) {
-                message = message.with_fix(header_with(&self.source_line(header.line), &format!(" -> {found}"), None));
+                message = message.with_fix(header_with(&self.source_line(header.line), &format!(" {found}"), None));
             }
             self.messages.push(message);
             return None;
@@ -3382,11 +3462,12 @@ impl<'a> Checker<'a> {
         source: &syntax::Expression<'a>,
         body: &[syntax::Statement<'a>],
     ) -> Option<StatementKind> {
-        // trace: D172, D232. A `range(…)` written straight into a `for_each` is counting, which is `for`'s: refused,
-        // with the `for` line as the fix.
+        // trace: D172, D238. A `range(…)` written into a `for_each`, as other languages count, is `for`'s job: refused,
+        // with the `for` line as the fix. A script's own `range` is a procedure like any other.
         if let Some((receiver, entries)) = source.kind.as_call()
             && matches!(&receiver.kind, syntax::ExpressionKind::Name(name) if *name == "range")
-            && self.lookup("range", receiver.place).is_none()
+            && self.visible("range").is_none()
+            && !self.words.contains("range")
         {
             let mut message = Message::refused(source.place, "`for_each` goes through items, and counting is `for`")
                 .with_why("`for` counts from one number to another, as `for i from 1 to 3`; `for_each` goes through a list's items.");
@@ -3456,7 +3537,7 @@ impl<'a> Checker<'a> {
                 checked.type_id,
                 Requirement::Iterable { item: item_type },
                 source.place,
-                "`for_each` goes through a list, an array, a dictionary or a `range(…)`",
+                "`for_each` goes through a list, an array, pairs or text",
             ),
         }
         let root = Self::root_variable(&checked);
@@ -3483,7 +3564,7 @@ impl<'a> Checker<'a> {
         Some(StatementKind::ForEach { item: item_id, position: position_id, source: checked, body })
     }
 
-    /// A `range(…)`'s numbers: where it starts, where it ends and whether the end is in it, and its step (D22, Unio
+    /// The numbers of a `range(…)` as other languages write it, refused already: where it starts, where it ends and whether the end is in it, and its step (D22, Unio
     /// D170, D172). A range of plain numbers that could never end is refused.
     pub(super) fn range_parts(
         &mut self,
@@ -3847,10 +3928,10 @@ impl<'a> Checker<'a> {
 fn is_plain(expression: &syntax::Expression, names: &Names<'_, &syntax::Expression>) -> bool {
     use syntax::ExpressionKind as Kind;
     match &expression.kind {
-        Kind::Int(_) | Kind::Float { .. } | Kind::Bool(_) | Kind::EmptyDict => true,
+        Kind::Int(_) | Kind::Float { .. } | Kind::Exact(_) | Kind::Bool(_) | Kind::EmptyDict => true,
         Kind::Text(text) => !text.replace("\\{", "").contains('{'),
         Kind::Unary { operator: syntax::UnaryOperator::Negate, operand } => {
-            matches!(operand.kind, Kind::Int(_) | Kind::Float { .. })
+            matches!(operand.kind, Kind::Int(_) | Kind::Float { .. } | Kind::Exact(_))
         }
         Kind::Name(name) => names.contains_key(name),
         Kind::List(items) => items.iter().all(|item| is_plain(item, names)),
@@ -3866,15 +3947,42 @@ fn is_plain(expression: &syntax::Expression, names: &Names<'_, &syntax::Expressi
     }
 }
 
-/// A procedure's header line with something added after its name and parameters: `-> Type` before any `! [ … ]`,
-/// or `! [ … ]` in place of the one written, at the line's end (D81, D84).
+/// A procedure's header line with something added after its name and parameters: a type before any `! { … }`,
+/// or `! { … }` in place of the one written, at the line's end (D81, D84, D247).
 pub(super) fn header_with(line: &str, result: &str, failures: Option<&str>) -> String {
-    let (head, written_failures) = match line.find(" ! [") {
+    let (head, written_failures) = match line.find(" ! {") {
         Some(at) => (line.get(..at).unwrap_or(line), line.get(at..).unwrap_or("")),
         None => (line, ""),
     };
     let failures = failures.map_or_else(|| written_failures.to_owned(), str::to_owned);
     format!("{head}{result}{failures}")
+}
+
+/// One limit as written, as `len.max: 10`: its name and its value.
+type Setting<'a> = (Vec<syntax::Word<'a>>, syntax::Expression<'a>);
+
+/// A list's limit: `len.max: n`, or `len: n`, which makes it an array (D73, Unio D167).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ListLimit {
+    Most(i64),
+    Exactly(i64),
+}
+
+/// The first limit's name, as `len.max`.
+fn limit_name(settings: &[&Setting<'_>]) -> String {
+    settings
+        .first()
+        .map_or_else(String::new, |(path, _)| path.iter().map(|word| word.text).collect::<Vec<_>>().join("."))
+}
+
+/// The plain number type a type is read as, when it's a number's (D245).
+fn plain_number_type(name: &str) -> Option<TypeId> {
+    match name {
+        "Int" => Some(INT),
+        "Float" => Some(FLOAT),
+        "Decimal" => Some(types::DECIMAL),
+        _ => None,
+    }
 }
 
 /// The name a change starts from, where it's written, and the steps after it with their places (D62).
@@ -3894,7 +4002,7 @@ fn statement_can_fail(statement: &syntax::Statement) -> bool {
     match &statement.kind {
         syntax::StatementKind::Fail(_) => true,
         syntax::StatementKind::Name { value, .. } | syntax::StatementKind::Use(value) => expression_can_fail(value),
-        syntax::StatementKind::Change { place, value } => expression_can_fail(place) || expression_can_fail(value),
+        syntax::StatementKind::Change { place, value, .. } => expression_can_fail(place) || expression_can_fail(value),
         syntax::StatementKind::Expression(expression) => expression_can_fail(expression),
         syntax::StatementKind::If { branches, otherwise } => {
             branches.iter().any(|(condition, block)| expression_can_fail(condition) || block_can_fail(block))
@@ -3945,6 +4053,7 @@ fn uses_current(expression: &syntax::Expression) -> bool {
         | Kind::Unary { operand: inner, .. }
         | Kind::MeasureTo { value: inner, .. }
         | Kind::Measured { number: inner, .. } => uses_current(inner),
+        Kind::As(conversion) => uses_current(&conversion.value),
         Kind::Binary { left, right, .. } => uses_current(left) || uses_current(right),
         Kind::List(items) => items.iter().any(uses_current),
         Kind::Pairs(pairs) => pairs.iter().any(|(key, value)| uses_current(key) || uses_current(value)),
@@ -3973,10 +4082,12 @@ fn expression_can_fail(expression: &syntax::Expression) -> bool {
     match &expression.kind {
         Kind::Try(_) => true,
         Kind::MeasureTo { value, .. } => expression_can_fail(value),
+        Kind::As(conversion) => expression_can_fail(&conversion.value),
         Kind::Measured { .. }
         | Kind::Unit(_)
         | Kind::Int(_)
         | Kind::Float { .. }
+        | Kind::Exact(_)
         | Kind::Bool(_)
         | Kind::Text(_)
         | Kind::Name(_)
@@ -4056,15 +4167,13 @@ pub(crate) mod tests {
     // trace: D60, D61
     #[test]
     fn d61_unread_parameters_and_loop_names_take_unused() {
-        assert_eq!(
-            whats("proc tick(amount : Int)\n    show_msg(\"x\")\nend\n"),
-            vec!["refused: `amount` is never used"]
-        );
-        assert!(whats("proc tick(unused amount : Int)\n    show_msg(\"x\")\nend\n").is_empty());
+        assert_eq!(whats("proc tick(amount `0`)\n    show_msg(\"x\")\nend\n"), vec!["refused: `amount` is never used"]);
+        assert!(whats("proc tick(unused amount `0`)\n    show_msg(\"x\")\nend\n").is_empty());
         assert!(whats("proc tick\n    show_msg(\"x\")\nend\ntick()\n").is_empty());
         assert_eq!(whats("for round from 1 to 3\n    show_msg(\"x\")\nend\n"), vec!["refused: `round` is never used"]);
         assert!(whats("for unused round from 1 to 3\n    show_msg(\"x\")\nend\n").is_empty());
-        let event = "one_of Event\n    healed{amount : Int, by : Text}\nend\nevent : _ = Event.healed{amount: 1, by: \"Mia\"}\n";
+        let event =
+            "one_of Event\n    healed{amount `0`, by `\"\"`}\nend\nevent = Event.healed{amount: 1, by: \"Mia\"}\n";
         assert!(whats(&format!("{event}match event\n    case healed{{by}}\n        show_msg(by)\nend\n")).is_empty());
         assert_eq!(
             whats(&format!("{event}match event\n    case healed{{amount, by}}\n        show_msg(by)\nend\n")),
@@ -4075,10 +4184,10 @@ pub(crate) mod tests {
     // trace: D64, D96
     #[test]
     fn d64_two_texts_compare_with_equals_and_nothing_else() {
-        assert!(whats("answer : _ = \"yes\"\nif answer eq \"yes\"\n    show_msg(answer)\nend\n").is_empty());
-        assert!(whats("answer : _ = \"yes\"\nif answer not_eq \"\"\n    show_msg(answer)\nend\n").is_empty());
+        assert!(whats("answer = \"yes\"\nif answer eq \"yes\"\n    show_msg(answer)\nend\n").is_empty());
+        assert!(whats("answer = \"yes\"\nif answer not_eq \"\"\n    show_msg(answer)\nend\n").is_empty());
         assert_eq!(
-            whats("answer : _ = \"yes\"\nif answer < \"zebra\"\n    show_msg(answer)\nend\n"),
+            whats("answer = \"yes\"\nif answer < \"zebra\"\n    show_msg(answer)\nend\n"),
             vec!["refused: two texts aren't put in order with `<`, `>`, `at_least` or `at_most`"]
         );
     }
@@ -4086,58 +4195,65 @@ pub(crate) mod tests {
     // trace: D68, Unio D9, D57, D149
     #[test]
     fn d68_returns_and_ifs_that_leave() {
-        let guard = "proc pick(n : Int) -> Int\n    if n > 0\n        return 1\n    end\n    return 2\nend\n";
+        let guard = "proc pick(n `0`) `0`\n    if n > 0\n        return 1\n    end\n    return 2\nend\n";
         assert_eq!(whats(guard), vec!["refused: this line follows an `if` that can leave"]);
-        let after = "proc pick(n : Int) -> Int\n    return n\n    show_msg(\"x\")\nend\n";
+        let after = "proc pick(n `0`) `0`\n    return n\n    show_msg(\"x\")\nend\n";
         assert_eq!(whats(after), vec!["refused: this line can never run"]);
-        let bare = "proc tick(n : Int)\n    show_msg(be.Text(n))\n    return\nend\n";
+        let bare = "proc tick(n `0`)\n    show_msg(n as `\"\"`)\n    return\nend\n";
         assert_eq!(
             whats(bare),
             vec!["refused: this `return` is the procedure's last line, where the procedure ends anyway"]
         );
-        let forever = "proc first_big(start : Int) -> Int\n    mut n : _ = start\n    while true\n        if n > 100\n            return n\n        else\n            n = n + 1\n        end\n    end\nend\n";
+        let forever = "proc first_big(start `0`) `0`\n    mut n <- start\n    while true\n        if n > 100\n            return n\n        else\n            n <- n + 1\n        end\n    end\nend\n";
         assert_eq!(
             whats(forever),
             vec!["refused: `first_big` gives a value, but it can reach its `end` without a `return`"]
         );
-        let fine = "proc first_big(start : Int) -> Int\n    mut n : _ = start\n    while true\n        if n > 100\n            return n\n        else\n            n = n + 1\n        end\n    end\n    return n\nend\n";
+        let fine = "proc first_big(start `0`) `0`\n    mut n <- start\n    while true\n        if n > 100\n            return n\n        else\n            n <- n + 1\n        end\n    end\n    return n\nend\n";
         assert!(whats(fine).is_empty(), "{:?}", whats(fine));
     }
 
     // trace: D69
     #[test]
     fn d69_a_for_each_over_a_top_level_name() {
-        let changes = "mut enemies : _ = {1, 2}\nproc hurt(n : Int)\n    enemies |> add(n)\nend\nproc all\n    for_each e in enemies\n        hurt(e)\n    end\nend\n";
+        let changes = "mut enemies <- {1, 2}\nproc hurt(n `0`)\n    enemies |> add(n)\nend\nproc all\n    for_each e in enemies\n        hurt(e)\n    end\nend\n";
         assert_eq!(
             whats(changes),
             vec!["refused: `hurt` can change `enemies`, which this `for_each` is going through"]
         );
-        let copied = "mut enemies : _ = {1, 2}\nproc hurt(n : Int)\n    enemies |> add(n)\nend\nproc all\n    now : _ = enemies\n    for_each e in now\n        hurt(e)\n    end\nend\n";
+        let copied = "mut enemies <- {1, 2}\nproc hurt(n `0`)\n    enemies |> add(n)\nend\nproc all\n    now = enemies\n    for_each e in now\n        hurt(e)\n    end\nend\n";
         assert!(whats(copied).is_empty(), "{:?}", whats(copied));
     }
 
     // trace: D70, D71
     #[test]
     fn d70_dropped_values_and_d71_no_shadowing() {
-        let call = "proc two -> Int\n    return 2\nend\ntwo()\n";
-        assert_eq!(whats(call), vec!["refused: this call gives `Int`, but nothing uses it"]);
-        assert!(whats("proc two -> Int\n    return 2\nend\nunused dropped : _ = two()\n").is_empty());
+        let call = "proc two `0`\n    return 2\nend\ntwo()\n";
         assert_eq!(
-            whats("score : _ = 1\nscore + 1\n"),
-            vec!["refused: this line works out `Int`, but nothing uses it"]
+            whats(call),
+            vec![
+                "refused: this call gives a whole number, like `5` (`Int`, 64-bit two's complement), but nothing uses it"
+            ]
         );
-        let parameter = "results : _ = {3}\nproc best(results : List<Int>) -> Int\n    return results.len\nend\nshow_msg(be.Text(results.len))\n";
+        assert!(whats("proc two `0`\n    return 2\nend\nunused dropped = two()\n").is_empty());
+        assert_eq!(
+            whats("score = 1\nscore + 1\n"),
+            vec![
+                "refused: this line works out a whole number, like `5` (`Int`, 64-bit two's complement), but nothing uses it"
+            ]
+        );
+        let parameter = "results = {3}\nproc best(results `{0}`) `0`\n    return results.len\nend\nshow_msg(results.len as `\"\"`)\n";
         assert_eq!(
             whats(parameter),
             vec!["refused: `results` is already a top-level variable, so a parameter can't be named `results`"]
         );
-        let procedure = "proc roll -> Int\n    return 4\nend\nroll : _ = roll()\nshow_msg(be.Text(roll))\n";
+        let procedure = "proc roll `0`\n    return 4\nend\nroll = roll()\nshow_msg(roll as `\"\"`)\n";
         assert_eq!(
             whats(procedure).first().map(String::as_str),
             Some("refused: `roll` is already a procedure, so nothing else can be named `roll`")
         );
         assert_eq!(
-            whats("show_msg : _ = \"hi\"\n").first().map(String::as_str),
+            whats("show_msg = \"hi\"\n").first().map(String::as_str),
             Some("refused: `show_msg` is already one of the host's doors, so nothing else can be named `show_msg`")
         );
     }
@@ -4145,18 +4261,17 @@ pub(crate) mod tests {
     // trace: D72
     #[test]
     fn d72_records_in_records_and_types_that_hold_themselves() {
-        let tree = "one_of Tree\n    leaf\n    node{left : Tree, right : Tree}\nend\n";
+        let tree = "one_of Tree\n    leaf\n    node{left Tree, right Tree}\nend\n";
         assert!(whats(tree).is_empty(), "{:?}", whats(tree));
-        let nested =
-            "record Stats\n    hp : Int\nend\n\nrecord Enemy\n    stats : Stats\n    friends : List<Enemy>\nend\n";
+        let nested = "record Stats\n    hp `0`\nend\n\nrecord Enemy\n    stats Stats\n    friends {Enemy}\nend\n";
         assert!(whats(nested).is_empty(), "{:?}", whats(nested));
         assert_eq!(
-            whats("record Node\n    value : Int\n    next : Node\nend\n"),
-            vec!["refused: `Node`'s field `next` holds `Node`, with no way for a value to end"]
+            whats("record Node\n    value `0`\n    next Node\nend\n"),
+            vec!["refused: `Node`'s field `next` holds a `Node`, with no way for a value to end"]
         );
-        assert!(whats("record Node\n    value : Int\n    next : Maybe<Node>\nend\n").is_empty());
+        assert!(whats("record Node\n    value `0`\n    next Maybe<Node>\nend\n").is_empty());
         assert_eq!(
-            whats("one_of Loop\n    again{more : Loop}\nend\n"),
+            whats("one_of Loop\n    again{more Loop}\nend\n"),
             vec!["refused: every case of `Loop` holds more that can't end, so no value of it could end"]
         );
     }
@@ -4164,31 +4279,23 @@ pub(crate) mod tests {
     // trace: D73
     #[test]
     fn d73_a_list_moves_between_limits() {
-        let bags = "small_bag : List<Text>[len.max: 3] = {\"a\"}\nbig_bag : _ = {\"a\", \"b\"}\n";
-        let shown = "show_msg(be.Text(moved.len))\n";
-        assert!(
-            whats(&format!("{bags}moved : List<Text>[len.max: 10] = small_bag\nunused other : _ = big_bag\n{shown}"))
-                .is_empty()
-        );
-        assert!(
-            whats(&format!("{bags}moved : List<Text> = small_bag\nunused other : _ = big_bag\n{shown}")).is_empty()
-        );
+        let bags = "small_bag[len.max: 3] = {\"a\"}\nbig_bag = {\"a\", \"b\"}\n";
+        let shown = "show_msg(moved.len as `\"\"`)\n";
+        assert!(whats(&format!("{bags}moved[len.max: 10] = small_bag\nunused other = big_bag\n{shown}")).is_empty());
+        assert!(whats(&format!("{bags}moved = small_bag\nunused other = big_bag\n{shown}")).is_empty());
         assert_eq!(
-            whats(&format!("{bags}moved : List<Text>[len.max: 2] = small_bag\nunused other : _ = big_bag\n{shown}")),
+            whats(&format!("{bags}moved[len.max: 2] = small_bag\nunused other = big_bag\n{shown}")),
             vec!["refused: this can fail with `full`, and nothing deals with the failure"]
         );
         assert!(
-            whats(&format!(
-                "{bags}moved : List<Text>[len.max: 2] = big_bag ?? {{}}\nunused other : _ = small_bag\n{shown}"
-            ))
-            .is_empty()
+            whats(&format!("{bags}moved[len.max: 2] = big_bag ?? {{}}\nunused other = small_bag\n{shown}")).is_empty()
         );
         assert_eq!(
-            whats("few : List<Int>[len.max: 2] = {1, 2, 3}\nshow_msg(be.Text(few.len))\n"),
+            whats("few[len.max: 2] = {1, 2, 3}\nshow_msg(few.len as `\"\"`)\n"),
             vec!["refused: this list has 3 items, but its `len.max` is 2"]
         );
         assert_eq!(
-            whats("ages : _ = {\"ann\": 1, \"ann\": 3}\nshow_msg(be.Text(ages.len))\n"),
+            whats("ages = {\"ann\": 1, \"ann\": 3}\nshow_msg(ages.len as `\"\"`)\n"),
             vec!["refused: the key \"ann\" is written twice in this dictionary"]
         );
     }
@@ -4209,13 +4316,13 @@ pub(crate) mod tests {
     // trace: D2
     #[test]
     fn d02_an_unused_name_is_refused() {
-        // trace: D135. The misspelt change leaves `tries` unchanged too.
+        // trace: D135, D236. A name never used and a `mut` never changed, with nothing else refused.
         assert_eq!(
-            whats("mut tries : _ = 0\ntires : _ = tries + 1\n"),
+            whats("mut tries <- 0\ntires = tries + 1\n"),
             vec!["refused: `tries` is never changed, so it's made without `mut`", "refused: `tires` is never used"]
         );
         assert_eq!(
-            whats("lives : _ = 3\nlives = 4\nshow_msg(\"{lives}\")\n"),
+            whats("lives = 3\nlives <- 4\nshow_msg(\"{lives}\")\n"),
             vec!["refused: `lives` can't be given a new value"]
         );
     }
@@ -4224,32 +4331,28 @@ pub(crate) mod tests {
     #[test]
     fn d81_a_procedure_header_writes_its_types() {
         assert_eq!(
-            whats(
-                "mut score : _ = 0\nproc on_hit(points : Int)\n    score = score + points\nend\nshow_msg(\"{score}\")\n"
-            ),
+            whats("mut score <- 0\nproc on_hit(points `0`)\n    score <- score + points\nend\nshow_msg(\"{score}\")\n"),
             Vec::<String>::new()
         );
         assert_eq!(whats("proc add(a, b)\n    show_msg(\"x\")\nend\n"), vec!["refused: the parameter `a` has no type"]);
         assert_eq!(
-            whats("proc double(n : Int)\n    return n * 2\nend\n"),
-            vec!["refused: this `return` gives back `Int`, but the procedure's header has no `-> Type`"]
+            whats("proc double(n `0`)\n    return n * 2\nend\n"),
+            vec![
+                "refused: this `return` gives back a whole number, like `5` (`Int`, 64-bit two's complement), but the procedure's first line doesn't say so"
+            ]
         );
-        assert!(
-            whats("proc add(a : Int, b : Int) -> Int\n    return a + b\nend\nshow_msg(\"{add(1, 2)}\")\n").len() == 1
-        );
+        assert!(whats("proc add(a `0`, b `0`) `0`\n    return a + b\nend\nshow_msg(\"{add(1, 2)}\")\n").len() == 1);
         // trace: D229. Each parameter gives its own type; a group is refused, with each type written as the fix.
-        let grouped = whats_and_fix("proc add(a, b : Int) -> Int\n    return a + b\nend\n");
+        let grouped = whats_and_fix("proc add(a, b `0`) `0`\n    return a + b\nend\n");
         assert_eq!(grouped.0, vec!["refused: the parameter `a` has no type"]);
-        assert_eq!(grouped.1.as_deref(), Some("proc add(a : Int, b : Int) -> Int"));
-        // trace: D228. A `:` giving a type is spaced on each side.
-        let tight = whats_and_fix("proc add(a: Int) -> Int\n    return a\nend\n");
-        assert_eq!(tight.0, vec!["refused: this `:` gives a type, so it has a space on each side"]);
-        assert_eq!(tight.1.as_deref(), Some("proc add(a : Int) -> Int"));
+        assert_eq!(grouped.1.as_deref(), Some("proc add(a `0`, b `0`) `0`"));
+        // trace: D247. A type stands right after the name, with nothing in front of it.
+        let tight = whats_and_fix("proc add(a: Int) `0`\n    return a\nend\n");
+        assert_eq!(tight.0, vec!["refused: a type has no `:` in front of it"]);
+        assert_eq!(tight.1.as_deref(), Some("proc add(a `0`) `0`"));
         assert!(
-            whats(
-                "proc add(a : Int, b : Int) -> Int\n    return a + b\nend\nsum : _ = add(1, 2)\nshow_msg(\"{sum}\")\n"
-            )
-            .is_empty()
+            whats("proc add(a `0`, b `0`) `0`\n    return a + b\nend\nsum = add(1, 2)\nshow_msg(\"{sum}\")\n")
+                .is_empty()
         );
     }
 
@@ -4257,18 +4360,23 @@ pub(crate) mod tests {
     #[test]
     fn d06_every_return_must_agree() {
         let messages = whats(
-            "proc pick(n : Int) -> Int\n    if n > 0\n        return 1\n    else\n        return \"none\"\n    end\nend\n",
+            "proc pick(n `0`) `0`\n    if n > 0\n        return 1\n    else\n        return \"none\"\n    end\nend\n",
         );
-        assert_eq!(messages, vec!["refused: this `return` gives `Text`, but the procedure gives `Int`"]);
+        assert_eq!(
+            messages,
+            vec![
+                "refused: this `return` gives text in quotes, like `\"hi\"` (`Text`, Unicode 17 in UTF-8), but the procedure gives a whole number, like `5` (`Int`, 64-bit two's complement)"
+            ]
+        );
     }
 
     // trace: D44, Unio D23
     #[test]
     fn d44_a_failure_must_be_dealt_with() {
-        let source = "proc risky(n : Int) -> Int ! {too_big}\n    if n > 1\n        fail too_big\n    else\n        return n\n    end\nend\nx : _ = risky(2)\nshow_msg(\"{x}\")\n";
+        let source = "proc risky(n `0`) `0` ! {too_big}\n    if n > 1\n        fail too_big\n    else\n        return n\n    end\nend\nx = risky(2)\nshow_msg(\"{x}\")\n";
         assert_eq!(whats(source), vec!["refused: this can fail with `too_big`, and nothing deals with the failure"]);
         // trace: D84. A procedure that can fail says so in its header.
-        let unwritten = "proc risky(n : Int) -> Int\n    if n > 1\n        fail too_big\n    else\n        return n\n    end\nend\nx : _ = risky(2) ?? 0\nshow_msg(\"{x}\")\n";
+        let unwritten = "proc risky(n `0`) `0`\n    if n > 1\n        fail too_big\n    else\n        return n\n    end\nend\nx = risky(2) ?? 0\nshow_msg(\"{x}\")\n";
         assert_eq!(whats(unwritten), vec!["refused: `risky` can fail with `too_big`, but its header doesn't say so"]);
     }
 }

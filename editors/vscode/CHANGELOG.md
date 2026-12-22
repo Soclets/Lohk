@@ -1,5 +1,17 @@
 # Changes
 
+## 0.5.0
+
+- Names and types as Wax writes them now (D237, D239, D245, D247): `=` makes a name for good and `<-` makes and changes
+  a `mut` one, a name never has its type written, and a type is the plainest value of its kind in backticks, as
+  `` proc heal(hp `0`, target Enemy) `0` ``. Each old form is refused with the new one as its fix.
+- Backticks close themselves, the dropdown inside and outside them offers each kind of type with what it stands for,
+  and a type in backticks is coloured as a type.
+- `as` turns a value into another type, with the way after a dot, as `` speed as.floor `0` `` (D247 to D250), and
+  `exactly 4.99` is an exact number, which can have a unit (D240, D244).
+- Messages say what a value is by how it's written, then its type's name and what it's based on (D241, D242).
+- `range` is an ordinary name (D238).
+
 ## 0.4.0
 
 - Wax's new brackets (D228 to D232): `proc heal(hp : Int)`, lists and records in `{ }`, as `{1, 2}` and

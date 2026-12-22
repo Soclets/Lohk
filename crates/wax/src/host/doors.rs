@@ -905,12 +905,14 @@ impl DoorOptions<'_> {
     }
 }
 
-/// A door's `i64` or `f64` with a unit (D111), the unit's spelling checked here and its name when a script loads.
+/// A door's number with a unit (D111, D244), the unit's spelling checked here and its name when a script loads.
 fn measured(door: &str, base: HostType, unit: &str) -> Result<HostType, Message> {
-    if !matches!(base, HostType::Int | HostType::Float) {
+    // trace: D111, D244. Every kind of number can have a unit.
+    if !matches!(base, HostType::Int | HostType::Float | HostType::HugeInt | HostType::Decimal | HostType::HugeDecimal)
+    {
         return Err(door_refusal(
             door,
-            format!("only an `i64` or an `f64` has a unit, but `{door}` is given `{unit}` for another type"),
+            format!("only a number has a unit, but `{door}` is given `{unit}` for another type"),
             "a unit says what a number measures, as `secs` or `px per secs`.",
         ));
     }

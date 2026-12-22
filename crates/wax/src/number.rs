@@ -115,6 +115,27 @@ pub fn read_float_literal(text: &str) -> Option<(f64, bool)> {
     Some((value, decimal_equals_float(&digits, scale, value)))
 }
 
+/// trace: D241. What an inexact number is stored as, as far as it's worth reading: up to the run of 0s or 9s that
+/// follows the digits written, and three digits past it, as `4.990000000000000213…` for `4.99`.
+#[must_use]
+pub fn stored_digits(value: f64, written: &str) -> String {
+    let whole = format!("{value:.120}");
+    let (before, after) = whole.split_once('.').unwrap_or((&whole, ""));
+    let after = after.trim_end_matches('0');
+    let start = written.split_once('.').map_or(0, |(_, fraction)| fraction.len());
+    let run = after.as_bytes().get(start).copied();
+    let repeated = match run {
+        Some(digit @ (b'0' | b'9')) => after.bytes().skip(start).take_while(|&next| next == digit).count(),
+        _ => 0,
+    };
+    let shown = start + repeated + 3;
+    match after.get(..shown) {
+        Some(digits) if digits.len() < after.len() => format!("{before}.{digits}…"),
+        _ if after.is_empty() => format!("{before}.0"),
+        _ => format!("{before}.{after}"),
+    }
+}
+
 /// A `Float` as text (Unio D155, D181, D182, D183): the shortest digits that read back as the same `Float`, written
 /// out in full with no `e`, with `.0` when there's no fraction, `~` in front when the stored value isn't exactly
 /// those digits, and negative zero as `0.0`.
@@ -248,6 +269,9 @@ mod tests {
 
     #[test]
     fn unio_d155_floats_show_their_tilde() {
+        assert_eq!(stored_digits(4.99, "4.99"), "4.990000000000000213…");
+        assert_eq!(stored_digits(0.1, "0.1"), "0.10000000000000000555…");
+        assert_eq!(stored_digits(0.7, "0.7"), "0.6999999999999999555…");
         assert_eq!(float_to_text(0.1 + 0.2), "~0.30000000000000004");
         assert_eq!(float_to_text(0.5 + 0.25), "0.75");
         assert_eq!(float_to_text(7.0), "7.0");

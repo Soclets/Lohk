@@ -5,12 +5,41 @@
 //! becomes a multiplication by an exact integer, or a scaling rounded once.
 
 use super::Checker;
-use super::tree::{Conversion, Expression, ExpressionKind, NumberConversion, NumberHow, NumberType};
-use super::types::{FLOAT, HUGE_INT, INT, Size, Type, TypeId, Unit, UnitGroupType, UnitMemberType, UnitRef};
+use super::tree::{Conversion, Expression, ExpressionKind};
+use super::types::{
+    DECIMAL, FLOAT, HUGE_DECIMAL, HUGE_INT, INT, Size, Type, TypeId, TypeTable, Unit, UnitGroupType, UnitMemberType,
+    UnitRef,
+};
 use crate::big::Big;
-use crate::decimal::Number;
 use crate::message::{Message, Place};
 use crate::syntax::tree::{self as syntax, BinaryOperator};
+
+/// Whether a number type is one kept on the heap: an exact number, or one of any size (D115, D116).
+pub(super) fn is_big(base: TypeId) -> bool {
+    matches!(base, HUGE_INT | DECIMAL | HUGE_DECIMAL)
+}
+
+/// trace: D116, D244. An exact number or one of any size times a unit's size: multiplied by what's over the line, then
+/// divided by what's under it, each only where it changes anything, as the number's own `*` and `/` do. `plain` is the
+/// number's type without its unit.
+pub(super) fn scaled_exactly(value: Expression, size: Size, plain: TypeId, type_id: TypeId) -> Expression {
+    let place = value.place;
+    let base = value.type_id;
+    let steps = [(BinaryOperator::Multiply, size.numerator), (BinaryOperator::Divide, size.denominator)];
+    let mut scaled = value;
+    for (operator, amount) in steps {
+        if amount == 1 {
+            continue;
+        }
+        let amount = super::numbers::constant(Big::from_u128(amount), plain, place);
+        scaled = Expression {
+            kind: ExpressionKind::Binary { operator, left: Box::new(scaled), right: Box::new(amount) },
+            type_id: base,
+            place,
+        };
+    }
+    Expression { type_id, ..scaled }
+}
 
 /// The number of `to` in one `from`, when both have a fixed size in one group.
 fn ratio(groups: &[UnitGroupType], from: UnitRef, to: UnitRef) -> Option<Size> {
@@ -40,6 +69,39 @@ pub(super) fn unit_factor(groups: &[UnitGroupType], from: Unit, to: Unit) -> Opt
         _ => return None,
     };
     top.over(per)
+}
+
+/// trace: D246. What's wrong with measuring a value in `from`, whose unit has no fixed size, in `to`, and what to do about
+/// it: divide or multiply by a rate between the two first. `who` is what would measure it. Nothing when both have a size.
+pub(super) fn no_fixed_size(types: &TypeTable, from: Unit, to: Unit, who: &str) -> Option<(String, String)> {
+    let size =
+        |unit: UnitRef| types.unit_groups.get(usize::from(unit.group))?.members.get(usize::from(unit.member))?.size;
+    if from.top.group != to.top.group || from.per.is_some() || to.per.is_some() {
+        return None;
+    }
+    if size(from.top).is_some() && size(to.top).is_some() {
+        return None;
+    }
+    let (from_text, to_text) = (types.unit_name(from.top), types.unit_name(to.top));
+    if from_text == "frames" {
+        let to_words = match to_text.as_str() {
+            "secs" => "seconds",
+            "ms" => "milliseconds",
+            "mins" => "minutes",
+            other => other,
+        };
+        return Some((
+            format!("a frame has no fixed length, so {who} can't turn it into {to_words}"),
+            "it depends on the frame rate. Divide by it first, as in `90.0 frames / fps`, with `fps` such as `60.0 frames per secs`.".to_owned(),
+        ));
+    }
+    let loose = if size(from.top).is_none() { &from_text } else { &to_text };
+    Some((
+        format!("`{loose}` have no fixed size, so {who} can't turn `{from_text}` into `{to_text}`"),
+        format!(
+            "how many of one is in the other is up to the script. Multiply by it first, as in `3.0 {from_text} * rate`, with `rate` such as `16.0 {to_text} per {from_text}`."
+        ),
+    ))
 }
 
 /// Whether a unit is smaller than another of its group: the finer of the two.
@@ -215,7 +277,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 name.place,
                 format!("`{}` isn't one of this procedure's type parameters", name.text),
-                "a unit to be filled in is declared in `< >` right after its procedure's name, as `proc biggest<?U: any.unit>(a : Float[unit: ?U])`, and used inside that procedure.",
+                "a unit to be filled in is declared in `< >` right after its procedure's name, and stands after a number, as in\nproc biggest<?U: any.unit>(a `0.0 ?U`) `0.0 ?U`",
             );
             return None;
         };
@@ -306,12 +368,12 @@ impl<'a> Checker<'a> {
         if from == to && from_base == to_base {
             return Ok(Expression { type_id: target, ..value });
         }
-        if from_base == HUGE_INT || to_base == HUGE_INT {
-            return self.converted_huge(value, (from_base, from), to, target);
+        if is_big(from_base) || is_big(to_base) {
+            return self.converted_exactly(value, (from_base, from), (to_base, to), target);
         }
         // trace: D227. A unit never changes which number types mix: an `Int` goes into a `Float` only written out.
         if from_base == INT && to_base == FLOAT {
-            return Err("an `Int` doesn't become a `Float` by itself, unit or not".to_owned());
+            return Err("a whole number doesn't become one with a point by itself, unit or not".to_owned());
         }
         let Some(size) = self.factor(from, to) else {
             let (from_text, to_text) = (self.program.types.unit_text(from), self.program.types.unit_text(to));
@@ -319,15 +381,11 @@ impl<'a> Checker<'a> {
         };
         let to_float = to_base == FLOAT;
         if from_base == FLOAT && !to_float {
-            return Err("a `Float` doesn't become an `Int` by itself".to_owned());
+            return Err("a number with a point doesn't become a whole one by itself".to_owned());
         }
         if from_base == INT && to_base == INT && !size.is_int() {
             let (from_text, to_text) = (self.program.types.unit_text(from), self.program.types.unit_text(to));
-            return Err(format!("`{from_text}` in `{to_text}` isn't always an integer"));
-        }
-        if from == to && from_base != to_base {
-            // An `Int` and a `Float` of the same unit don't mix quietly, as plain ones don't (D16).
-            return Err("an `Int` doesn't become a `Float` by itself".to_owned());
+            return Err(format!("`{from_text}` in `{to_text}` isn't always a whole number"));
         }
         let place = value.place;
         Ok(Expression {
@@ -340,69 +398,48 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// trace: D115, D120. A value with a unit becoming a `HugeInt` in another unit: an `Int` widens first, and the
-    /// unit changes only by an integer of times, so nothing is lost.
-    fn converted_huge(
+    /// trace: D115, D120, D244. A value with a unit becoming an exact number, or one of any size, in another unit: a
+    /// smaller number type widens first, as a plain one does, and the unit changes only where nothing is lost.
+    fn converted_exactly(
         &mut self,
         value: Expression,
         (from_base, from): (TypeId, Unit),
-        to: Unit,
+        (to_base, to): (TypeId, Unit),
         target: TypeId,
     ) -> Result<Expression, String> {
-        if self.program.types.measured(target).map(|(base, _)| base) != Some(HUGE_INT) {
-            return Err("a `HugeInt` becomes another type only with `be.`".to_owned());
-        }
-        if from_base != INT && from_base != HUGE_INT {
-            return Err("a `Float` doesn't become a `HugeInt` by itself".to_owned());
-        }
-        let value = if from_base == INT { self.widen_measured(value) } else { value };
+        let value = if from_base == to_base {
+            value
+        } else if super::numbers::type_widens(from_base, to_base) {
+            self.widen_measured(value, to_base)
+        } else {
+            let (from_text, to_text) = (self.describe(from_base), self.describe(to_base));
+            return Err(format!("{from_text} doesn't become {to_text} by itself"));
+        };
         if from == to {
             return Ok(Expression { type_id: target, ..value });
         }
+        let (from_text, to_text) = (self.program.types.unit_text(from), self.program.types.unit_text(to));
         let Some(size) = self.factor(from, to) else {
-            let (from_text, to_text) = (self.program.types.unit_text(from), self.program.types.unit_text(to));
             return Err(format!("`{from_text}` doesn't convert to `{to_text}` by itself"));
         };
-        if !size.is_int() {
-            let (from_text, to_text) = (self.program.types.unit_text(from), self.program.types.unit_text(to));
-            return Err(format!("`{from_text}` in `{to_text}` isn't always an integer"));
+        let fits = if to_base == HUGE_INT { size.is_int() } else { size.ends_in_tens() };
+        if !fits {
+            return Err(format!("`{from_text}` in `{to_text}` isn't always exact"));
         }
-        let place = value.place;
-        let factor = Expression {
-            kind: ExpressionKind::Number(Number::Huge(Big::from_u128(size.numerator))),
-            type_id: HUGE_INT,
-            place,
-        };
-        Ok(Expression {
-            kind: ExpressionKind::Binary {
-                operator: BinaryOperator::Multiply,
-                left: Box::new(value),
-                right: Box::new(factor),
-            },
-            type_id: target,
-            place,
-        })
+        Ok(scaled_exactly(value, size, to_base, target))
     }
 
-    /// An `Int`, with a unit or without, made a `HugeInt` with the same unit (D115).
-    fn widen_measured(&mut self, value: Expression) -> Expression {
-        let place = value.place;
-        let type_id = match self.program.types.measured(value.type_id) {
-            Some((_, unit)) => self.measured_type(HUGE_INT, unit),
-            None => HUGE_INT,
+    /// A number, with a unit or without, made the bigger number type `to_base`, with the same unit (D115, D116, D244).
+    fn widen_measured(&mut self, value: Expression, to_base: TypeId) -> Expression {
+        let (base, unit) = match self.program.types.measured(value.type_id) {
+            Some((base, unit)) => (base, Some(unit)),
+            None => (self.program.types.resolve(value.type_id), None),
         };
-        let kind = match value.kind {
-            ExpressionKind::Int(whole) => ExpressionKind::Number(Number::Huge(Big::from_i64(whole))),
-            _ => ExpressionKind::Convert {
-                conversion: Conversion::Number(NumberConversion {
-                    from: NumberType::Int,
-                    to: NumberType::Huge,
-                    how: NumberHow::Exact,
-                }),
-                value: Box::new(value),
-            },
-        };
-        Expression { kind, type_id, place }
+        let widened = self.land_number(Expression { type_id: base, ..value }, to_base);
+        match unit {
+            Some(unit) => Expression { type_id: self.measured_type(to_base, unit), ..widened },
+            None => widened,
+        }
     }
 
     /// trace: D111, D120. A value landing where a unit is wanted: converted when it's another unit of the group and
@@ -460,7 +497,7 @@ impl<'a> Checker<'a> {
             },
             (Some((base, unit)), None) => {
                 let plain = self.program.types.resolve(value.type_id);
-                if plain != INT && plain != FLOAT && !self.program.types.is_open(plain) {
+                if plain != INT && plain != FLOAT && !is_big(plain) && !self.program.types.is_open(plain) {
                     return value;
                 }
                 if self.program.types.is_open(plain) {
@@ -471,7 +508,7 @@ impl<'a> Checker<'a> {
                     .with_why("where something takes a unit, the number says it, so seconds and milliseconds, or degrees and radians, can't be mixed up.");
                 // An integer written where a `Float` with a unit goes gets its `.0` in the fix too (D16).
                 let point = if plain == INT && base == FLOAT { ".0" } else { "" };
-                if matches!(value.kind, ExpressionKind::Int(_) | ExpressionKind::Float(_))
+                if matches!(value.kind, ExpressionKind::Int(_) | ExpressionKind::Float(_) | ExpressionKind::Number(_))
                     && (plain == base || !point.is_empty())
                 {
                     let line: Vec<char> = self.source_line(value.place.line).chars().collect();
@@ -490,7 +527,7 @@ impl<'a> Checker<'a> {
             }
             (None, Some((_, unit))) => {
                 let plain = self.program.types.resolve(wanted);
-                if plain == INT || plain == FLOAT {
+                if plain == INT || plain == FLOAT || is_big(plain) {
                     let unit_text = self.program.types.unit_text(unit);
                     self.refuse_why(
                         value.place,
@@ -514,14 +551,14 @@ impl<'a> Checker<'a> {
         if found_base == Some(INT) && base == FLOAT {
             // trace: D227. An `Int` with a unit is written as a `Float` where one goes: the number
             // written out gets its `.0`.
-            message = message.with_why("`Int` and `Float` don't mix quietly, units or not: a number with a point, as `2.0 secs`, is a `Float`, and `be.Float(…)` turns an `Int` into one.");
+            message = message.with_why("a whole number (`Int`) and one written with a point (`Float`) don't mix quietly, unit or not, so the point is written, as `2.0 secs`.");
             if let ExpressionKind::Int(_) = value.kind
                 && let Some(fixed) = self.with_point(value.place)
             {
                 message = message.with_fix(fixed);
             }
         } else {
-            message = message.with_why("units of one group convert by themselves only where nothing is lost: into an `Int`, a finer unit; into a `Float`, any unit with a fixed size.");
+            message = message.with_why("units of one group convert by themselves only where nothing is lost: a whole number into a finer unit, and one written with a point into any unit with a fixed size.");
         }
         self.messages.push(message);
     }
@@ -543,12 +580,16 @@ impl<'a> Checker<'a> {
         &mut self,
         number: &syntax::Expression<'a>,
         unit: &syntax::UnitWritten<'a>,
+        wanted: Option<TypeId>,
         place: Place,
     ) -> Expression {
-        let checked = self.expression(number, None);
+        // trace: D119, D227, D244. Beside an exact number, one written out is exact too, unit or not.
+        let beside = wanted.and_then(|wanted| self.program.types.measured(wanted)).map(|(base, _)| base);
+        let checked = self.expression_as_written(number, beside.filter(|&base| is_big(base)));
         let Some(unit) = self.resolve_unit(unit) else { return Self::error(place) };
         let base = self.program.types.resolve(checked.type_id);
-        if base != INT && base != FLOAT {
+        // trace: D244. An exact number takes a unit too.
+        if base != INT && base != FLOAT && !is_big(base) {
             return Self::error(place);
         }
         let type_id = self.measured_type(base, unit);
@@ -581,35 +622,36 @@ impl<'a> Checker<'a> {
             return self.measure_filled_in(checked, (base, from), target, unit.place, place);
         }
         let Some(size) = self.factor(from, target) else {
-            let (from_text, to_text) = (self.program.types.unit_text(from), self.program.types.unit_text(target));
-            self.refuse_why(
-                unit.place,
-                format!("a value in `{from_text}` isn't measured in `{to_text}`"),
-                "only a unit of the value's own group measures it, and only one with a fixed size, which `frames` and `tiles` haven't.",
-            );
+            let (what, why) = match no_fixed_size(&self.program.types, from, target, "`to`") {
+                // trace: D246
+                Some(said) => said,
+                None => (
+                    format!(
+                        "a value in `{}` isn't measured in `{}`",
+                        self.program.types.unit_text(from),
+                        self.program.types.unit_text(target)
+                    ),
+                    "only a unit of the value's own group measures it.".to_owned(),
+                ),
+            };
+            self.refuse_why(unit.place, what, &why);
             return Self::error(place);
         };
-        if base == HUGE_INT {
-            // trace: D115. A `HugeInt` is measured in a finer unit by an integer of times.
-            if !size.is_int() {
-                self.not_designed(unit.place, "a `HugeInt` measured in a unit it isn't always an integer of");
+        if is_big(base) {
+            // trace: D115, D244. One of any size is measured in a finer unit by a whole number of times; an exact number
+            // divides as its own `/` does (D116).
+            if base == HUGE_INT && !size.is_int() {
+                self.not_designed(
+                    unit.place,
+                    "a whole number of any size measured in a unit it isn't always a whole number of",
+                );
                 return Self::error(place);
             }
-            let factor = Expression {
-                kind: ExpressionKind::Number(Number::Huge(Big::from_u128(size.numerator))),
-                type_id: HUGE_INT,
-                place,
-            };
-            let value = Expression { type_id: HUGE_INT, ..checked };
-            return Expression {
-                kind: ExpressionKind::Binary {
-                    operator: BinaryOperator::Multiply,
-                    left: Box::new(value),
-                    right: Box::new(factor),
-                },
-                type_id: HUGE_INT,
-                place,
-            };
+            if size.inexact || size.pi != 0 {
+                self.not_designed(unit.place, "an exact number measured in a unit whose size isn't exact");
+                return Self::error(place);
+            }
+            return Expression { place, ..scaled_exactly(Expression { type_id: base, ..checked }, size, base, base) };
         }
         let whole = base == INT && size.is_int();
         let plain = if whole { INT } else { FLOAT };
@@ -659,7 +701,7 @@ impl<'a> Checker<'a> {
                         conversion: Conversion::ScaleLater { from, to: target, from_int: base == INT },
                         value: Box::new(checked),
                     },
-                    type_id: FLOAT,
+                    type_id: if is_big(base) { base } else { FLOAT },
                     place,
                 };
             }
@@ -689,7 +731,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 right.place,
                 format!("`{operator}` has {left_text} on its left, but {right_text} on its right"),
-                "units of different groups, as seconds and pixels, don't go together, and an `Int` and a `Float` don't mix quietly.",
+                "units of different groups, as seconds and pixels, don't go together, and a whole number and one written with a point don't mix quietly.",
             );
             return None;
         }
@@ -736,7 +778,7 @@ impl<'a> Checker<'a> {
         place: Place,
     ) -> Expression {
         let quoted = format!("`{}`", operator.text());
-        // trace: D115. An `Int` beside a `HugeInt` becomes one, units and all.
+        // trace: D115, D116, D227. A number beside a bigger type that always fits it becomes one, units and all.
         let base_of = |checker: &Self, value: &Expression| {
             checker
                 .program
@@ -745,8 +787,8 @@ impl<'a> Checker<'a> {
                 .map_or_else(|| checker.program.types.resolve(value.type_id), |(base, _)| base)
         };
         let (left, right) = match (base_of(self, &left), base_of(self, &right)) {
-            (INT, HUGE_INT) => (self.widen_measured(left), right),
-            (HUGE_INT, INT) => (left, self.widen_measured(right)),
+            (first, second) if super::numbers::type_widens(first, second) => (self.widen_measured(left, second), right),
+            (first, second) if super::numbers::type_widens(second, first) => (left, self.widen_measured(right, first)),
             _ => (left, right),
         };
         let left_measured = self.program.types.measured(left.type_id);
@@ -762,11 +804,16 @@ impl<'a> Checker<'a> {
             && !self.program.types.is_error(left.type_id)
             && !self.program.types.is_error(right.type_id)
         {
-            self.refuse_why(
-                operator_place,
-                format!("{quoted} can't mix an `Int` and a `Float`"),
-                "`Int` and `Float` don't mix quietly, units or not.",
-            );
+            if [(INT, FLOAT), (FLOAT, INT)].contains(&(left_base, right_base)) {
+                self.refuse_mixed(operator_place, &quoted);
+            } else {
+                let (left_text, right_text) = (self.describe(left.type_id), self.describe(right.type_id));
+                self.refuse_why(
+                    operator_place,
+                    format!("{quoted} has {left_text} on its left, but {right_text} on its right"),
+                    "a number written with a point mixes with no exact number, unit or not.",
+                );
+            }
             return Self::error(place);
         }
         let not_designed = |checker: &mut Self| {
@@ -832,12 +879,7 @@ impl<'a> Checker<'a> {
                 let Some((left, right, _)) = self.common(left, right, operator.text()) else {
                     return Self::error(place);
                 };
-                if matches!(operator, BinaryOperator::Equal | BinaryOperator::NotEqual)
-                    || [INT, FLOAT, HUGE_INT].contains(&self.program.types.resolve(left_base))
-                {
-                    return binary(left, right, super::types::BOOL);
-                }
-                not_designed(self)
+                binary(left, right, super::types::BOOL)
             }
             BinaryOperator::Multiply => match (left_measured, right_measured) {
                 (Some((_, unit)), None) | (None, Some((_, unit))) => {
@@ -848,41 +890,7 @@ impl<'a> Checker<'a> {
                     binary(left, right, type_id)
                 }
                 (Some((_, first)), Some((_, second))) => {
-                    // A rate times an amount of its own `per` unit: `px per secs` times `secs` is `px`.
-                    let (rate, rate_on_left, amount) = if first.per.is_some() && second.per.is_none() {
-                        (first, true, second)
-                    } else if second.per.is_some() && first.per.is_none() {
-                        (second, false, first)
-                    } else {
-                        return not_designed(self);
-                    };
-                    let Some(per) = rate.per else { return not_designed(self) };
-                    if amount.point || amount.top.group != per.group {
-                        return not_designed(self);
-                    }
-                    let (rate_value, amount_value) = if rate_on_left { (left, right) } else { (right, left) };
-                    let amount_place = amount_value.place;
-                    let amount_value = match self.converted(
-                        amount_value,
-                        Unit { top: per, per: None, point: false },
-                        left_base,
-                    ) {
-                        Ok(converted) => converted,
-                        Err(why) => {
-                            self.refuse_why(
-                                amount_place,
-                                format!("this can't be brought to the rate's unit: {why}"),
-                                "a rate times an amount of its own unit gives the rate's unit, as `px per secs` times `secs` gives `px`.",
-                            );
-                            return Self::error(place);
-                        }
-                    };
-                    let type_id = self.measured_type(left_base, Unit { top: rate.top, per: None, point: false });
-                    if rate_on_left {
-                        binary(rate_value, amount_value, type_id)
-                    } else {
-                        binary(amount_value, rate_value, type_id)
-                    }
+                    self.cancelled(operator, (left, first), (right, second), operator_place, place)
                 }
                 (None, None) => binary(left, right, left_base),
             },
@@ -913,10 +921,100 @@ impl<'a> Checker<'a> {
                             not_designed(self)
                         }
                     }
+                    (Some((_, first)), Some((_, second))) => {
+                        self.cancelled(operator, (left, first), (right, second), operator_place, place)
+                    }
+                    // trace: D246. A plain number divided by a rate turns it over: `1.0 / fps` is `secs per frames`.
+                    (None, Some((_, Unit { top, per: Some(per), point: false }))) => {
+                        let type_id = self.measured_type(left_base, Unit { top: per, per: Some(top), point: false });
+                        binary(left, right, type_id)
+                    }
                     _ => not_designed(self),
                 }
             }
             _ => not_designed(self),
+        }
+    }
+
+    /// trace: D113, D120, D246. Two values with units multiplied or divided, where a rate is one of them: units cancel as
+    /// in maths, one over the line against the same one, or another of its group with a fixed size, under it. What's
+    /// left is an amount, a rate or a plain number; anything else has no written form.
+    fn cancelled(
+        &mut self,
+        operator: BinaryOperator,
+        (left, left_unit): (Expression, Unit),
+        (right, right_unit): (Expression, Unit),
+        operator_place: Place,
+        place: Place,
+    ) -> Expression {
+        let base = self.program.types.measured(left.type_id).map_or(FLOAT, |(base, _)| base);
+        let groups = std::sync::Arc::clone(&self.program.types.unit_groups);
+        let same = |first: UnitRef, second: UnitRef| ratio(&groups, first, second).is_some();
+        let dividing = operator != BinaryOperator::Multiply;
+        // Dividing turns the right side over, so its unit goes under the line and its `per` over it.
+        let (right_over, right_under) =
+            if dividing { (right_unit.per, Some(right_unit.top)) } else { (Some(right_unit.top), right_unit.per) };
+        let (mut over, mut under) = (Some(left_unit.top), left_unit.per);
+        let (mut more_over, mut more_under) = (right_over, right_under);
+        // Each unit that cancels is brought to the other side's: an amount to the rate's, and of two rates the right.
+        let (mut left_to, mut right_to) = (left_unit, right_unit);
+        let left_is_amount = left_unit.per.is_none();
+        if let (Some(first), Some(second)) = (over, more_under)
+            && same(first, second)
+        {
+            if left_is_amount {
+                left_to.top = second;
+            } else if dividing {
+                right_to.top = first;
+            } else {
+                right_to.per = Some(first);
+            }
+            (over, more_under) = (None, None);
+        }
+        if let (Some(first), Some(second)) = (under, more_over)
+            && same(first, second)
+        {
+            if dividing {
+                right_to.per = Some(first);
+            } else {
+                right_to.top = first;
+            }
+            (under, more_over) = (None, None);
+        }
+        let result = match (over.xor(more_over), under.xor(more_under)) {
+            _ if left_unit.point || right_unit.point => None,
+            _ if (over.is_some() && more_over.is_some()) || (under.is_some() && more_under.is_some()) => None,
+            (Some(top), per) => Some(self.measured_type(base, Unit { top, per, point: false })),
+            (None, None) => Some(base),
+            (None, Some(_)) => None,
+        };
+        let Some(type_id) = result else {
+            self.not_designed(
+                operator_place,
+                format!("`{}` on these units, whose answer's unit has no written form,", operator.text()),
+            );
+            return Self::error(place);
+        };
+        let mut sides = Vec::with_capacity(2);
+        for (value, to) in [(left, left_to), (right, right_to)] {
+            let at = value.place;
+            match self.converted(value, to, base) {
+                Ok(converted) => sides.push(converted),
+                Err(why) => {
+                    self.refuse_why(
+                        at,
+                        format!("this can't be brought to the other side's unit: {why}"),
+                        "units cancel where one is the same as the other, or another of its group that converts exactly, as `px per secs` times `secs` gives `px`.",
+                    );
+                    return Self::error(place);
+                }
+            }
+        }
+        let (Some(right), Some(left)) = (sides.pop(), sides.pop()) else { return Self::error(place) };
+        Expression {
+            kind: ExpressionKind::Binary { operator, left: Box::new(left), right: Box::new(right) },
+            type_id,
+            place,
         }
     }
 

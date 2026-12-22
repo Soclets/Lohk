@@ -40,19 +40,9 @@ fn kind_name(kind: Kind) -> &'static str {
     }
 }
 
-/// trace: D179, D209. `_` after a name's `:` or inside `< >` is the type Wax assumes, and anywhere else the value it
-/// stands for, as the left of `hp = _ - 1` (D147).
-fn underscore_kind(line: &str, spans: &[text::Span], index: usize, open: i32) -> &'static str {
-    let before = index.checked_sub(1).and_then(|at| spans.get(at)).map(|span| text::piece_text(line, *span));
-    match before.as_deref() {
-        Some("<") => "type",
-        Some(":") if open == 0 => "type",
-        _ => "variable",
-    }
-}
-
 /// Every coloured piece of the script, in order.
 #[must_use]
+#[allow(clippy::too_many_lines)] // one pass over a line's pieces, a case per kind
 pub fn tokens(analysis: &Analysis) -> Vec<Token> {
     let lines = text::lines(&analysis.text);
     let mut tokens = Vec::new();
@@ -62,13 +52,27 @@ pub fn tokens(analysis: &Analysis) -> Vec<Token> {
         let spans = text::scan(line);
         // How many `(` are open before each piece: a word right before a `:` inside a call is a label (D41).
         let mut open = 0i32;
+        // trace: D247. Where a type in backticks started: it's coloured as one piece, a type.
+        let mut type_from: Option<u32> = None;
         for (index, span) in spans.iter().copied().enumerate() {
             if span.piece == Piece::Symbol {
                 match text::piece_text(line, span).as_str() {
+                    "`" => {
+                        if let Some(start) = type_from.take() {
+                            let length = span.start + 1 - start;
+                            covered_to = span.start + 1;
+                            tokens.push(Token { line: number, start, length, kind: type_number("type"), modifiers: 0 });
+                        } else {
+                            type_from = Some(span.start);
+                        }
+                    }
                     "(" => open += 1,
                     ")" => open -= 1,
                     _ => {}
                 }
+            }
+            if type_from.is_some() {
+                continue;
             }
             let labelled = open > 0
                 && span.piece == Piece::Word
@@ -146,7 +150,8 @@ pub fn tokens(analysis: &Analysis) -> Vec<Token> {
                     } else if word.starts_with(|first: char| first.is_ascii_uppercase()) {
                         ("type", 0, span.length)
                     } else if word == "_" {
-                        (underscore_kind(line, &spans, index, open), 0, span.length)
+                        // trace: D147, D179. The value being changed, as in `hp <- _ - 1`.
+                        ("variable", 0, span.length)
                     } else {
                         continue;
                     }

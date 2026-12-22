@@ -347,10 +347,18 @@ pub(crate) fn read_debug_value(
     if written.contains('\n') || written.trim().is_empty() {
         return Err("a new value is written on one line".to_owned());
     }
-    let what = |message: &Message| message.what.clone().unwrap_or_else(|| "it can't be read".to_owned());
+    // The value is read as a procedure's result, which the editor never sees, so a message about one says only what
+    // the value is.
+    let what = |message: &Message| {
+        let what = message.what.clone().unwrap_or_else(|| "it can't be read".to_owned());
+        match what.strip_prefix("this `return` gives ").and_then(|rest| rest.split_once(", but the procedure gives")) {
+            Some((found, _)) => format!("this is {found}"),
+            None => what,
+        }
+    };
     // Read together with the script, so its types are known, then kept apart from everything in it that runs.
     let combined =
-        format!("{}\nproc changed_value -> {type_text}\n    return {}\nend\n", source.trim_end(), written.trim());
+        format!("{}\nproc changed_value {type_text}\n    return {}\nend\n", source.trim_end(), written.trim());
     let mut tree = parse(&combined).map_err(|message| what(&message))?;
     let Some(value) = tree.items.pop() else { return Err("it can't be read".to_owned()) };
     tree.items

@@ -1,0 +1,39 @@
+// A tour of names, types and `as`. Each comment says what to try on the lines under it.
+
+// `=` makes a name for good, and `<-` puts a value into one that can change, made with `mut`. Neither has a type.
+// Try: change the second line's `<-` to `=`; the light bulb's fix puts it back.
+mut hp[min: 0] <- 30
+hp <- _ - 5
+
+// An empty list takes its type from what's first put in it.
+// Try: add a line `bag |> add(5)` under these: it's refused, pointing back at the line that put text in.
+mut bag <- {}
+bag |> add("Gem")
+
+// Where a type goes, on parameters, results and fields, it's the plainest value of its kind, in backticks.
+// Try: delete a type, then press Ctrl+Space: the dropdown shows each kind and what it stands for.
+record Shop
+    name `""`
+    prices `{"": exactly 0.0}`
+    owner Maybe<Shop>
+end
+
+// `exactly` marks a number that must be exact, such as money, and `~` one that's only close.
+// Try: delete `exactly`, and read what `4.99` would become.
+north = Shop{name: "North", prices: {"sword": exactly 4.99}, owner: Maybe.none}
+
+proc cost(shop Shop, item `""`, count `0`) `exactly 0.0`
+    return (shop.prices[key: item] ?? 0) * count
+end
+
+// `as` turns a value into another type, with a dot saying which way where there's more than one.
+// Try: delete `.floor`, and read the ways there are.
+total = cost(north, "sword", 3)
+coins = total as.floor `0` ?? 0
+lives = "3" as `0` ?? 1
+
+// Units cancel when dividing by a rate.
+// Try: hover over `wait_left` to see its unit.
+fps = 60.0 frames per secs
+wait_left = 90.0 frames / fps
+show_msg("{north.name}: {total}, {coins} coins, {lives} lives, {hp} HP, {bag}, {wait_left}")

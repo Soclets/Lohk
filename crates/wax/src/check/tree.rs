@@ -447,13 +447,6 @@ pub enum ExpressionKind {
         fields: Vec<(u32, Expression)>,
     },
     List(Vec<Expression>),
-    /// `range(…)` kept as a list (D99); a `for_each` over one is [`StatementKind::ForRange`], which builds no list.
-    Range {
-        from: Box<Expression>,
-        end: Box<Expression>,
-        inclusive: bool,
-        step: Option<Box<Expression>>,
-    },
     /// `{all: value}` for an array of `count` items (Unio D169).
     Repeat {
         value: Box<Expression>,

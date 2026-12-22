@@ -1,13 +1,19 @@
 //! `HugeInt`, `Decimal` and `HugeDecimal` in a script (D115, D116, D119, D125 to D127): where a number becomes a
-//! bigger type by itself, what a number written out becomes beside one, the operations each takes, and `be.`'s
-//! conversions between them.
+//! bigger type by itself, what a number written out becomes beside one, the operations each takes, and `as`, which
+//! turns a value into another type (D247, D248, D250).
 
-use super::Checker;
 use super::tree::{Conversion, Expression, ExpressionKind, NumberConversion, NumberHow, NumberType, Rounding};
-use super::types::{BOOL, DECIMAL, FLOAT, HUGE_DECIMAL, HUGE_INT, INT, TEXT, TypeId};
+use super::types::{BOOL, DECIMAL, ERROR, FLOAT, HUGE_DECIMAL, HUGE_INT, INT, TEXT, TypeId};
+use super::{Checker, Requirement};
 use crate::decimal::{Decimal, HugeDecimal, Number};
-use crate::message::Place;
+use crate::message::{Message, Place};
 use crate::syntax::tree::{self as syntax, BinaryOperator, UnaryOperator};
+
+/// Why a whole number and one with a point don't mix (D16, D247, Unio D162).
+pub(super) const MIXED: &str = "a whole number (`Int`) and one written with a point (`Float`) don't mix quietly: write the point, as `2.0`, or turn the whole number into one, as in\nspeed * (lives as `0.0`)";
+
+/// The ways a number with a fraction becomes a whole number (D248, Unio D178).
+const ROUNDING_WAYS: &str = "`as.floor` goes down, `as.ceil` up, `as.trunc` cuts the end off, `as.nearest` takes the nearest, halves away from zero, and `as.nearest.even` halves to the even one, as in\nwhole = speed as.floor `0`";
 
 /// The type a number type is.
 fn type_of(number: NumberType) -> TypeId {
@@ -21,18 +27,6 @@ fn type_of(number: NumberType) -> TypeId {
     }
 }
 
-/// How a number type is written.
-fn written(number: NumberType) -> &'static str {
-    match number {
-        NumberType::Int => "Int",
-        NumberType::Float => "Float",
-        NumberType::Text => "Text",
-        NumberType::Huge => "HugeInt",
-        NumberType::Decimal => "Decimal",
-        NumberType::HugeDecimal => "HugeDecimal",
-    }
-}
-
 /// trace: D115, D116. Whether a number of one type always fits exactly in another, so it becomes one by itself.
 fn widens(from: NumberType, to: NumberType) -> bool {
     matches!(
@@ -40,6 +34,40 @@ fn widens(from: NumberType, to: NumberType) -> bool {
         (NumberType::Int, NumberType::Huge | NumberType::Decimal | NumberType::HugeDecimal)
             | (NumberType::Huge | NumberType::Decimal, NumberType::HugeDecimal)
     )
+}
+
+/// Whether a number type always fits exactly in another, by their types (D115, D116).
+pub(super) fn type_widens(from: TypeId, to: TypeId) -> bool {
+    let number = |type_id: TypeId| match type_id {
+        INT => Some(NumberType::Int),
+        HUGE_INT => Some(NumberType::Huge),
+        DECIMAL => Some(NumberType::Decimal),
+        HUGE_DECIMAL => Some(NumberType::HugeDecimal),
+        _ => None,
+    };
+    matches!((number(from), number(to)), (Some(from), Some(to)) if widens(from, to))
+}
+
+/// A whole amount as a constant of the number type `type_id`, for a unit's size (D244).
+pub(super) fn constant(amount: crate::big::Big, type_id: TypeId, place: Place) -> Expression {
+    let exact = HugeDecimal::from_big(amount);
+    let number = match type_id {
+        DECIMAL => Decimal::rounded(&exact).map_or_else(|_| Number::HugeDecimal(exact), Number::Decimal),
+        HUGE_DECIMAL => Number::HugeDecimal(exact),
+        _ => Number::Huge(exact.coefficient),
+    };
+    Expression { kind: ExpressionKind::Number(number), type_id, place }
+}
+
+/// Whether an expression is a number written out with its unit, or one with a `-` in front (D119, D244).
+pub(super) fn is_measured_literal(expression: &syntax::Expression) -> bool {
+    match &expression.kind {
+        syntax::ExpressionKind::Measured { .. } => true,
+        syntax::ExpressionKind::Unary { operator: UnaryOperator::Negate, operand } => {
+            matches!(operand.kind, syntax::ExpressionKind::Measured { .. })
+        }
+        _ => false,
+    }
 }
 
 /// Whether an expression is a number written out, or one with a `-` in front.
@@ -128,12 +156,11 @@ impl<'a> Checker<'a> {
             syntax::ExpressionKind::Float { text, approximate } => (*text, *approximate),
             _ => return None,
         };
-        let name = written(to);
         if approximate {
             self.refuse_why(
                 place,
-                format!("a `{name}` holds exactly what's written, so its number takes no `~`"),
-                "a `~` marks a `Float` that's only close to what's written; a decimal counts in tens, so `0.1` is exact.",
+                "a number beside an exact one is exact as it's written, so it takes no `~`",
+                "a `~` marks a number that's only close to what's written; an exact number (`Decimal`, IEEE 754 decimal128) counts in tens, so `0.1` is exact.",
             );
             return Some(Self::error(place));
         }
@@ -146,8 +173,8 @@ impl<'a> Checker<'a> {
                 _ => {
                     self.refuse_why(
                         place,
-                        format!("`{text}` has more digits than a `Decimal` keeps"),
-                        "a `Decimal` keeps 34 digits; a `HugeDecimal` keeps any number of them.",
+                        format!("`{text}` has more digits than an exact number keeps"),
+                        "an exact number (`Decimal`, IEEE 754 decimal128) keeps 34 digits.",
                     );
                     return Some(Self::error(place));
                 }
@@ -179,12 +206,12 @@ impl<'a> Checker<'a> {
         } else if widens(left_number, right_number) {
             right_number
         } else {
-            let (left_type, right_type) = (written(left_number), written(right_number));
+            let (left_type, right_type) = (self.describe(type_of(left_number)), self.describe(type_of(right_number)));
             // trace: D116, Unio D162
             self.refuse_why(
                 operator_place,
-                format!("{quoted} can't mix a `{left_type}` and a `{right_type}`"),
-                "a number becomes a bigger type by itself only where it always fits; `be.` converts the other ways, and a `Float` mixes with none of these.",
+                format!("{quoted} has {left_type} on its left, but {right_type} on its right"),
+                "a number becomes another kind by itself only where it always fits, as a whole number becomes an exact one; `as` turns it the other ways, and one written with a point mixes with no exact number.",
             );
             return Self::error(place);
         };
@@ -211,8 +238,8 @@ impl<'a> Checker<'a> {
             let found = self.describe(right.type_id);
             self.refuse_why(
                 operator_place,
-                format!("`**` on a `{}` takes a whole power, but this is {found}", self.describe(left.type_id)),
-                "a `HugeInt`, `Decimal` or `HugeDecimal` is raised to an `Int` power.",
+                format!("`**` on an exact number takes a whole power, but this is {found}"),
+                "an exact number is raised to a whole number, as `price ** 2`.",
             );
             return Self::error(place);
         }
@@ -223,8 +250,8 @@ impl<'a> Checker<'a> {
             // trace: D108, D127. A negative power of an integer isn't an integer.
             self.refuse_why(
                 right.place,
-                "a `HugeInt` to a negative power isn't an integer",
-                "a negative power is one over the number, as `2 ** -3` is `1 / 8`; a `HugeDecimal` holds it when its digits end, as `0.125` does.",
+                "a whole number to a negative power isn't a whole number",
+                "a negative power is one over the number, as `2 ** -3` is `1 / 8`.",
             );
             return Self::error(place);
         }
@@ -240,153 +267,252 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// trace: D115, D116, D126. `be.HugeInt`, `be.Decimal` and `be.HugeDecimal`, with their narrowings.
-    #[allow(clippy::too_many_lines)] // one case per pair of types
-    pub(super) fn convert_to_number(
+    /// A whole number and one with a point on the two sides of an operator (D16, Unio D162).
+    pub(super) fn refuse_mixed(&mut self, operator_place: Place, quoted: &str) {
+        self.refuse_why(
+            operator_place,
+            format!("{quoted} has a whole number on one side and a number written with a point on the other"),
+            MIXED,
+        );
+    }
+
+    /// trace: Unio D22. A value turned into the type it already is.
+    pub(super) fn refuse_already(&mut self, place: Place, type_id: TypeId) {
+        let found = self.found(place, type_id);
+        self.refuse_why(
+            place,
+            format!("{found} already, so `as` does nothing"),
+            "it gives back the same value, so the `as` can go.",
+        );
+    }
+
+    /// trace: D247, D248, D250. `` value as `0` ``: the value turned into another type, with the way after the dot, as
+    /// `as.floor`, where the type can't hold all of it.
+    pub(super) fn convert(
         &mut self,
-        path: &[&str],
-        arguments: &[syntax::Entry<'a>],
+        value: &syntax::Expression<'a>,
+        way: Option<&syntax::Word<'a>>,
+        target: &syntax::TypeExpression<'a>,
         place: Place,
     ) -> Expression {
-        let full = path.join(".");
-        let narrowing: Vec<&str> = path.iter().skip(1).copied().collect();
-        let to = match narrowing.first().copied() {
-            Some("HugeInt") => NumberType::Huge,
-            Some("Decimal") => NumberType::Decimal,
-            _ => NumberType::HugeDecimal,
+        let to = self.written_type(target);
+        let checked = self.expression(value, None);
+        // What's refused still gives the type written, so nothing else is refused for it.
+        let refused = Expression { kind: ExpressionKind::Error, type_id: to, place };
+        if to == ERROR || matches!(checked.kind, ExpressionKind::Error) {
+            return refused;
+        }
+        if self.program.types.limits(to).is_some() || self.program.types.measured(to).is_some() {
+            self.not_designed(target.place, "`as` into a type with a unit or a limit");
+            return refused;
+        }
+        self.converted_to(checked, way.map(|way| (way.text, way.place)), to, place).unwrap_or(refused)
+    }
+
+    /// A checked value turned into the type `to`, or nothing where that's refused.
+    #[allow(clippy::too_many_lines)] // one case per pair of types, each with its own refusal
+    pub(super) fn converted_to(
+        &mut self,
+        value: Expression,
+        way: Option<(&str, Place)>,
+        to: TypeId,
+        place: Place,
+    ) -> Option<Expression> {
+        // trace: D166. Converting is something not every type can do.
+        if self.program.types.has_parameter(value.type_id) {
+            self.refuse_on_parameter(value.type_id, value.place, "`as`");
+            return None;
+        }
+        let rounding = way.and_then(|(way, _)| match way {
+            "floor" => Some(Rounding::Floor),
+            "ceil" => Some(Rounding::Ceil),
+            "trunc" => Some(Rounding::Trunc),
+            "nearest" => Some(Rounding::Nearest),
+            "nearest.even" => Some(Rounding::NearestEven),
+            _ => None,
+        });
+        // A value whose type a later line settles is read as text here, the one thing every type converts from; a way
+        // to round says it's a number with a point.
+        if self.program.types.is_open(value.type_id) && to != TEXT {
+            let source = match (way, to) {
+                (Some(_), _) => FLOAT,
+                (None, FLOAT) => INT,
+                (None, _) => TEXT,
+            };
+            self.program.types.unify(value.type_id, source);
+        }
+        let from = self.number_type(value.type_id);
+        let target = self.number_type(to);
+        let plain = |conversion: Conversion, value: Expression| Expression {
+            kind: ExpressionKind::Convert { conversion, value: Box::new(value) },
+            type_id: to,
+            place,
         };
-        let name = written(to);
-        let how = match (to, narrowing.get(1..).unwrap_or(&[])) {
-            (_, []) => NumberHow::Exact,
-            (NumberType::Decimal, ["shown"]) => NumberHow::Shown,
-            (NumberType::Decimal, ["nearest"]) => NumberHow::Nearest,
-            (NumberType::Huge, ["floor"]) => NumberHow::Round(Rounding::Floor),
-            (NumberType::Huge, ["trunc"]) => NumberHow::Round(Rounding::Trunc),
-            (NumberType::Huge, ["ceil"]) => NumberHow::Round(Rounding::Ceil),
-            (NumberType::Huge, ["nearest"]) => NumberHow::Round(Rounding::Nearest),
-            (NumberType::Huge, ["nearest", "even"]) => NumberHow::Round(Rounding::NearestEven),
+        if let Some((written, way_place)) = way {
+            let allowed = matches!(
+                (from, target, written),
+                (
+                    Some(NumberType::Float | NumberType::Decimal | NumberType::HugeDecimal),
+                    Some(NumberType::Int),
+                    "floor" | "ceil" | "trunc" | "nearest" | "nearest.even"
+                ) | (Some(NumberType::Float), Some(NumberType::Decimal), "shown" | "nearest")
+            );
+            if !allowed {
+                let (found, wanted) = (self.found(value.place, value.type_id), self.describe(to));
+                self.refuse_why(
+                    way_place,
+                    format!("`as.{written}` doesn't fit here: {found}, turned into {wanted}"),
+                    "`as.floor`, `as.ceil`, `as.trunc`, `as.nearest` and `as.nearest.even` turn a number with a fraction into a whole one, and `as.shown` and `as.nearest` one written with a point into an exact one; anything else is a plain `as`.",
+                );
+                return None;
+            }
+        }
+        if self.program.types.resolve(value.type_id) == self.program.types.resolve(to) {
+            self.refuse_already(value.place, to);
+            return None;
+        }
+        // trace: D100, D101. Any value can be turned into text, shown as it's written.
+        if to == TEXT {
+            self.require(value.type_id, Requirement::Textable, value.place, "`as` turns a value into text");
+            return Some(plain(Conversion::ToText, value));
+        }
+        match (from, target) {
+            (Some(NumberType::Text), Some(NumberType::Int)) => Some(plain(Conversion::TextToInt, value)),
+            (Some(NumberType::Text), None) if to == BOOL => Some(plain(Conversion::TextToBool, value)),
+            (Some(NumberType::Int), Some(NumberType::Float)) => Some(plain(Conversion::IntToFloat, value)),
+            (Some(NumberType::Float), Some(NumberType::Int)) => {
+                let Some(rounding) = rounding else {
+                    // trace: D248, Unio D178
+                    let found = self.found(value.place, value.type_id);
+                    self.refuse_why(
+                        place,
+                        format!("{found}, and nothing says how it becomes a whole one"),
+                        ROUNDING_WAYS,
+                    );
+                    return None;
+                };
+                Some(plain(Conversion::FloatToInt(rounding), value))
+            }
+            (Some(from @ (NumberType::Decimal | NumberType::HugeDecimal)), Some(NumberType::Int)) => {
+                let Some(rounding) = rounding else {
+                    // trace: D126, D248
+                    let found = self.found(value.place, value.type_id);
+                    self.refuse_why(
+                        place,
+                        format!("{found}, and nothing says how it becomes a whole one"),
+                        ROUNDING_WAYS,
+                    );
+                    return None;
+                };
+                Some(self.number_conversion(value, from, NumberType::Int, NumberHow::Round(rounding), place))
+            }
+            (Some(NumberType::Float), Some(NumberType::Decimal)) => {
+                // trace: D126, D250. Which exact number it becomes is said.
+                let how = match way {
+                    Some(("shown", _)) => NumberHow::Shown,
+                    Some(_) => NumberHow::Nearest,
+                    None => {
+                        let found = self.found(value.place, value.type_id);
+                        self.refuse_why(
+                            place,
+                            format!("{found}, and nothing says which exact number it becomes"),
+                            "`as.shown` takes the number it shows, so `~0.1` gives exactly `0.1`, and `as.nearest` the exact number nearest to what it holds, as in\nprice = speed as.shown `exactly 0.0`",
+                        );
+                        return None;
+                    }
+                };
+                Some(self.number_conversion(value, NumberType::Float, NumberType::Decimal, how, place))
+            }
+            (Some(from), Some(target @ (NumberType::Int | NumberType::Decimal)))
+            | (
+                Some(from @ (NumberType::Huge | NumberType::Decimal | NumberType::HugeDecimal)),
+                Some(target @ NumberType::Float),
+            ) => Some(self.number_conversion(value, from, target, NumberHow::Exact, place)),
             _ => {
-                self.refuse_why(
-                    place,
-                    format!("there's no `{full}`"),
-                    "`be.HugeInt` takes `.floor`, `.trunc`, `.ceil`, `.nearest` and `.nearest.even` for a decimal, and `be.Decimal` takes `.shown` and `.nearest` for a `Float`.",
-                );
-                return Self::error(place);
+                // trace: D101
+                let (found, wanted) = (self.found(value.place, value.type_id), self.describe(to));
+                let why = if self.program.types.measured(value.type_id).is_some() {
+                    "a value with a unit gives its plain number when it's measured in one, as `(moved to px)`, and that can be turned into another type."
+                } else if to == BOOL {
+                    "only text reading `\"true\"` or `\"false\"` turns into true or false; a number is compared, as `n not_eq 0`."
+                } else {
+                    "`as` turns any value into text, text into a number or into true or false, and one kind of number into another; other values are built as they're written."
+                };
+                self.refuse_why(value.place, format!("{found}, and there's no turning that into {wanted}"), why);
+                None
             }
-        };
-        let Some(argument) = self.single_argument(&full, path, path.len(), arguments, place) else {
-            return Self::error(place);
-        };
-        let value = self.expression(argument, None);
-        if matches!(value.kind, ExpressionKind::Error) {
-            return Self::error(place);
-        }
-        let Some(from) = self.number_type(value.type_id) else {
-            if self.program.types.is_open(value.type_id) {
-                self.program.types.unify(value.type_id, TEXT);
-                return self.number_conversion(value, NumberType::Text, to, how, place);
-            }
-            let found = self.describe(value.type_id);
-            self.refuse_why(
-                argument.place,
-                format!("there's no conversion from {found} to a `{name}`"),
-                "a number type converts from text and from the other number types.",
-            );
-            return Self::error(place);
-        };
-        if from == to {
-            // trace: Unio D22
-            self.refuse_why(
-                argument.place,
-                format!("this is already a `{name}`, so `be.{name}` does nothing"),
-                "it gives back the same value, so the `be.` can go.",
-            );
-            return Self::error(place);
-        }
-        let fraction = matches!(from, NumberType::Decimal | NumberType::HugeDecimal | NumberType::Float);
-        match (from, to, how) {
-            (NumberType::Float, NumberType::Huge | NumberType::HugeDecimal, _) => {
-                self.not_designed(place, format!("converting a `Float` to a `{name}`"));
-                Self::error(place)
-            }
-            (NumberType::Float, NumberType::Decimal, NumberHow::Exact) => {
-                // trace: D126, Unio D178. Which `Decimal` a `Float` becomes is said.
-                self.refuse_why(
-                    place,
-                    "`be.Decimal` on a `Float` needs to say which `Decimal` it becomes",
-                    "`be.Decimal.shown` takes the number the `Float` shows, so `~0.1` gives `0.1`; `be.Decimal.nearest` takes the `Decimal` nearest the value it holds.",
-                );
-                Self::error(place)
-            }
-            (NumberType::Float, NumberType::Decimal, _) => self.number_conversion(value, from, to, how, place),
-            (_, _, NumberHow::Shown | NumberHow::Nearest) => {
-                self.refuse_why(
-                    place,
-                    format!("`{full}` takes a `Float`, but this is a `{}`", written(from)),
-                    "`.shown` and `.nearest` say which `Decimal` a `Float` becomes.",
-                );
-                Self::error(place)
-            }
-            (NumberType::Decimal | NumberType::HugeDecimal, NumberType::Huge, NumberHow::Exact) => {
-                // trace: D126
-                self.refuse_why(
-                    place,
-                    format!("`be.HugeInt` on a `{}` needs to say how the fraction goes", written(from)),
-                    "the ways are `be.HugeInt.floor`, `.trunc`, `.ceil`, `.nearest` and `.nearest.even`.",
-                );
-                Self::error(place)
-            }
-            (_, NumberType::Huge, NumberHow::Round(_)) if !fraction => {
-                self.refuse_why(
-                    place,
-                    format!("`{full}` rounds a fraction, and a `{}` has none", written(from)),
-                    "`be.HugeInt` converts an integer or text with nothing to round.",
-                );
-                Self::error(place)
-            }
-            _ => self.number_conversion(value, from, to, how, place),
         }
     }
 
-    /// trace: D126. `be.Int`, `be.Float` and `be.Text` on a `HugeInt`, `Decimal` or `HugeDecimal`.
-    pub(super) fn convert_from_number(
+    /// trace: D247, D248, D250. A conversion as `be.` wrote it until D247, refused with its `as` form as the fix. The value
+    /// is still converted, so nothing else is refused for it.
+    pub(super) fn refuse_be(
         &mut self,
-        value: Expression,
-        from: NumberType,
-        full: &str,
-        to: NumberType,
-        rounding: Option<Rounding>,
+        path: &[&str],
+        arguments: &[syntax::Entry<'a>],
+        wanted: Option<TypeId>,
         place: Place,
     ) -> Expression {
-        let source = written(from);
-        match (to, rounding) {
-            (NumberType::Text, _) => Expression {
-                kind: ExpressionKind::Convert { conversion: Conversion::ToText, value: Box::new(value) },
-                type_id: TEXT,
-                place,
-            },
-            (NumberType::Float, _) => self.number_conversion(value, from, to, NumberHow::Exact, place),
-            (_, None) if from != NumberType::Huge => {
+        let target = match path.get(1).copied() {
+            Some("Int") => Some((INT, "`0`")),
+            Some("Float") => Some((FLOAT, "`0.0`")),
+            Some("Text") => Some((TEXT, "`\"\"`")),
+            Some("Bool") => Some((BOOL, "`false`")),
+            Some("Decimal") => Some((DECIMAL, "`exactly 0.0`")),
+            Some(name @ ("HugeInt" | "HugeDecimal")) => {
+                // trace: D243, D245
+                self.not_designed(place, format!("how a `{name}` is written as a type"));
+                None
+            }
+            _ => {
                 self.refuse_why(
                     place,
-                    format!("`be.Int` on a `{source}` needs to say how the fraction goes"),
-                    "the ways are `be.Int.floor`, `be.Int.trunc`, `be.Int.ceil`, `be.Int.nearest` and `be.Int.nearest.even`.",
+                    "a value is turned into another type with `as`",
+                    "`be` was the word for it, and is gone.",
                 );
-                Self::error(place)
+                None
             }
-            (_, Some(_)) if from == NumberType::Huge => {
-                self.refuse_why(
-                    place,
-                    format!("`{full}` rounds a fraction, and a `HugeInt` has none"),
-                    "`be.Int` converts a `HugeInt`, failing with `too_big` when it doesn't fit.",
-                );
-                Self::error(place)
+        };
+        let value = match arguments {
+            [entry] if entry.label.is_none() => self.expression(&entry.value, None),
+            _ => {
+                for entry in arguments {
+                    self.expression(&entry.value, None);
+                }
+                return Self::error(place);
             }
-            (_, rounding) => {
-                let how = rounding.map_or(NumberHow::Exact, NumberHow::Round);
-                self.number_conversion(value, from, NumberType::Int, how, place)
-            }
+        };
+        let Some((to, written)) = target else {
+            return Expression { type_id: wanted.unwrap_or(ERROR), ..Self::error(place) };
+        };
+        let way = path.get(2..).unwrap_or(&[]).join(".");
+        let mut message = Message::refused(place, "a value is turned into another type with `as`")
+            .with_why("`a as b` gives `a` in the form `b`, with the way after a dot where there's more than one, as in\nguess = answer as `0` ?? 0\nwhole = speed as.floor `0`");
+        let dotted = if way.is_empty() { "as".to_owned() } else { format!("as.{way}") };
+        let fixed = arguments.first().and_then(|entry| {
+            let held = self.written_at(entry.value.place)?;
+            let alone = matches!(
+                entry.value.kind,
+                syntax::ExpressionKind::Binary { .. }
+                    | syntax::ExpressionKind::MeasureTo { .. }
+                    | syntax::ExpressionKind::Slide { .. }
+                    | syntax::ExpressionKind::As { .. }
+            );
+            let held = if alone { format!("({held})") } else { held };
+            self.line_with_piped(place, &format!("{held} {dotted} {written}"))
+        });
+        if let Some(fixed) = fixed.filter(|_| self.slide_depth == 0) {
+            message = message.with_fix(fixed);
         }
+        self.messages.push(message);
+        if matches!(value.kind, ExpressionKind::Error) {
+            return Expression { type_id: to, ..Self::error(place) };
+        }
+        let before = self.messages.len();
+        let way = (!way.is_empty()).then_some((way.as_str(), place));
+        let converted = self.converted_to(value, way, to, place);
+        self.messages.truncate(before);
+        converted.unwrap_or(Expression { type_id: to, ..Self::error(place) })
     }
 
     fn number_conversion(

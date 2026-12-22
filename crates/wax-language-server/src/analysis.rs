@@ -31,7 +31,14 @@ impl Doorset {
     #[must_use]
     pub fn from_doors(doors: &wax::Doors) -> Doorset {
         let text = doors.description(&["*.wax"]);
-        let description = Description::read(&text).unwrap_or_default();
+        // How a `HugeInt` is written as a type isn't decided (D243), so a description with one doesn't read back; the
+        // doors themselves say the same.
+        let description = Description::read(&text).unwrap_or_else(|_| Description {
+            doors: doors.signatures(),
+            types: doors.types(),
+            unit_groups: doors.unit_groups().to_vec(),
+            ..Description::default()
+        });
         Doorset { description, text, path: None }
     }
 
@@ -160,17 +167,9 @@ pub struct Use {
 }
 
 /// Wax's built-ins, from the standard's chapter 8 (D22, D107, D109, D114): each name, and what it does.
-const BUILT_INS: [(&str, &str); 21] = [
-    ("be.Int", "converts to an `Int` (D22, D101)"),
-    ("be.Float", "converts to a `Float` (D22)"),
-    ("be.Text", "converts to `Text` (D22)"),
-    ("be.Bool", "reads `true` or `false` (D101)"),
-    ("be.HugeInt", "converts to a `HugeInt` (D188)"),
-    ("be.Decimal", "converts to a `Decimal` (D116)"),
-    ("be.HugeDecimal", "converts to a `HugeDecimal` (D116)"),
-    ("range", "a run of integers, a `List<Int>`: `range(from:, to: or before:, step_by:)` (D22, D99, D232)"),
-    ("sqrt", "a `Float`'s square root, stopping on a negative number (D22)"),
-    ("abs", "an `Int`'s or `Float`'s distance from zero (D107)"),
+const BUILT_INS: [(&str, &str); 13] = [
+    ("sqrt", "a number's square root, stopping on a negative number (D22)"),
+    ("abs", "a number's distance from zero (D107)"),
     ("min", "the smaller of two values of the same type (D107)"),
     ("max", "the larger of two values of the same type (D107)"),
     ("clamp", "`x`, pulled up to `low` or down to `high` if it's past either: `clamp(x, low:, high:)` (D107)"),
@@ -180,8 +179,8 @@ const BUILT_INS: [(&str, &str); 21] = [
     ("asin", "the angle for a sine, in radians (D109)"),
     ("acos", "the angle for a cosine, in radians (D109)"),
     ("atan2", "the angle for a point: `atan2(y:, x:)` (D109, D133)"),
-    ("pi", "the `Float` nearest π (D109)"),
-    ("lerp", "the `Float` part of the way from `a` to `b`: `lerp(a, to: b, by: t)` (D114)"),
+    ("pi", "π, as near as a number written with a point gets (D109)"),
+    ("lerp", "the number part of the way from `a` to `b`: `lerp(a, to: b, by: t)` (D114)"),
 ];
 
 /// The members Wax's own types have (the standard's chapter 8, D22, Unio D77 to D80).
@@ -285,7 +284,7 @@ impl Analysis {
         let mut checked = script_text.to_owned();
         let mut spacing_messages = Vec::new();
         for _ in 0..512 {
-            // A `:`'s spacing is the parser's to check, since only it knows whether the `:` gives a type (D228).
+            // The spacing of a `:`, and of a `{` after a name, is the parser's to check, since only it knows what they are (D228, D247).
             let message = match wax::syntax::lexer::lex(&checked) {
                 Err(message) => message,
                 Ok(_) => match wax::syntax::parser::parse(&checked) {
@@ -514,7 +513,7 @@ impl Analysis {
                     .parameters
                     .first()
                     .and_then(|first| program.variable(*first))
-                    .map(|first| program.types.written(first.type_id))
+                    .map(|first| program.types.type_name(first.type_id))
             } else {
                 None
             };
@@ -522,7 +521,7 @@ impl Analysis {
             self.definitions.push(Definition {
                 name,
                 kind,
-                type_text: Some(program.types.written(procedure.result)),
+                type_text: Some(program.types.spelled(procedure.result)),
                 spot,
                 first_line: Some(written.trim().to_owned()),
                 note: note_above(&lines, line),
@@ -548,7 +547,7 @@ impl Analysis {
                         lines.get(index).is_some_and(|text| text::indentation(text) > 0 || text::is_blank(text))
                     })
                     .find(|&index| {
-                        lines.get(index).is_some_and(|text| text.trim_start().starts_with(&format!("{field} :")))
+                        lines.get(index).is_some_and(|text| text.trim_start().starts_with(&format!("{field} ")))
                     })
                     .and_then(|index| {
                         Some(Spot {
@@ -561,7 +560,7 @@ impl Analysis {
                 self.definitions.push(Definition {
                     name: field.clone(),
                     kind: Kind::Field,
-                    type_text: Some(program.types.written(*field_type)),
+                    type_text: Some(program.types.spelled(*field_type)),
                     spot,
                     first_line: None,
                     note: spot.and_then(|spot| note_above(&lines, spot.line)),
@@ -645,7 +644,7 @@ impl Analysis {
             self.definitions.push(Definition {
                 name: variable.name.clone(),
                 kind,
-                type_text: Some(program.types.written(variable.type_id)),
+                type_text: Some(program.types.spelled(variable.type_id)),
                 spot: Some(Spot {
                     in_description: false,
                     line,
@@ -717,7 +716,8 @@ impl Analysis {
 
     /// A member, `owner.member`, of a record or `one_of`: a field, a method or a case.
     fn member_of(&self, owner: &str, member: &str) -> Option<usize> {
-        let base = owner.split(['<', '[']).next().unwrap_or(owner);
+        let owner = owner.trim_start_matches('`');
+        let base = owner.split(['<', '[', '`']).next().unwrap_or(owner);
         self.definitions.iter().position(|definition| {
             matches!(definition.kind, Kind::Field | Kind::Case | Kind::Method)
                 && definition.name == member
@@ -886,8 +886,8 @@ impl Analysis {
         lines
     }
 
-    /// The note a line that makes a name can carry, `Int` for `\\ Int`, when it carries none yet (D208). With
-    /// `only_where_not_obvious`, none where the value already shows its type, as `hp : _ = 10` does.
+    /// The note a line that makes a name can carry, its type as `` `0` `` for `` \\ `0` ``, when it carries none yet
+    /// (D208, D247). With `only_where_not_obvious`, none where the value already shows its type, as `hp = 10` does.
     #[must_use]
     pub fn type_note(&self, line: u32, only_where_not_obvious: bool) -> Option<String> {
         let (_, definition) = self.makings.iter().find(|(making, _)| *making == line)?;
@@ -897,13 +897,16 @@ impl Analysis {
             return None;
         }
         let type_text = self.definitions.get(*definition)?.type_text.clone()?;
-        if type_text.contains('?') {
+        // A list nothing is ever put in has no type to note.
+        if type_text.contains('?') || matches!(type_text.as_str(), "{}" | "{:}") {
             return None;
         }
         if only_where_not_obvious {
-            let value = written.split_once(" = ")?.1.trim();
-            let shows = value
-                .starts_with(|first: char| first.is_ascii_digit() || first == '"' || first == '{' || first == '-')
+            let value = written.split_once(" = ").or_else(|| written.split_once(" <- "))?.1.trim();
+            // An empty `{}` shows only that it's a list; what it holds comes from its first use (D239).
+            let shows = !matches!(value, "{}" | "{:}")
+                && value.starts_with(|first: char| first.is_ascii_digit() || matches!(first, '"' | '{' | '-' | '~'))
+                || value.starts_with("exactly ")
                 || value == "true"
                 || value == "false"
                 || value.starts_with(|first: char| first.is_ascii_uppercase());
@@ -933,7 +936,7 @@ mod tests {
     // trace: D194. A half-typed line still leaves the rest of the script's names known.
     #[test]
     fn d194_a_half_typed_line_leaves_the_other_names_known() {
-        let text = "hp : _ = 10\nname : _ = \"Mia\"\nmut total : _ = 0\ntotal = \nshow_msg.\nx : _ = rand(\n";
+        let text = "hp = 10\nname = \"Mia\"\nmut total <- 0\ntotal <- \nshow_msg.\nx = rand(\n";
         let analysis = Analysis::new(text, &Doorset::command());
         let names: Vec<&str> = analysis
             .definitions

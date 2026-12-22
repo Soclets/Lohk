@@ -1,10 +1,10 @@
 //! Checking calls: the script's procedures, the host's doors, the built-ins, and methods on values.
 
 use super::expressions::{is_name_path, name_path};
-use super::tree::{Conversion, Expression, ExpressionKind, NumberType, ProcedureId, Rounding};
+use super::tree::{Conversion, Expression, ExpressionKind, ProcedureId};
 use super::types::{BOOL, ERROR, FLOAT, INT, NOTHING, TEXT, Type, TypeId, Unit};
-use super::{Checker, DeferredArgument, Requirement};
-use crate::message::Place;
+use super::{Checker, Requirement};
+use crate::message::{Message, Place};
 use crate::syntax::tree as syntax;
 
 /// How many calls are nested here, each the first argument of the next (Unio D128).
@@ -151,7 +151,7 @@ impl<'a> Checker<'a> {
                 self.refuse_why(
                     place,
                     format!("this is a chain of {length} calls, each inside the next, and three or more are written as a slide"),
-                    "a slide reads in the order it runs, as in `points |> double |> be.Text |> show_msg;`.",
+                    "a slide reads in the order it runs, as in `points |> double |> as_label |> show_msg;`.",
                 );
             }
         }
@@ -177,20 +177,19 @@ impl<'a> Checker<'a> {
                 }
                 if !self.program.types.unify(checked.type_id, FLOAT) {
                     // trace: Unio D185
-                    let found = self.describe(checked.type_id);
+                    let (found, wanted) = (self.found(value.place, checked.type_id), self.describe(FLOAT));
                     self.refuse_why(
                         value.place,
-                        format!("`sqrt` takes a `Float`, but this is {found}"),
-                        "`sqrt` gives a `Float`'s square root; a number written with a point, as `9.0`, is a `Float`.",
+                        format!("{found}, but `sqrt` takes {wanted}"),
+                        "`sqrt` gives a square root, which is rarely a whole number.",
                     );
                 }
                 Expression { kind: ExpressionKind::Sqrt(Box::new(checked)), type_id: FLOAT, place }
             }
-            "be" => self.conversion(&path, arguments, place),
+            "be" => self.refuse_be(&path, arguments, wanted, place),
             "abs" | "min" | "max" | "clamp" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan2" | "lerp" => {
                 self.maths_call(&path, arguments, place)
             }
-            "range" if path.len() == 1 => self.range_call(arguments, place),
             _ => {
                 // A one-word name is itself; only a narrowed one is joined up.
                 let full: std::borrow::Cow<'_, str> = match &*path {
@@ -218,26 +217,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// trace: D99, D232. `range(…)` gives a `List<Int>`, usable anywhere a list is.
-    fn range_call(&mut self, arguments: &[syntax::Entry<'a>], place: Place) -> Expression {
-        let Some((from, end, inclusive, step)) = self.range_parts(arguments, place) else {
-            return Self::error(place);
-        };
-        let type_id = self.program.types.list(INT);
-        Expression {
-            kind: ExpressionKind::Range {
-                from: Box::new(from),
-                end: Box::new(end),
-                inclusive,
-                step: step.map(Box::new),
-            },
-            type_id,
-            place,
-        }
-    }
-
     /// The script as written at `place`, when it's on one line.
-    fn written_at(&self, place: Place) -> Option<String> {
+    pub(super) fn written_at(&self, place: Place) -> Option<String> {
         let line: Vec<char> = self.source_line(place.line).chars().collect();
         let from = place.column.checked_sub(1)? as usize;
         line.get(from..from + place.width as usize).map(|part| part.iter().collect())
@@ -264,7 +245,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D233. The line with the call at `call` written as `piped`, bracketed where more is around it, and with a
     /// `;` when the line then has two or more `|>` (D180).
-    fn line_with_piped(&self, call: Place, piped: &str) -> Option<String> {
+    pub(super) fn line_with_piped(&self, call: Place, piped: &str) -> Option<String> {
         let line: Vec<char> = self.source_line(call.line).chars().collect();
         let from = call.column.checked_sub(1)? as usize;
         let to = from + call.width as usize;
@@ -273,6 +254,7 @@ impl<'a> Checker<'a> {
         let open_before = before.trim_end();
         let alone = (open_before.is_empty()
             || open_before.ends_with(['=', '(', ',', '{'])
+            || open_before.ends_with("<-")
             || ["return", "if", "elif", "while", "instead", "in"].iter().any(|word| open_before.ends_with(word)))
             && (after.trim().is_empty() || after.trim_start().starts_with([')', ',', '}', '?', '/', '\\']));
         let call = if alone { piped.to_owned() } else { format!("({piped})") };
@@ -313,7 +295,7 @@ impl<'a> Checker<'a> {
     /// trace: D233. The type, or Wax's own kinds of value, a method named `path` belongs to, when it names one.
     fn method_owner_named(&self, path: &[&str]) -> Option<String> {
         let [word] = path else {
-            return (path == ["split", "no_empty"]).then(|| "`Text`".to_owned());
+            return (path == ["split", "no_empty"]).then(|| "text".to_owned());
         };
         let owners: Vec<String> = self
             .methods
@@ -325,10 +307,10 @@ impl<'a> Checker<'a> {
             return Some(owners.join(" and "));
         }
         match *word {
-            "add" => Some("`List`".to_owned()),
-            "remove" => Some("`List` and `Dict`".to_owned()),
-            "has" => Some("`Dict`".to_owned()),
-            "split" => Some("`Text`".to_owned()),
+            "add" => Some("lists".to_owned()),
+            "remove" => Some("lists and pairs".to_owned()),
+            "has" => Some("pairs".to_owned()),
+            "split" => Some("text".to_owned()),
             _ => None,
         }
     }
@@ -377,7 +359,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 place,
                 format!("`{word}` has no narrowing `.{narrowing}`"),
-                &format!("`{word}` takes an angle in `rads`, `degs` or `turns`, as `{word}(90 degs)`, or a plain `Float` in radians."),
+                &format!("`{word}` takes an angle in `rads`, `degs` or `turns`, as `{word}(90 degs)`, or a plain number of radians, as `{word}(1.0)`."),
             );
             return Self::error(place);
         }
@@ -390,11 +372,11 @@ impl<'a> Checker<'a> {
         let entries: Vec<&syntax::Entry> =
             bound.iter().filter_map(|argument| argument.and_then(|index| arguments.get(index))).collect();
         let refuse_float = |checker: &mut Self, value: &Expression| {
-            let found = checker.describe(value.type_id);
+            let (found, wanted) = (checker.found(value.place, value.type_id), checker.describe(FLOAT));
             checker.refuse_why(
                 value.place,
-                format!("`{word}` takes a `Float`, but this is {found}"),
-                "angles and `lerp` work on `Float`s; a number written with a point, as `2.0`, is a `Float`.",
+                format!("{found}, but `{word}` takes {wanted}"),
+                "angles and `lerp` work on numbers written with a point, as `2.0`.",
             );
             Self::error(place)
         };
@@ -416,18 +398,13 @@ impl<'a> Checker<'a> {
                         self.refuse_why(
                             value.place,
                             format!("`{word}` takes values of one type, but this is {right} and the first is {left}"),
-                            "`Int` and `Float` don't mix quietly: `be.Float(…)` turns an `Int` into a `Float`.",
+                            super::numbers::MIXED,
                         );
                         return Self::error(place);
                     }
                     checked.push(value);
                 }
-                self.require(
-                    first_type,
-                    Requirement::Number,
-                    place,
-                    &format!("`{word}` works on an `Int` or a `Float`"),
-                );
+                self.require(first_type, Requirement::Number, place, &format!("`{word}` works on numbers"));
                 (checked, first_type)
             }
             Function::Sin | Function::Cos | Function::Tan => {
@@ -457,7 +434,7 @@ impl<'a> Checker<'a> {
                         self.refuse_why(
                             value.place,
                             format!("`{word}` takes an angle, but this is {found}"),
-                            "an angle is in `rads`, `degs` or `turns`, or a plain `Float` in radians.",
+                            "an angle is in `rads`, `degs` or `turns`, or a plain number of radians, as `1.0`.",
                         );
                         return Self::error(place);
                     }
@@ -500,7 +477,7 @@ impl<'a> Checker<'a> {
                     self.refuse_why(
                         second.place,
                         format!("`{word}` takes values of one type, but this is {right} and the first is {left}"),
-                        "the two are `Float`s of one unit group, or both plain.",
+                        "the two are numbers written with a point, of one unit group or both with no unit.",
                     );
                     return Self::error(place);
                 }
@@ -820,9 +797,6 @@ impl<'a> Checker<'a> {
             let lent = lent.filter(|parameter| parameter.mutable).map(|parameter| parameter.name.clone());
             match argument.and_then(|index| arguments.get(index)) {
                 Some(entry) => {
-                    // A generic procedure's parameter is settled once its type parameters are filled in, so the
-                    // argument decides them here (D161).
-                    let settled = generic || self.program.types.is_settled(parameter_type);
                     let value = match lent {
                         Some(parameter) => {
                             let Some(value) = self.lent_argument(name, &parameter, entry, position, &mut lending)
@@ -832,7 +806,7 @@ impl<'a> Checker<'a> {
                             };
                             value
                         }
-                        None => self.expression(&entry.value, settled.then_some(parameter_type)),
+                        None => self.expression(&entry.value, Some(parameter_type)),
                     };
                     // trace: D128. An argument Wax can see past a ranged parameter's hard edge is refused while
                     // loading; any other is checked as the procedure starts, where the host's arguments land too.
@@ -842,18 +816,23 @@ impl<'a> Checker<'a> {
                         checked.push(Self::error(place));
                         continue;
                     }
-                    let purpose = format!("`{name}`'s argument");
-                    if settled {
-                        self.expect(&value, parameter_type, &purpose);
-                    } else {
-                        // The parameter's type comes from its own procedure's body, never from this call (D5), so the
-                        // argument is checked once that body has decided.
-                        self.deferred.push(DeferredArgument {
-                            argument: value.type_id,
-                            parameter: parameter_type,
-                            place: value.place,
-                            purpose,
+                    // trace: D242. What the parameter takes, with the first line that says so.
+                    if !self.program.types.unify(value.type_id, parameter_type) {
+                        let written = self
+                            .procedure_syntax
+                            .get(id.0 as usize)
+                            .and_then(|written| written.parameters.get(position));
+                        let (word, header) = written.map_or((name.to_owned(), Place::default()), |written| {
+                            let held = written.written_type.as_ref().map_or(written.name.place, |held| held.place);
+                            (written.name.text.to_owned(), written.name.place.to(held))
                         });
+                        let (found, wanted) = (self.found(value.place, value.type_id), self.describe(parameter_type));
+                        let mut message =
+                            Message::refused(value.place, format!("{found}, but `{word}` takes {wanted}"));
+                        if header.line != 0 {
+                            message = message.with_because(format!("line {} says so", header.line), header);
+                        }
+                        self.messages.push(message);
                     }
                     checked.push(value);
                 }
@@ -1022,183 +1001,12 @@ impl<'a> Checker<'a> {
             };
             let crossing = items.is_some_and(|(item, wanted_item)| self.program.types.unify(item, wanted_item));
             if !crossing && !self.program.types.unify(value.type_id, parameter_type) {
-                self.expect(&value, parameter_type, &format!("`{name}`'s argument"));
+                let (found, wanted) = (self.found(value.place, value.type_id), self.describe(parameter_type));
+                self.refuse(value.place, format!("{found}, but `{name}` takes {wanted}"));
             }
             checked.push(value);
         }
         Expression { kind: ExpressionKind::DoorCall { door, arguments: checked }, type_id: result, place }
-    }
-
-    /// `be.Text`, `be.Int` and its narrowings, and `be.Float` (D22, Unio D22, D153, D178).
-    #[allow(clippy::too_many_lines)] // one case per conversion, each with its own refusals
-    fn conversion(&mut self, path: &[&str], arguments: &[syntax::Entry<'a>], place: Place) -> Expression {
-        let narrowing: Vec<&str> = path.iter().skip(1).copied().collect();
-        let full = path.join(".");
-        let rounding = match narrowing.as_slice() {
-            ["Text" | "Int" | "Float" | "Bool"] => None,
-            ["Int", "floor"] => Some(Rounding::Floor),
-            ["Int", "trunc"] => Some(Rounding::Trunc),
-            ["Int", "ceil"] => Some(Rounding::Ceil),
-            ["Int", "nearest"] => Some(Rounding::Nearest),
-            ["Int", "nearest", "even"] => Some(Rounding::NearestEven),
-            [] => {
-                // trace: Unio D22
-                self.refuse_why(
-                    place,
-                    "`be` is narrowed by the type the value becomes, as in `be.Int`",
-                    "`be.Type(value)` converts a value to a type.",
-                );
-                return Self::error(place);
-            }
-            [target, ..] if ["HugeInt", "Decimal", "HugeDecimal"].contains(target) => {
-                return self.convert_to_number(path, arguments, place);
-            }
-            [target, ..]
-                if target.starts_with(|first: char| first.is_ascii_uppercase())
-                    && !["Text", "Int", "Float", "Bool"].contains(target) =>
-            {
-                // trace: D101. Only the conversions decided are in Wax.
-                self.refuse_why(
-                    place,
-                    format!("there's no conversion to `{target}`"),
-                    "`be` converts to `Text`, `Int`, `Float`, `Bool`, `HugeInt`, `Decimal` and `HugeDecimal`; other values are built as they're written.",
-                );
-                return Self::error(place);
-            }
-            _ => {
-                self.refuse_why(
-                    place,
-                    format!("there's no `{full}`"),
-                    "`be`'s narrowings are `be.Text`, `be.Float`, `be.Int`, `be.Bool`, `be.HugeInt`, `be.Decimal`, \
-                     `be.HugeDecimal`, `be.Decimal.shown` and `be.Decimal.nearest`, and `.floor`, `.trunc`, `.ceil`, \
-                     `.nearest` and `.nearest.even` after `be.Int` or `be.HugeInt`.",
-                );
-                return Self::error(place);
-            }
-        };
-        let Some(argument) = self.single_argument(&full, path, path.len(), arguments, place) else {
-            return Self::error(place);
-        };
-        let value = self.expression(argument, None);
-        // trace: D166. Converting is something not every type can do.
-        if self.program.types.has_parameter(value.type_id) {
-            self.refuse_on_parameter(value.type_id, value.place, &format!("`{full}`"));
-            return Self::error(place);
-        }
-        if let Some(from) = self.big_number(value.type_id) {
-            let to = match narrowing.first().copied() {
-                Some("Text") => NumberType::Text,
-                Some("Float") => NumberType::Float,
-                Some("Bool") => {
-                    let found = self.describe(value.type_id);
-                    self.refuse_why(
-                        argument.place,
-                        format!("there's no conversion from {found} to a `Bool`"),
-                        "a number is compared, as `n not_eq 0`, for a `Bool`.",
-                    );
-                    return Self::error(place);
-                }
-                _ => NumberType::Int,
-            };
-            return self.convert_from_number(value, from, &full, to, rounding, place);
-        }
-        let found = self.program.types.resolve(value.type_id);
-        let same_type = |checker: &mut Self, target: &str| {
-            // trace: Unio D22
-            checker.refuse_why(
-                argument.place,
-                format!("this is already a `{target}`, so `be.{target}` does nothing"),
-                "it gives back the same value, so the `be.` can go.",
-            );
-            Self::error(place)
-        };
-        let (conversion, type_id) = match (narrowing.first().copied(), rounding) {
-            (Some("Text"), _) => {
-                if found == TEXT {
-                    return same_type(self, "Text");
-                }
-                self.require(
-                    value.type_id,
-                    Requirement::Textable,
-                    argument.place,
-                    "`be.Text` turns an `Int`, a `Float` or a `Bool` into text",
-                );
-                (Conversion::ToText, TEXT)
-            }
-            (Some("Bool"), _) => {
-                if found == BOOL {
-                    return same_type(self, "Bool");
-                }
-                if !self.program.types.is_open(found) && found != TEXT && found != ERROR {
-                    // trace: D101
-                    let written = self.describe(found);
-                    self.refuse_why(
-                        argument.place,
-                        format!("there's no conversion from {written} to a `Bool`"),
-                        "`be.Bool` reads `\"true\"` or `\"false\"` from text; a number is compared, as `n not_eq 0`, for a `Bool`.",
-                    );
-                    return Self::error(place);
-                }
-                self.program.types.unify(value.type_id, TEXT);
-                (Conversion::TextToBool, BOOL)
-            }
-            (Some("Float"), _) => {
-                if found == FLOAT {
-                    return same_type(self, "Float");
-                }
-                if !self.program.types.is_open(found) && found != INT && found != ERROR {
-                    // trace: D101
-                    let written = self.describe(found);
-                    self.refuse_why(
-                        argument.place,
-                        format!("there's no conversion from {written} to a `Float`"),
-                        "`be.Float` turns an `Int` into a `Float`.",
-                    );
-                    return Self::error(place);
-                }
-                self.program.types.unify(value.type_id, INT);
-                (Conversion::IntToFloat, FLOAT)
-            }
-            (_, Some(rounding)) => {
-                if !self.program.types.unify(value.type_id, FLOAT) {
-                    let written = self.describe(found);
-                    self.refuse_why(
-                        argument.place,
-                        format!("`{full}` takes a `Float`, but this is {written}"),
-                        "`.floor`, `.trunc`, `.ceil`, `.nearest` and `.nearest.even` say how a `Float`'s fraction goes.",
-                    );
-                    return Self::error(place);
-                }
-                (Conversion::FloatToInt(rounding), INT)
-            }
-            _ => {
-                if found == INT {
-                    return same_type(self, "Int");
-                }
-                if found == FLOAT {
-                    // trace: Unio D178
-                    self.refuse_why(
-                        place,
-                        "`be.Int` on a `Float` needs to say how the fraction goes",
-                        "the ways are `be.Int.floor`, `be.Int.trunc`, `be.Int.ceil`, `be.Int.nearest` and `be.Int.nearest.even`.",
-                    );
-                    return Self::error(place);
-                }
-                if found == BOOL || !(self.program.types.is_open(found) || found == TEXT || found == ERROR) {
-                    // trace: D101
-                    let written = self.describe(found);
-                    self.refuse_why(
-                        argument.place,
-                        format!("there's no conversion from {written} to an `Int`"),
-                        "`be.Int` reads an `Int` from text, and turns a `Float` into one with `.floor`, `.trunc`, `.ceil`, `.nearest` or `.nearest.even`.",
-                    );
-                    return Self::error(place);
-                }
-                self.program.types.unify(value.type_id, TEXT);
-                (Conversion::TextToInt, INT)
-            }
-        };
-        Expression { kind: ExpressionKind::Convert { conversion, value: Box::new(value) }, type_id, place }
     }
 
     /// trace: D164. A call to a method of the script's own record or `one_of`, the value before the dot its first
@@ -1478,7 +1286,7 @@ impl<'a> Checker<'a> {
                 // trace: Unio D167
                 self.refuse_why(
                     method.place,
-                    format!("an `Array` has no `.{}`", method.text),
+                    format!("an array has no `{}`", method.text),
                     "an array holds exactly its length, so nothing is added or taken away; its items can still change.",
                 );
                 return Self::error(place);

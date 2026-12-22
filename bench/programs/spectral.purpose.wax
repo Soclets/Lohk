@@ -1,13 +1,13 @@
 // Purpose: loops over a list of floats. A list of 1,000 floats is summed `rounds` times.
-proc run(rounds : Int) -> Float
-    mut values : List<Float> = {}
+proc run(rounds `0`) `0.0`
+    mut values <- {}
     for i from 1 to 1000
-        values |> add(be.Float(i) * 0.5)
+        values |> add((i as `0.0`) * 0.5)
     end
-    mut total : _ = 0.0
+    mut total <- 0.0
     for unused round from 1 to rounds
         for_each value in values
-            total = total + value
+            total <- total + value
         end
     end
     return total

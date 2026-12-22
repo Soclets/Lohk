@@ -141,7 +141,7 @@ pub struct TypeParameter<'a> {
     pub requirement: Option<Word<'a>>,
 }
 
-/// `proc name(parameters) -> Type ! {failures}` and its body (D21, D45).
+/// `proc name(parameters) Type ! {failures}` and its body (D21, D45, D247).
 #[derive(Clone, Debug)]
 pub struct Procedure<'a> {
     /// The name with its narrowings, as `spawn` and `boss` for `spawn.boss` (D43).
@@ -250,15 +250,27 @@ pub struct CaseDeclaration<'a> {
     pub fields: Vec<FieldDeclaration<'a>>,
 }
 
-/// A type as written, as `List<Text>[len.max: 10]` (D30, D31, Unio D167).
+/// A new name's or a type's limits, in `[ ]` right after it, as `len.max: 10` (D107, D239).
+pub type Settings<'a> = Vec<(Vec<Word<'a>>, Expression<'a>)>;
+
+/// A type as written, as `` `{""}`[len.max: 10] `` (D245, D247), read into the name it has in messages: a list of
+/// text is `List` holding `Text`.
 #[derive(Clone, Debug)]
 pub struct TypeExpression<'a> {
     pub name: Word<'a>,
-    /// What's inside `< >`, each with its label when it has one (D31).
+    /// What it holds: a list's item, a `Dict`'s `key` and `value`, or what's inside `< >`.
     pub blanks: Vec<(Option<Word<'a>>, TypeExpression<'a>)>,
-    /// What's inside `[ ]` after the type: its settings, as `len.max: 10`.
-    pub settings: Vec<(Vec<Word<'a>>, Expression<'a>)>,
+    /// Its limits, as `len.max: 10`, and a number's unit, as `unit`.
+    pub settings: Settings<'a>,
     pub place: Place,
+}
+
+/// The `=` or `<-` of a statement: `=` says what a name is for good, and `<-` puts a value into one that can change
+/// (D237). Where it stands is found from the line when a message needs it, so a statement stays small (D140).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Assign {
+    Equals,
+    Arrow,
 }
 
 pub type Block<'a> = Vec<Statement<'a>>;
@@ -279,20 +291,21 @@ pub enum Marker {
 
 #[derive(Clone, Debug)]
 pub enum StatementKind<'a> {
-    /// `name: Type = value`, `mut name: Type = value`, `unused name: Type = value`, the type `_` or holding `_`
-    /// where it's assumed from the value (D2, D3, D30, D209). With no marker and no type, `name = value`, it changes
-    /// `name`, which must already exist (D2, D209).
+    /// `name = value`, `unused name = value` and `mut name <- value`, which make a name, with any limits right after
+    /// it, as `mut hp[min: 0] <- 30`; and `name <- value`, which changes one (D2, D3, D237, D239).
     Name {
         marker: Marker,
         name: Word<'a>,
-        written_type: Option<Box<TypeExpression<'a>>>,
+        limits: Option<Box<Settings<'a>>>,
+        assign: Assign,
         value: Expression<'a>,
         /// The `\\` note after the line, giving the name's type, and where it is (D208).
-        type_note: Option<(String, Place)>,
+        type_note: Option<Box<(String, Place)>>,
     },
-    /// `goblin.hp = value` or `bag[pos: 1] = value`: changing part of a name's value (D27, D32, Unio D80).
+    /// `goblin.hp <- value` or `bag[pos: 1] <- value`: changing part of a name's value (D27, D32, D237, Unio D80).
     Change {
         place: Expression<'a>,
+        assign: Assign,
         value: Expression<'a>,
     },
     /// A call standing alone.
@@ -475,6 +488,14 @@ pub struct Entry<'a> {
     pub value: Expression<'a>,
 }
 
+/// A value turned into another type, with the way after `as.` when one's written, as `floor` (D247, D248, D250).
+#[derive(Clone, Debug)]
+pub struct Conversion<'a> {
+    pub value: Expression<'a>,
+    pub way: Option<Word<'a>>,
+    pub target: TypeExpression<'a>,
+}
+
 /// What comes after `??` (Unio D23).
 #[derive(Clone, Debug)]
 pub enum Fallback<'a> {
@@ -502,10 +523,12 @@ pub enum ExpressionKind<'a> {
         text: &'a str,
         approximate: bool,
     },
+    /// `exactly 4.99`: a number that must be exact, as its digits (D240).
+    Exact(&'a str),
     Bool(bool),
     Text(&'a str),
     Name(&'a str),
-    /// `_`, the current value of what an `=` changes (D147).
+    /// `_`, the current value of what a `<-` changes (D147, D237).
     Current,
     /// A capitalised word standing as a value's start, as `Event` in `Event.idle`.
     TypeName(Word<'a>),
@@ -529,18 +552,21 @@ pub enum ExpressionKind<'a> {
         number: Box<Expression<'a>>,
         unit: Box<UnitWritten<'a>>,
     },
-    /// A unit standing alone, as a type's `unit:` setting (D112).
+    /// A unit standing alone, as a type's own (D112).
     Unit(Box<UnitWritten<'a>>),
-    /// `value in unit`: the plain number a value is when measured in a unit of its group (D122).
+    /// `` value as `0` ``, or `` value as.floor `0` `` with the way after the dot: a value turned into another type
+    /// (D247, D248, D250).
+    As(Box<Conversion<'a>>),
+    /// `value to unit`: the plain number a value is when measured in a unit of its group (D122).
     MeasureTo {
         value: Box<Expression<'a>>,
         unit: Box<UnitWritten<'a>>,
     },
-    /// `[a, b, c]` (Unio D75); empty for `[]`.
+    /// `{a, b, c}` (Unio D75); empty for `{}`.
     List(Vec<Expression<'a>>),
     /// `{key: value, …}` (D32), and `{all: value}` (Unio D169), which checking tells apart.
     Pairs(Vec<(Expression<'a>, Expression<'a>)>),
-    /// `[:]` (D32).
+    /// `{:}` (D32).
     EmptyDict,
     Unary {
         operator: UnaryOperator,

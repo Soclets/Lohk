@@ -3179,21 +3179,6 @@ impl<'p> Compiler<'p> {
                 self.patch_all(&ends, here);
                 self.merge_after_handling(fine, to, held, reference)
             }
-            // trace: D99. A range kept as a list is built at once, with its memory counted first.
-            ExpressionKind::Range { from, end, inclusive, step } => {
-                let base = self.allocate_many(3);
-                self.value_into(from, base);
-                self.value_into(end, base.wrapping_add(1));
-                match step {
-                    Some(step) => {
-                        self.value_into(step, base.wrapping_add(2));
-                    }
-                    None => self.load_int(base.wrapping_add(2), 1),
-                }
-                self.place = expression.place;
-                self.emit(Instruction::MakeRange { to, base, inclusive: *inclusive });
-                true
-            }
             ExpressionKind::Maths { function, arguments, unit } => {
                 use crate::check::tree::MathsFunction as Function;
                 let float = matches!(self.kind(expression.type_id), Type::Float);
@@ -3908,9 +3893,6 @@ fn expression_uses(expression: &Expression, variable: VariableId) -> bool {
             fields.iter().any(|(_, value)| uses(value))
         }
         ExpressionKind::Dict(pairs) => pairs.iter().any(|(key, value)| uses(key) || uses(value)),
-        ExpressionKind::Range { from, end, step, .. } => {
-            uses(from) || uses(end) || step.as_ref().is_some_and(|step| uses(step))
-        }
         ExpressionKind::Handle { call, fallback } => {
             uses(call) || matches!(fallback, HandleFallback::Value(value) if uses(value))
         }

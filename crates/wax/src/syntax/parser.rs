@@ -6,11 +6,11 @@
 use super::lexer::{Gap, Keyword, Line, Symbol, Token, TokenKind, lex};
 use super::spare::SpareLists;
 use super::tree::{
-    BinaryOperator, Block, CaseDeclaration, DefaultDeclaration, DescribedDoor, DescriptionTree, Entry, Expression,
-    ExpressionKind, Fallback, Family, FieldDeclaration, Handler, HandlerGroup, HandlerUse, Item, LabelDeclaration,
-    Marker, MatchCase, OneOfDeclaration, OtherwiseCase, Parameter, PositionKind, Procedure, RecordDeclaration,
-    RequirementDeclaration, Script, SlideStep, Statement, StatementKind, TypeExpression, TypeParameter, UnaryOperator,
-    UnitGroup, UnitMember, UnitName, UnitWritten, Word,
+    Assign, BinaryOperator, Block, CaseDeclaration, Conversion, DefaultDeclaration, DescribedDoor, DescriptionTree,
+    Entry, Expression, ExpressionKind, Fallback, Family, FieldDeclaration, Handler, HandlerGroup, HandlerUse, Item,
+    LabelDeclaration, Marker, MatchCase, OneOfDeclaration, OtherwiseCase, Parameter, PositionKind, Procedure,
+    RecordDeclaration, RequirementDeclaration, Script, Settings, SlideStep, Statement, StatementKind, TypeExpression,
+    TypeParameter, UnaryOperator, UnitGroup, UnitMember, UnitName, UnitWritten, Word,
 };
 use crate::message::{Message, Place};
 
@@ -46,6 +46,9 @@ struct Parser<'a> {
     nesting: u32,
     /// The nesting at which a bare `to` ends a value rather than measuring it: a `for` line's own (D172).
     to_ends_at: Option<u32>,
+    /// The first thing written wrong in the type being read, refused once the whole type is read, with the type put
+    /// right as the fix (D245, D247).
+    type_mistake: Option<TypeMistake>,
     /// Each `end` read, by its line, with the note that names its block, for an editor that writes it (D102, D208).
     end_notes: Vec<(u32, &'static str, std::borrow::Cow<'a, str>)>,
     /// Each block's first line and its `end`'s, for an editor's outline and folding.
@@ -59,6 +62,27 @@ struct Parser<'a> {
     /// ends (D194).
     cursor: bool,
 }
+
+/// What's wrong with a type as written: where, what and why.
+struct TypeMistake {
+    place: Place,
+    what: String,
+    why: &'static str,
+}
+
+/// Why a type is its plainest value (D245, D247). The type's code goes on a line of its own, since it holds backticks.
+const PLAINEST: &str = "a type is written as the plainest value of its kind, in backticks: 0, 0.0, exactly 0.0, \"\" or false, `{ }` round what a list or pairs hold, as in\nproc find(name `\"\"`, ages `{\"\": 0}`) `0`";
+/// Why the `{` of a case's or a record's parts touches its name (D228, D231).
+const TOUCHING: &str =
+    "the `{` of a record's or a case's parts touches its name, as `hurt{amount}`; a list's stands apart.";
+/// Why a type made only of names has no backticks (D247).
+const ONLY_NAMES: &str = "only a type that could be taken for a value goes in backticks; a type's own name can't be, as in\nrecord Party\n    leader Enemy\n    size `0`\nend";
+
+/// Wax's own types' names, which stay in messages and aren't written for a type (D242, D245, D247).
+const NAMED_IN_MESSAGES: [&str; 8] = ["Int", "Float", "Decimal", "Text", "Bool", "List", "Array", "Dict"];
+
+/// The `\\` note after a line that makes a name, giving its type, and where it is (D208).
+type TypeNote = Option<Box<(String, Place)>>;
 
 /// What a block's body ran into: the line that isn't part of it.
 struct Opener<'a> {
@@ -139,6 +163,7 @@ fn parse_lexed<'a>(source: &'a str, lexed: super::lexer::Lexed<'a>, cursor: bool
         spare: SpareLists::take(),
         nesting: 0,
         to_ends_at: None,
+        type_mistake: None,
         end_notes: Vec::new(),
         block_lines: Vec::new(),
         cursor_closers: None,
@@ -189,6 +214,7 @@ pub fn parse_description(source: &str) -> Result<DescriptionTree<'_>, Message> {
         spare: SpareLists::take(),
         nesting: 0,
         to_ends_at: None,
+        type_mistake: None,
         end_notes: Vec::new(),
         block_lines: Vec::new(),
         cursor_closers: None,
@@ -483,12 +509,6 @@ impl<'a> Parser<'a> {
                 let place = *place;
                 Ok(Word { text: self.take_text(), place })
             }
-            Some(Token { kind: TokenKind::Underscore, place, .. }) => {
-                // trace: D209. `_` as a type, or part of one: the one assumed from the value, where a name is made.
-                let place = *place;
-                self.advance();
-                Ok(Word { text: "_", place })
-            }
             // trace: D194. The editor's cursor where a type goes.
             Some(Token { kind: TokenKind::Name(name), place, .. }) if *name == super::lexer::CURSOR => {
                 let place = *place;
@@ -503,43 +523,32 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// trace: D228. A `:` giving a type, with a space on each side, as `name : Text`.
-    fn type_colon(&mut self) -> Result<(), Message> {
-        self.colon(true)
-    }
-
     /// trace: D228. A `:` giving a value, with no space before it, as `by: 10` and `name: "Gob"`.
     fn value_colon(&mut self) -> Result<(), Message> {
-        self.colon(false)
+        if !self.at_symbol(Symbol::Colon) {
+            return Err(self.unexpected("`:`"));
+        }
+        self.spaced(0, "a `:` gives a value, as `by: 10`, with no space before it and one after it.")?;
+        self.advance();
+        Ok(())
     }
 
-    fn colon(&mut self, gives_type: bool) -> Result<(), Message> {
-        let (place, gap) = match self.peek() {
-            Some(Token { kind: TokenKind::Symbol(Symbol::Colon), place, gap }) => (*place, *gap),
-            _ => return Err(self.unexpected("`:`")),
-        };
-        self.advance();
-        let wanted = u32::from(gives_type);
-        match gap {
-            Gap::Spaces(actual) if actual != wanted && !self.cursor => {
-                // The space before a `:` is left to here by the lexer, which can't tell what the `:` gives.
-                let mut fixed: Vec<char> = self.physical_line(place.line).chars().collect();
-                let end = (place.column.saturating_sub(1) as usize).min(fixed.len());
-                let start = end.saturating_sub(actual as usize);
-                fixed.splice(start..end, std::iter::repeat_n(' ', wanted as usize));
-                let what = if gives_type {
-                    "this `:` gives a type, so it has a space on each side"
-                } else {
-                    "this `:` gives a value, so it has no space before it"
-                };
-                let at = Place::new(place.line, place.column.saturating_sub(actual).max(1), actual.max(1));
-                Err(Message::refused(at, what)
-                    .concerning(crate::message::Concern::Spacing)
-                    .with_fix(fixed.into_iter().collect::<String>())
-                    .with_why("a `:` giving a type has a space on each side, as `name : Text`, and one giving a value has none before it, as `by: 10`."))
-            }
-            _ => Ok(()),
+    /// Checks that the next token has `wanted` spaces before it, where only the parser can tell how many it should
+    /// have (D63, D228, D247). An editor's cursor is left alone.
+    fn spaced(&self, wanted: u32, why: &str) -> Result<(), Message> {
+        let Some(Token { place, gap: Gap::Spaces(actual), .. }) = self.peek() else { return Ok(()) };
+        if *actual == wanted || self.cursor {
+            return Ok(());
         }
+        let mut fixed: Vec<char> = self.physical_line(place.line).chars().collect();
+        let end = (place.column.saturating_sub(1) as usize).min(fixed.len());
+        let start = end.saturating_sub(*actual as usize);
+        fixed.splice(start..end, std::iter::repeat_n(' ', wanted as usize));
+        let at = Place::new(place.line, place.column.saturating_sub(*actual).max(1), (*actual).max(1));
+        Err(Message::refused(at, "this line's spacing isn't the fixed spacing")
+            .concerning(crate::message::Concern::Spacing)
+            .with_fix(fixed.into_iter().collect::<String>())
+            .with_why(why))
     }
 
     /// trace: D228. The line with the bracket about to be read and the one that closes it written as `open` and
@@ -599,7 +608,7 @@ impl<'a> Parser<'a> {
                 *place,
                 "`\\\\` outside text starts a note after `end`, or after a line that makes a name",
             )
-            .with_why("an `end` can carry a note naming its block, as `end \\\\ proc on_hit`, and a line that makes a name a note giving its type, as `potions: _ = 3 \\\\ Int`; nothing else uses `\\\\`."));
+            .with_why("an `end` can carry a note naming its block, as `end \\\\ proc on_hit`, and a line that makes a name a note giving its type, as in\npotions = 3 \\\\ `0`"));
         }
         if let Some(token) = self.peek() {
             return Err(Message::refused(
@@ -722,7 +731,7 @@ impl<'a> Parser<'a> {
     fn end_of(&mut self, opener: &Opener<'a>) -> Result<Place, Message> {
         let at_depth = self.line().is_some_and(|line| line.indentation == opener.indentation);
         // trace: D194. Read for an editor's cursor, a block with no `end` yet ends where its body does.
-        if self.cursor && self.line().is_none_or(|line| line.indentation < opener.indentation) {
+        if self.cursor && (!at_depth || self.first_keyword() != Some(Keyword::End)) {
             return Ok(opener.place);
         }
         if !at_depth || self.first_keyword() != Some(Keyword::End) {
@@ -820,7 +829,7 @@ impl<'a> Parser<'a> {
         Ok(path)
     }
 
-    /// A procedure: `proc name(parameters) -> Type ! {failures}` and its body, or a family's member, written the same
+    /// A procedure: `proc name(parameters) Type ! {failures}` and its body, or a family's member, written the same
     /// way without `proc` (D21, D41, D42, D45, D81, D84, D97, D228, D229, D232).
     #[allow(clippy::too_many_lines)] // the first line, then the `labels` and `defaults` lines, read in order
     fn procedure(&mut self, member: bool) -> Result<Procedure<'a>, Message> {
@@ -838,7 +847,7 @@ impl<'a> Parser<'a> {
         while self.in_body(&opener)? {
             if self.first_keyword() != Some(Keyword::Proc) {
                 return Err(Message::refused(self.here(), "a requirement holds only methods' first lines")
-                    .with_why("a requirement lists the methods a type meeting it has, as `proc score(item : ?Self) -> Int`, each with no body."));
+                    .with_why("a requirement lists the methods a type meeting it has, each with no body, as in\nproc score(item ?Self) `0`"));
             }
             methods.push(self.procedure_written(false, true)?);
         }
@@ -922,9 +931,18 @@ impl<'a> Parser<'a> {
             return Err(message);
         }
         let parameters = self.parameters(if member { &name } else { "" }, &name)?;
+        // trace: D247. What comes out is written after the `( )`, with nothing in front of it.
         let result = if self.at_symbol(Symbol::Arrow) {
+            let from = self.previous_place();
+            self.note_type_mistake(
+                self.here(),
+                "a procedure's result is written right after its `( )`, with no `->`",
+                "a type after a name is what it holds, and a type after `( )` is what comes out, as in\nproc double(a `0`) `0`",
+            );
             self.advance();
-            Some(self.type_expression()?)
+            Some(self.type_written(Some(from))?)
+        } else if self.at_type() {
+            Some(self.type_written(None)?)
         } else {
             None
         };
@@ -979,8 +997,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// A procedure's or a handler's parameters in `( )`, each with its own type after a spaced `:` (D21, D60, D81,
-    /// D228, D229). `written` is how it's written with no parameters, for the message when `( )` is empty.
+    /// A procedure's or a handler's parameters in `( )`, each with its own type after it (D21, D60, D81, D228, D229,
+    /// D247). `written` is how it's written with no parameters, for the message when `( )` is empty.
     fn parameters(&mut self, written: &str, name: &str) -> Result<Vec<Parameter<'a>>, Message> {
         let mut parameters = self.spare.parameters();
         // trace: D60. A procedure that takes nothing has no brackets.
@@ -1010,18 +1028,17 @@ impl<'a> Parser<'a> {
                     self.advance();
                 }
                 let parameter_name = self.expect_name("a parameter's name")?;
-                if self.at_symbol(Symbol::Colon) {
+                if self.at_symbol(Symbol::Colon) || self.at_type() {
+                    let written_type = self.type_after_name()?;
                     if let Some(first) = waiting.first() {
                         // trace: D229. Each parameter gives its own type; the fix writes it after each.
                         let mut message = Message::refused(first.name.place, format!("the parameter `{}` has no type", first.name.text))
-                            .with_why("each parameter gives its own type, as `hp : Int, amount : Int`; parameters aren't grouped.");
-                        if let Some(fixed) = self.ungrouped(&waiting) {
+                            .with_why("each parameter gives its own type, and parameters aren't grouped, as in\nproc heal(hp `0`, amount `0`)");
+                        if let Some(fixed) = self.ungrouped(&waiting, &written_type) {
                             message = message.with_fix(fixed);
                         }
                         return Err(message);
                     }
-                    self.type_colon()?;
-                    let written_type = self.type_expression()?;
                     parameters.push(Parameter {
                         name: parameter_name,
                         written_type: Some(written_type),
@@ -1043,48 +1060,24 @@ impl<'a> Parser<'a> {
                     untyped.name.place,
                     format!("the parameter `{}` has no type", untyped.name.text),
                 )
-                .with_why("a procedure's header writes each parameter's type, as `amount : Int`."));
+                .with_why("a procedure's header writes each parameter's type, as in\nproc heal(amount `0`)"));
             }
             self.expect_symbol(Symbol::CloseRound)?;
         }
         Ok(parameters)
     }
 
-    /// trace: D229. The line with the type of the parameter about to be read written after each of `waiting`, the
-    /// names grouped before it, when the type is on their line.
-    fn ungrouped(&self, waiting: &[Parameter<'a>]) -> Option<String> {
-        let colon = self.peek()?.place;
-        // The type runs from after the `:` to the `,` or `)` that ends it, at the same depth.
-        let mut depth = 0u32;
-        let mut end = None;
-        for token in self.tokens.get(self.line_start + self.position + 1..self.line_end)? {
-            match token.kind {
-                TokenKind::Symbol(Symbol::OpenSquare | Symbol::OpenRound | Symbol::TypeOpen) => depth += 1,
-                TokenKind::Symbol(Symbol::CloseSquare | Symbol::TypeClose) => depth = depth.saturating_sub(1),
-                TokenKind::Symbol(Symbol::CloseRound) if depth > 0 => depth -= 1,
-                TokenKind::Symbol(Symbol::CloseRound | Symbol::Comma) if depth == 0 => {
-                    end = Some(token.place);
-                    break;
-                }
-                _ => {}
-            }
-        }
-        let end = end?;
-        let mut line: Vec<char> = self.physical_line(colon.line).chars().collect();
-        let written_type: String =
-            line.get(colon.column as usize..end.column.saturating_sub(1) as usize)?.iter().collect();
-        let written_type = written_type.trim();
-        let name_before = self.tokens.get((self.line_start + self.position).checked_sub(1)?)?.place;
-        // The `:` itself gets its spacing, then each waiting name its type, from the right so places stay true.
-        let colon_at = colon.column.saturating_sub(1) as usize;
-        let gap_start = (name_before.column + name_before.width).saturating_sub(1) as usize;
-        line.splice(gap_start..colon_at, std::iter::once(' '));
+    /// trace: D229. The line with the type just read written after each of `waiting`, the names grouped before it, when
+    /// they're all on one line.
+    fn ungrouped(&self, waiting: &[Parameter<'a>], written_type: &TypeExpression<'a>) -> Option<String> {
+        let written = self.type_text(written_type)?;
+        let mut line: Vec<char> = self.physical_line(written_type.place.line).chars().collect();
         for parameter in waiting.iter().rev() {
-            if parameter.name.place.line != colon.line {
+            if parameter.name.place.line != written_type.place.line {
                 return None;
             }
             let after = (parameter.name.place.column + parameter.name.place.width).saturating_sub(1) as usize;
-            line.splice(after..after, format!(" : {written_type}").chars());
+            line.splice(after..after, format!(" {written}").chars());
         }
         Some(line.into_iter().collect())
     }
@@ -1094,11 +1087,10 @@ impl<'a> Parser<'a> {
     fn bare_type_parameter(&self, parameter: &Word<'a>) -> Message {
         let tokens = self.tokens.get(self.line_start + self.position..self.line_end).unwrap_or(&[]);
         let named = |kind: &TokenKind<'_>| matches!(kind, TokenKind::TypeName(text) if *text == parameter.text);
-        let unit = tokens.windows(3).any(|window| {
-            matches!(window, [first, colon, third] if matches!(first.kind, TokenKind::Name("unit"))
-                && matches!(colon.kind, TokenKind::Symbol(Symbol::Colon)) && named(&third.kind))
-        }) || tokens.windows(2).any(|window| {
-            matches!(window, [first, second] if matches!(first.kind, TokenKind::Name("per")) && named(&second.kind))
+        let unit = tokens.windows(2).any(|window| {
+            matches!(window, [first, second]
+                if matches!(first.kind, TokenKind::Int(_) | TokenKind::Float { .. } | TokenKind::Name("per"))
+                    && named(&second.kind))
         });
         let takes = if unit { "any.unit" } else { "any.type" };
         let mut line: Vec<char> = self.physical_line(parameter.place.line).chars().collect();
@@ -1195,18 +1187,11 @@ impl<'a> Parser<'a> {
             self.advance();
             self.open_list("`handles`")?;
             loop {
-                // trace: D129. A built-in, as `be.Int`, can be named too.
-                if self.at_keyword(Keyword::Be) {
-                    let be = self.advance_place();
-                    let mut path = vec![Word { text: "be", place: be }];
-                    while self.at_symbol(Symbol::Dot) {
-                        self.advance();
-                        path.push(self.member_name()?);
-                    }
-                    handles.push(path);
-                } else {
-                    handles.push(self.path()?);
+                // trace: D129, D247. How a conversion, `be.Int` until D247, is listed isn't decided.
+                if self.at_keyword(Keyword::Be) || self.at_keyword(Keyword::As) {
+                    return Err(Message::not_designed_yet(self.here(), "how `handles { … }` lists a conversion"));
                 }
+                handles.push(self.path()?);
                 if self.at_symbol(Symbol::Comma) {
                     self.advance();
                 } else {
@@ -1452,8 +1437,7 @@ impl<'a> Parser<'a> {
 
     fn field(&mut self) -> Result<FieldDeclaration<'a>, Message> {
         let name = self.expect_name("a field's name")?;
-        self.type_colon()?;
-        let written_type = self.type_expression()?;
+        let written_type = self.type_after_name()?;
         Ok(FieldDeclaration { name, written_type })
     }
 
@@ -1508,11 +1492,12 @@ impl<'a> Parser<'a> {
             }
             let case_name = self.expect_name("a case's name")?;
             let mut fields = Vec::new();
-            // trace: D231. A case's values are declared in `{ }`, as `hurt{amount : Int}`.
+            // trace: D231. A case's values are declared in `{ }`, as `` hurt{amount `0`} ``.
             if self.at_symbol(Symbol::OpenSquare) {
                 return Err(self.old_list("a case's values"));
             }
             if self.at_symbol(Symbol::OpenCurly) {
+                self.spaced(0, TOUCHING)?;
                 self.advance();
                 loop {
                     fields.push(self.field()?);
@@ -1564,14 +1549,264 @@ impl<'a> Parser<'a> {
             .with_why(format!("{belong} come first, then its methods, so a type's data reads before what it does."))
     }
 
-    /// trace: D30, D31, Unio D167
-    fn type_expression(&mut self) -> Result<TypeExpression<'a>, Message> {
+    // ---- types ----
+
+    /// Whether a type starts here: a backtick, a type's name, a `{`, or a plain value where one belongs in backticks
+    /// (D245, D247).
+    fn at_type(&self) -> bool {
+        matches!(
+            self.peek_kind(),
+            Some(
+                TokenKind::TypeName(_)
+                    | TokenKind::Int(_)
+                    | TokenKind::Float { .. }
+                    | TokenKind::Text(_)
+                    | TokenKind::Keyword(Keyword::True | Keyword::False | Keyword::Exactly)
+                    | TokenKind::Symbol(Symbol::TypeStart | Symbol::OpenCurly)
+            )
+        ) || (self.cursor && matches!(self.peek_kind(), Some(TokenKind::Name(super::lexer::CURSOR))))
+    }
+
+    fn note_type_mistake(&mut self, place: Place, what: impl Into<String>, why: &'static str) {
+        if self.type_mistake.is_none() {
+            self.type_mistake = Some(TypeMistake { place, what: what.into(), why });
+        }
+    }
+
+    /// trace: D247. The type right after a parameter's or a field's name, what it holds. An old ` : ` in front of it is
+    /// refused, with the type as it's written now as the fix.
+    fn type_after_name(&mut self) -> Result<TypeExpression<'a>, Message> {
+        if !self.at_symbol(Symbol::Colon) {
+            return self.type_written(None);
+        }
+        let from = self.previous_place();
+        self.note_type_mistake(
+            self.here(),
+            "a type has no `:` in front of it",
+            "a type stands right after the name that holds it, as in\nproc heal(hp `0`, target Enemy)",
+        );
+        self.advance();
+        self.type_written(Some(from))
+    }
+
+    /// trace: D245, D247. A type as written: the plainest value of its kind in backticks, or its names alone, with its
+    /// limits after it. The first thing wrong in it is refused with the whole type put right as the fix; `from` is
+    /// what stands before a mark the fix leaves out too.
+    fn type_written(&mut self, from: Option<Place>) -> Result<TypeExpression<'a>, Message> {
+        let start = self.here();
+        if self.at_symbol(Symbol::OpenCurly) {
+            self.spaced(1, "a type stands apart from what's before it, by one space.")?;
+        }
+        let ticked = self.at_symbol(Symbol::TypeStart);
+        if ticked {
+            self.advance();
+        }
+        let mut written = self.type_part(!ticked)?;
+        if ticked {
+            if !self.at_symbol(Symbol::TypeEnd) {
+                return Err(self.unexpected("the type's closing backtick"));
+            }
+            self.advance();
+            if limits_of(&written).next().is_some() {
+                self.note_type_mistake(
+                    start,
+                    "a type's limits go after its backticks",
+                    "a type's unit goes inside its backticks, and its limits after them, as in\nhp `0`[min: 0]",
+                );
+            }
+            self.type_settings(&mut written)?;
+        }
+        written.place = start.to(self.previous_place());
+        if self.type_mistake.is_none() {
+            let holds_value = holds_a_value(&written);
+            if ticked && !holds_value {
+                self.note_type_mistake(start, "a type made only of names has no backticks", ONLY_NAMES);
+            } else if !ticked && holds_value {
+                self.note_type_mistake(start, "a type with a value in it goes in backticks", PLAINEST);
+            }
+        }
+        let Some(TypeMistake { place, what, why }) = self.type_mistake.take() else { return Ok(written) };
+        // trace: D194. A type half typed at an editor's cursor isn't wrong yet.
+        if self.cursor {
+            return Ok(written);
+        }
+        let mut message = Message::refused(place, what).with_why(why);
+        if let Some(text) = self.type_text(&written)
+            && let Some(fixed) = self.with_type_text(from, start, &text)
+        {
+            message = message.with_fix(fixed);
+        }
+        Err(message)
+    }
+
+    /// The line with what's been read since `start`, or since the end of `from`, written as `text`.
+    fn with_type_text(&self, from: Option<Place>, start: Place, text: &str) -> Option<String> {
+        let end = self.previous_place();
+        let (first, text) = match from {
+            Some(from) if from.line == start.line => (from.column + from.width, format!(" {text}")),
+            Some(_) => return None,
+            None => (start.column, text.to_owned()),
+        };
+        if end.line != start.line {
+            return None;
+        }
+        let mut line: Vec<char> = self.physical_line(start.line).chars().collect();
+        let (first, last) = (first.saturating_sub(1) as usize, (end.column + end.width).saturating_sub(1) as usize);
+        if first > last || last > line.len() {
+            return None;
+        }
+        line.splice(first..last, text.chars());
+        Some(line.into_iter().collect())
+    }
+
+    /// One type, or a part of one: a plainest value, `{ }` round what a list or pairs hold, or a type's name with what
+    /// it holds in `< >` (D245). `bare` says no backtick is open round it.
+    #[allow(clippy::too_many_lines)] // one case per kind of type
+    fn type_part(&mut self, bare: bool) -> Result<TypeExpression<'a>, Message> {
         self.expression_depth += 1;
         if self.expression_depth > MAX_EXPRESSION_DEPTH {
             return Err(self.too_deep());
         }
+        let place = self.here();
+        let plain = |name: &'static str| TypeExpression {
+            name: Word { text: name, place },
+            blanks: Vec::new(),
+            settings: Vec::new(),
+            place,
+        };
+        let mut written = match self.peek_kind() {
+            Some(TokenKind::Symbol(Symbol::TypeStart)) if bare => {
+                self.advance();
+                let inner = self.type_part(false)?;
+                if !self.at_symbol(Symbol::TypeEnd) {
+                    return Err(self.unexpected("the type's closing backtick"));
+                }
+                self.advance();
+                self.note_type_mistake(place, "a type's backticks go round all of it", PLAINEST);
+                inner
+            }
+            Some(TokenKind::Int(digits)) => {
+                if *digits != "0" {
+                    let what = format!("only the plainest value stands for a type, and this is `{digits}`");
+                    self.note_type_mistake(place, what, PLAINEST);
+                }
+                self.advance();
+                let mut written = plain("Int");
+                self.type_unit(&mut written)?;
+                written
+            }
+            Some(TokenKind::Float { text, approximate }) => {
+                if *text != "0.0" || *approximate {
+                    let sign = if *approximate { "~" } else { "" };
+                    let what = format!("only the plainest value stands for a type, and this is `{sign}{text}`");
+                    self.note_type_mistake(place, what, PLAINEST);
+                }
+                self.advance();
+                let mut written = plain("Float");
+                self.type_unit(&mut written)?;
+                written
+            }
+            // trace: D240, D245. An exact number is `exactly 0.0`.
+            Some(TokenKind::Keyword(Keyword::Exactly)) => {
+                self.advance();
+                match self.peek_kind() {
+                    Some(TokenKind::Float { text: "0.0", approximate: false }) => {}
+                    Some(TokenKind::Int(_) | TokenKind::Float { .. }) => {
+                        let what = "only the plainest value stands for a type, and an exact number's is `exactly 0.0`";
+                        self.note_type_mistake(place, what, PLAINEST);
+                    }
+                    _ => return Err(self.unexpected("`0.0`, as in `exactly 0.0`,")),
+                }
+                self.advance();
+                let mut written = plain("Decimal");
+                self.type_unit(&mut written)?;
+                written
+            }
+            Some(TokenKind::Text(text)) => {
+                if !text.is_empty() {
+                    let what = "only the plainest value stands for a type, and text's is `\"\"`";
+                    self.note_type_mistake(place, what, PLAINEST);
+                }
+                self.advance();
+                plain("Text")
+            }
+            Some(TokenKind::Keyword(keyword @ (Keyword::True | Keyword::False))) => {
+                if *keyword == Keyword::True {
+                    let what = "only the plainest value stands for a type, and true or false is `false`";
+                    self.note_type_mistake(place, what, PLAINEST);
+                }
+                self.advance();
+                plain("Bool")
+            }
+            Some(TokenKind::Symbol(Symbol::OpenCurly)) => {
+                self.advance();
+                self.type_in_curly(place)?
+            }
+            _ => self.type_named()?,
+        };
+        self.type_settings(&mut written)?;
+        written.place = place.to(self.previous_place());
+        self.expression_depth -= 1;
+        Ok(written)
+    }
+
+    /// A number type's unit, when one follows it, as `0.0 px per secs` (D112, D245).
+    fn type_unit(&mut self, written: &mut TypeExpression<'a>) -> Result<(), Message> {
+        let unit_next = match self.peek_kind() {
+            Some(TokenKind::Name(name)) => *name != super::lexer::CURSOR,
+            Some(TokenKind::TypeName(name)) => name.starts_with('?'),
+            _ => false,
+        };
+        if unit_next {
+            let unit = self.unit_written()?;
+            let place = unit.place;
+            let value = self.expression(ExpressionKind::Unit(Box::new(unit)), place);
+            written.settings.push((vec![Word { text: "unit", place }], value));
+        }
+        Ok(())
+    }
+
+    /// `{T}`, a list of what's in it, or `{K: V}`, pairs, once the `{` is read (D245).
+    fn type_in_curly(&mut self, open: Place) -> Result<TypeExpression<'a>, Message> {
+        if self.at_symbol(Symbol::CloseCurly) || self.at_symbol(Symbol::Colon) {
+            return Err(Message::refused(open.to(self.here()), "this type doesn't say what it holds")
+                .with_why("a list's type has the plainest value of its items in it, and pairs' one pair, as in\nproc total(prices `{\"\": 0}`, names `{\"\"}`) `0`"));
+        }
+        let first = self.type_part(false)?;
+        let word = |text: &'static str, place: Place| Some(Word { text, place });
+        let (name, blanks) = if self.at_symbol(Symbol::Colon) {
+            self.value_colon()?;
+            let second = self.type_part(false)?;
+            ("Dict", vec![(word("key", first.place), first), (word("value", second.place), second)])
+        } else {
+            ("List", vec![(None, first)])
+        };
+        if self.at_symbol(Symbol::Comma) {
+            return Err(Message::refused(self.here(), "a list's type shows one item, and pairs' one pair").with_why(
+                "every item of a list is of one type, so its type shows it once, as in\nproc total(prices `{0}`) `0`",
+            ));
+        }
+        self.expect_symbol(Symbol::CloseCurly)?;
+        Ok(TypeExpression { name: Word { text: name, place: open }, blanks, settings: Vec::new(), place: open })
+    }
+
+    /// A type written by its name, with what it holds in `< >`: the script's own, the host's and `Maybe`. The names
+    /// Wax's own types have in messages are read too, for the fix that writes each as its plainest value (D245).
+    fn type_named(&mut self) -> Result<TypeExpression<'a>, Message> {
+        if matches!(self.peek_kind(), Some(TokenKind::Underscore)) {
+            return Err(Message::refused(self.here(), "`_` isn't a type")
+                .with_why("a name never has its type written, and everywhere else a type is written out."));
+        }
         let name = self.expect_type_name()?;
-        let mut place = name.place;
+        if matches!(name.text, "HugeInt" | "HugeDecimal") {
+            // trace: D243, D245. It waits on whether one whole number grows past 64 bits.
+            return Err(Message::not_designed_yet(name.place, format!("how a `{}` is written as a type", name.text)));
+        }
+        if NAMED_IN_MESSAGES.contains(&name.text) {
+            let what = format!("a type is written as its plainest value, not by its name, `{}`", name.text);
+            self.note_type_mistake(name.place, what, PLAINEST);
+        }
+        let place = name.place;
         let mut blanks = Vec::new();
         if self.at_symbol(Symbol::TypeOpen) {
             self.advance();
@@ -1584,7 +1819,7 @@ impl<'a> Parser<'a> {
                     }
                     _ => None,
                 };
-                blanks.push((label, self.type_expression()?));
+                blanks.push((label, self.type_part(true)?));
                 if self.at_symbol(Symbol::Comma) {
                     self.advance();
                 } else {
@@ -1594,42 +1829,185 @@ impl<'a> Parser<'a> {
             if !self.at_symbol(Symbol::TypeClose) {
                 return Err(self.unexpected("`>`"));
             }
-            place = place.to(self.here());
             self.advance();
         }
-        let mut settings = Vec::new();
-        if self.at_symbol(Symbol::OpenSquare) && matches!(self.peek().map(|token| token.gap), Some(Gap::Spaces(0))) {
-            self.advance();
-            loop {
-                let mut path = vec![self.expect_name("a setting's name")?];
-                while self.at_symbol(Symbol::Dot) {
-                    self.advance();
-                    path.push(self.expect_name("a setting's name")?);
-                }
-                self.value_colon()?;
-                if let [word] = path.as_slice()
-                    && word.text == "unit"
-                {
-                    // trace: D112. A number's unit, as `Float[unit: px per secs]`.
-                    let unit = self.unit_written()?;
-                    let place = unit.place;
-                    let value = self.expression(ExpressionKind::Unit(Box::new(unit)), place);
-                    settings.push((path, value));
-                } else {
-                    // A ranged number's edge can be below zero (D107).
-                    settings.push((path, self.unary()?));
-                }
-                if self.at_symbol(Symbol::Comma) {
-                    self.advance();
-                } else {
-                    break;
-                }
+        Ok(TypeExpression { name, blanks, settings: Vec::new(), place })
+    }
+
+    /// The `[ ]` right after a type, when there is one: its limits, which make a list with a `len:` an array.
+    fn type_settings(&mut self, written: &mut TypeExpression<'a>) -> Result<(), Message> {
+        if !self.at_settings() {
+            return Ok(());
+        }
+        for (path, value) in self.settings()? {
+            if matches!(path.as_slice(), [word] if word.text == "len") && written.name.text == "List" {
+                written.name.text = "Array";
             }
-            place = place.to(self.here());
-            self.expect_symbol(Symbol::CloseSquare)?;
+            written.settings.push((path, value));
         }
-        self.expression_depth -= 1;
-        Ok(TypeExpression { name, blanks, settings, place })
+        Ok(())
+    }
+
+    /// Whether a `[` touches what's before it.
+    fn at_settings(&self) -> bool {
+        self.at_symbol(Symbol::OpenSquare)
+            && matches!(self.peek().map(|token| token.gap), Some(Gap::Spaces(0) | Gap::LineBreak))
+    }
+
+    /// `[limit: value, …]`, after a type or a new name (D107, D239).
+    fn settings(&mut self) -> Result<Settings<'a>, Message> {
+        self.expect_symbol(Symbol::OpenSquare)?;
+        let mut settings = Vec::new();
+        loop {
+            let mut path = vec![self.expect_name("a limit's name, as `min` or `len.max`,")?];
+            while self.at_symbol(Symbol::Dot) {
+                self.advance();
+                path.push(self.expect_name("a limit's name")?);
+            }
+            self.value_colon()?;
+            if let [word] = path.as_slice()
+                && word.text == "unit"
+            {
+                // A number's unit, written as before D245, for the fix that puts it after the number.
+                let place = word.place;
+                self.note_type_mistake(place, "a type's unit goes after its number", PLAINEST);
+                let unit = self.unit_written()?;
+                let place = unit.place;
+                let value = self.expression(ExpressionKind::Unit(Box::new(unit)), place);
+                settings.push((path, value));
+            } else {
+                // A ranged number's edge can be below zero (D107).
+                settings.push((path, self.unary()?));
+            }
+            if self.at_symbol(Symbol::Comma) {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        self.expect_symbol(Symbol::CloseSquare)?;
+        Ok(settings)
+    }
+
+    /// The type as it's written now, backticks and limits included, for a fix (D245, D247).
+    fn type_text(&self, written: &TypeExpression<'a>) -> Option<String> {
+        let inside = self.type_part_text(written)?;
+        let limits = self.limits_text(limits_of(written))?;
+        Some(if holds_a_value(written) { format!("`{inside}`{limits}") } else { format!("{inside}{limits}") })
+    }
+
+    /// The type without its own backticks and limits; what it holds keeps its limits.
+    fn type_part_text(&self, written: &TypeExpression<'a>) -> Option<String> {
+        let mut held = Vec::with_capacity(written.blanks.len());
+        for (_, blank) in &written.blanks {
+            held.push(self.type_part_text(blank)? + &self.limits_text(limits_of(blank))?);
+        }
+        let unit = written.settings.iter().find_map(|(_, value)| match &value.kind {
+            ExpressionKind::Unit(unit) => Some(format!(" {}", unit_text(unit))),
+            _ => None,
+        });
+        let unit = unit.unwrap_or_default();
+        Some(match (written.name.text, held.as_slice()) {
+            ("Int", []) => format!("0{unit}"),
+            ("Float", []) => format!("0.0{unit}"),
+            ("Decimal", []) => format!("exactly 0.0{unit}"),
+            ("Text", []) => "\"\"".to_owned(),
+            ("Bool", []) => "false".to_owned(),
+            ("List" | "Array", [item]) => format!("{{{item}}}"),
+            ("Dict", [key, value]) => format!("{{{key}: {value}}}"),
+            ("Int" | "Float" | "Decimal" | "Text" | "Bool" | "List" | "Array" | "Dict", _) => return None,
+            (name, []) => name.to_owned(),
+            (name, held) => format!("{name}<{}>", held.join(", ")),
+        })
+    }
+
+    /// Limits in their `[ ]`, each value as the script writes it, or nothing when there are none.
+    fn limits_text<'t>(&self, limits: impl Iterator<Item = &'t (Vec<Word<'a>>, Expression<'a>)>) -> Option<String>
+    where
+        'a: 't,
+    {
+        let mut written = Vec::new();
+        for (path, value) in limits {
+            let path: Vec<&str> = path.iter().map(|word| word.text).collect();
+            written.push(format!("{}: {}", path.join("."), self.written_at(value.place)?));
+        }
+        Some(if written.is_empty() { String::new() } else { format!("[{}]", written.join(", ")) })
+    }
+
+    /// The script as written at `place`, when it's on one line.
+    fn written_at(&self, place: Place) -> Option<String> {
+        let line: Vec<char> = self.physical_line(place.line).chars().collect();
+        let from = place.column.checked_sub(1)? as usize;
+        line.get(from..from + place.width as usize).map(|part| part.iter().collect())
+    }
+
+    /// trace: D239. A name being made with its type written, as before D239: refused, with the type gone, or only its
+    /// limits kept, and the `=` or `<-` its making takes, as the fix.
+    fn typed_name(&mut self, name: Place, makes_mutable: bool) -> Message {
+        let mut message = Message::refused(self.here(), "a name never has its type written")
+            .with_why("Wax works a name's type out from its value before the script runs, and checks it just as strictly; only a limit is written, right after the name, as `mut hp[min: 0] <- 30`.");
+        if let Some(fixed) = self.untyped_line(name, makes_mutable) {
+            message = message.with_fix(fixed);
+        }
+        message
+    }
+
+    /// The line making `name` with the type about to be read, after its `:`, left out but for its limits.
+    fn untyped_line(&mut self, name: Place, makes_mutable: bool) -> Option<String> {
+        self.advance();
+        let mut limits = String::new();
+        let mut exact = false;
+        if self.at_symbol(Symbol::TypeStart) {
+            self.advance();
+        }
+        if matches!(self.peek_kind(), Some(TokenKind::Underscore)) {
+            self.advance();
+        } else {
+            let written = self.type_part(true).ok()?;
+            exact = written.name.text == "Decimal";
+            limits = self.limits_text(limits_of(&written))?;
+        }
+        if self.at_symbol(Symbol::TypeEnd) {
+            self.advance();
+        }
+        let assign = self.here();
+        if !self.at_symbol(Symbol::Equals) && !self.at_symbol(Symbol::Change) {
+            return None;
+        }
+        self.advance();
+        // trace: D240. A number that was a `Decimal` by its written type says so itself.
+        let number = matches!(self.peek_kind(), Some(TokenKind::Int(_) | TokenKind::Float { approximate: false, .. }));
+        let exactly = if exact && number { "exactly " } else { "" };
+        if assign.line != name.line {
+            return None;
+        }
+        let line: Vec<char> = self.physical_line(name.line).chars().collect();
+        let before: String = line.get(..(name.column + name.width).saturating_sub(1) as usize)?.iter().collect();
+        let after: String = line.get((assign.column + assign.width).saturating_sub(1) as usize..)?.iter().collect();
+        let symbol = if makes_mutable { "<-" } else { "=" };
+        Some(format!("{before}{limits} {symbol} {exactly}{}", after.trim_start()))
+    }
+
+    /// The `=` or `<-` of a statement (D237).
+    fn assign(&mut self, wanted: &str) -> Result<Assign, Message> {
+        let assign = match self.peek_kind() {
+            Some(TokenKind::Symbol(Symbol::Equals)) => Assign::Equals,
+            Some(TokenKind::Symbol(Symbol::Change)) => Assign::Arrow,
+            _ => return Err(self.unexpected(wanted)),
+        };
+        self.advance();
+        Ok(assign)
+    }
+
+    /// A new name's limits, in `[ ]` right after it (D239).
+    fn name_limits(&mut self) -> Result<Settings<'a>, Message> {
+        let limits = self.settings()?;
+        match self.type_mistake.take() {
+            Some(TypeMistake { place, .. }) => Err(Message::refused(place, "a unit isn't a limit").with_why(
+                "a name's unit comes from its value, as `left = 2.0 secs`, and only its limits go in `[ ]` after it.",
+            )),
+            None => Ok(limits),
+        }
     }
 
     // ---- statements ----
@@ -1644,7 +2022,7 @@ impl<'a> Parser<'a> {
             let makes_a_name = matches!(self.first_keyword(), Some(Keyword::Mut | Keyword::Unused))
                 || matches!(
                     (self.peek_kind(), self.peek_at(1).map(|token| &token.kind)),
-                    (Some(TokenKind::Name(_)), Some(TokenKind::Symbol(Symbol::Equals | Symbol::Colon)))
+                    (Some(TokenKind::Name(_)), Some(TokenKind::Symbol(Symbol::Equals)))
                 );
             if makes_a_name {
                 return Err(Message::not_designed_yet(doc, "a `///` before a variable made inside a block"));
@@ -1656,15 +2034,15 @@ impl<'a> Parser<'a> {
                 self.advance();
                 let marker = if keyword == Keyword::Mut { Marker::Mut } else { Marker::Unused };
                 let name = self.expect_name("a name")?;
-                let written_type = if self.at_symbol(Symbol::Colon) {
-                    self.type_colon()?;
-                    Some(Box::new(self.type_expression()?))
-                } else {
-                    None
-                };
-                self.expect_symbol(Symbol::Equals)?;
+                // trace: D239. A new name's limits go right after it.
+                let limits = if self.at_settings() { Some(Box::new(self.name_limits()?)) } else { None };
+                if self.at_symbol(Symbol::Colon) {
+                    return Err(self.typed_name(name.place, marker == Marker::Mut));
+                }
+                // trace: D237. `mut` makes a name with `<-`, and `unused` with `=`; the checker refuses the other.
+                let assign = self.assign(if marker == Marker::Mut { "`<-`" } else { "`=`" })?;
                 let (value, type_note) = self.value_with_note()?;
-                StatementKind::Name { marker, name, written_type, value, type_note }
+                StatementKind::Name { marker, name, limits, assign, value, type_note }
             }
             Some(Keyword::If) => return self.if_statement(),
             Some(Keyword::While) => {
@@ -1725,34 +2103,45 @@ impl<'a> Parser<'a> {
                 return Err(Message::refused(place, format!("this `{}` has no block to belong to", keyword.word())));
             }
             _ => {
+                // trace: D239. `board[len: 64] = {all: 0}`: a new name's limits, whose words never reach an item.
+                if self.at_limited_name() {
+                    let name = self.expect_name("a name")?;
+                    let limits = Some(Box::new(self.name_limits()?));
+                    if self.at_symbol(Symbol::Colon) {
+                        return Err(self.typed_name(name.place, false));
+                    }
+                    let assign = self.assign("`=`")?;
+                    let (value, type_note) = self.value_with_note()?;
+                    let kind = StatementKind::Name { marker: Marker::None, name, limits, assign, value, type_note };
+                    return Ok(Statement { kind, place });
+                }
                 let target = self.full_expression()?;
-                if self.at_symbol(Symbol::Colon) || self.at_symbol(Symbol::Equals) {
-                    let written_type = if self.at_symbol(Symbol::Colon) {
-                        self.type_colon()?;
-                        Some(Box::new(self.type_expression()?))
-                    } else {
-                        None
-                    };
-                    self.expect_symbol(Symbol::Equals)?;
-                    let (value, type_note) = if written_type.is_some() {
-                        self.value_with_note()?
-                    } else {
+                if self.at_symbol(Symbol::Colon) && matches!(target.kind, ExpressionKind::Name(_)) {
+                    return Err(self.typed_name(target.place, false));
+                }
+                if self.at_symbol(Symbol::Equals) || self.at_symbol(Symbol::Change) {
+                    let assign = self.assign("`=` or `<-`")?;
+                    let (value, type_note) = if assign == Assign::Arrow {
                         (self.value_with_otherwise()?, None)
+                    } else {
+                        self.value_with_note()?
                     };
                     match target.kind {
                         ExpressionKind::Name(text) => StatementKind::Name {
                             marker: Marker::None,
                             name: Word { text, place: target.place },
-                            written_type,
+                            limits: None,
+                            assign,
                             value,
                             type_note,
                         },
-                        ExpressionKind::Member { .. } | ExpressionKind::Bracketed { .. } if written_type.is_none() => {
-                            StatementKind::Change { place: target, value }
+                        ExpressionKind::Member { .. } | ExpressionKind::Bracketed { .. } => {
+                            StatementKind::Change { place: target, assign, value }
                         }
                         _ => {
-                            return Err(Message::refused(target.place, "this can't be given a value")
-                                .with_why("`=` gives a value to a variable, a field or an item."));
+                            return Err(Message::refused(target.place, "this can't be given a value").with_why(
+                                "`=` gives a name its value, and `<-` puts one into a variable, a field or an item.",
+                            ));
                         }
                     }
                 } else if self.at_keyword(Keyword::Otherwise) {
@@ -1767,15 +2156,26 @@ impl<'a> Parser<'a> {
         Ok(Statement { kind, place })
     }
 
-    /// A statement's value, which may carry an `otherwise` block (Unio D40). Ends the line either way.
+    /// Whether a new name with its limits starts here, as `board[len: 64]`: a limit's word, never `pos:`, `offset:` or
+    /// `key:`, stands in its `[ ]` (D239).
+    fn at_limited_name(&self) -> bool {
+        matches!(self.peek_kind(), Some(TokenKind::Name(_)))
+            && matches!(
+                self.peek_at(1),
+                Some(Token { kind: TokenKind::Symbol(Symbol::OpenSquare), gap: Gap::Spaces(0), .. })
+            )
+            && matches!(self.peek_at(2).map(|token| &token.kind), Some(TokenKind::Name("min" | "max" | "len")))
+            && matches!(self.peek_at(3).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::Colon | Symbol::Dot)))
+    }
+
     /// The value of a line that makes a name, with the `\\` note after it when one is written (D208).
-    fn value_with_note(&mut self) -> Result<(Expression<'a>, Option<(String, Place)>), Message> {
+    fn value_with_note(&mut self) -> Result<(Expression<'a>, TypeNote), Message> {
         let value = self.full_expression()?;
         if self.at_keyword(Keyword::Otherwise) {
             return Ok((self.otherwise(value)?, None));
         }
         let note = match self.peek() {
-            Some(Token { kind: TokenKind::Note(note), place, .. }) => Some((note.clone(), *place)),
+            Some(Token { kind: TokenKind::Note(note), place, .. }) => Some(Box::new((note.clone(), *place))),
             _ => None,
         };
         if note.is_some() {
@@ -1785,6 +2185,7 @@ impl<'a> Parser<'a> {
         Ok((value, note))
     }
 
+    /// A statement's value, which may carry an `otherwise` block (Unio D40). Ends the line either way.
     fn value_with_otherwise(&mut self) -> Result<Expression<'a>, Message> {
         let value = self.full_expression()?;
         if self.at_keyword(Keyword::Otherwise) {
@@ -2020,6 +2421,7 @@ impl<'a> Parser<'a> {
                 return Err(self.old_list("the values a case takes out"));
             }
             if self.at_symbol(Symbol::OpenCurly) {
+                self.spaced(0, TOUCHING)?;
                 self.advance();
                 loop {
                     values.push(self.expect_name("a name for one of the case's values")?);
@@ -2176,6 +2578,7 @@ impl<'a> Parser<'a> {
                         | Keyword::AtMost
                         | Keyword::Div
                         | Keyword::Rem
+                        | Keyword::As
                 ) | TokenKind::Symbol(
                     Symbol::Less
                         | Symbol::Greater
@@ -2279,6 +2682,7 @@ impl<'a> Parser<'a> {
     /// measures isn't decided, so it stops.
     fn measure_to(&mut self) -> Result<Expression<'a>, Message> {
         let value = self.join()?;
+        let value = if self.at_keyword(Keyword::As) { self.converting(value)? } else { value };
         // trace: D172. On a `for` line, `to` ends the first number.
         if self.to_ends_at == Some(self.nesting) {
             return Ok(value);
@@ -2290,30 +2694,148 @@ impl<'a> Parser<'a> {
         {
             return Ok(value);
         }
+        // trace: D149, D249. Neither `to` nor `as` has a place in any order, so one inside the other is bracketed.
+        if converts(&value) {
+            return Err(self.bracketed_message(
+                value.place,
+                "`to` measures a value turned into another type with `as`, without brackets",
+                "neither `as` nor `to` has a place in maths' order, so one next to the other goes in brackets.",
+            ));
+        }
         // trace: D149, Unio D72. `to` has no place in maths' order, so maths it measures is bracketed.
         if matches!(&value.kind, ExpressionKind::Binary { operator, .. } if operator.is_maths()) {
-            let mut message = Message::refused(value.place, "this is maths measured with `to`, without brackets")
-                .with_why(
-                    "`to` has no place in maths' order, so the maths it measures is in brackets, as `(a + b) to ms`.",
-                );
-            // The fix brackets the maths, when it's all on one line.
-            let line: Vec<char> = self.physical_line(value.place.line).chars().collect();
-            let from = value.place.column.saturating_sub(1) as usize;
-            let to = (value.place.column + value.place.width).saturating_sub(1) as usize;
-            if from < to && to <= line.len() {
-                let fixed: String = line.get(..from).unwrap_or(&[]).iter().collect::<String>()
-                    + "("
-                    + &line.get(from..to).unwrap_or(&[]).iter().collect::<String>()
-                    + ")"
-                    + &line.get(to..).unwrap_or(&[]).iter().collect::<String>();
-                message = message.with_fix(fixed);
-            }
-            return Err(message);
+            return Err(self.bracketed_message(
+                value.place,
+                "this is maths measured with `to`, without brackets",
+                "`to` has no place in maths' order, so the maths it measures is in brackets, as `(a + b) to ms`.",
+            ));
         }
         self.advance();
         let unit = self.unit_written()?;
         let place = value.place.to(unit.place);
-        Ok(self.expression(ExpressionKind::MeasureTo { value: Box::new(value), unit: Box::new(unit) }, place))
+        let measured =
+            self.expression(ExpressionKind::MeasureTo { value: Box::new(value), unit: Box::new(unit) }, place);
+        if self.at_keyword(Keyword::As) {
+            return Err(self.bracketed_message(
+                place,
+                "`as` turns a measured value into another type, without brackets",
+                "neither `as` nor `to` has a place in maths' order, so one next to the other goes in brackets.",
+            ));
+        }
+        Ok(measured)
+    }
+
+    /// A refusal whose one fix brackets what's at `place`, when it's all on one line.
+    fn bracketed_message(&self, place: Place, what: &str, why: &str) -> Message {
+        let message = Message::refused(place, what).with_why(why);
+        let line: Vec<char> = self.physical_line(place.line).chars().collect();
+        let from = place.column.saturating_sub(1) as usize;
+        let to = (place.column + place.width).saturating_sub(1) as usize;
+        if from >= to || to > line.len() {
+            return message;
+        }
+        let part = |from: usize, to: usize| -> String { line.get(from..to).unwrap_or(&[]).iter().collect() };
+        message.with_fix(format!("{}({}){}", part(0, from), part(from, to), part(to, line.len())))
+    }
+
+    /// trace: D247 to D250. `` value as `0` ``, with a way after a dot, as `` value as.floor `0` ``, and a `?` or `??` right
+    /// after it, which deals with the conversion's failure (Unio D81). `as` has no place in maths' order, so maths
+    /// right next to it is refused (D249).
+    fn converting(&mut self, value: Expression<'a>) -> Result<Expression<'a>, Message> {
+        self.deeper()?;
+        let start = value.place;
+        let at = self.here();
+        let maths_before = matches!(&value.kind, ExpressionKind::Binary { operator, .. } if operator.is_maths());
+        // The last value of the maths before it, which `as` could belong to instead.
+        let mut last = &value;
+        while let ExpressionKind::Binary { right, .. } = &last.kind {
+            last = right;
+        }
+        let last = last.place;
+        self.advance();
+        let way = if self.at_symbol(Symbol::Dot) {
+            self.advance();
+            Some(self.conversion_way(at)?)
+        } else {
+            None
+        };
+        let target = self.type_written(None)?;
+        if maths_before {
+            let mut why =
+                "`as` has no place in maths' order, so nothing says which goes first, and brackets do.".to_owned();
+            let end = self.previous_place();
+            if let (Some(first), Some(held), Some(conversion)) = (
+                self.written_at(Place::new(start.line, start.column, last.column.saturating_sub(start.column))),
+                self.written_at(last),
+                self.written_at(at.to(end)),
+            ) && start.line == end.line
+                && last.line == start.line
+            {
+                // Both ways, with no fix, since there are two (D235, D249).
+                why = format!(
+                    "`as` has no place in maths' order, so nothing says which goes first. It's one of\n{first}({held} {conversion})\n({first}{held}) {conversion}"
+                );
+            }
+            return Err(Message::refused(at, "maths next to `as` needs brackets").with_why(why));
+        }
+        let place = start.to(self.previous_place());
+        let kind = ExpressionKind::As(Box::new(Conversion { value, way, target }));
+        let mut converted = self.expression(kind, place);
+        while self.at_symbol(Symbol::Question) || self.at_symbol(Symbol::QuestionQuestion) {
+            converted = self.failure_after(converted)?;
+        }
+        let maths_after = matches!(
+            self.peek_kind(),
+            Some(
+                TokenKind::Symbol(Symbol::Plus | Symbol::Minus | Symbol::Star | Symbol::Slash | Symbol::Power)
+                    | TokenKind::Keyword(Keyword::Div | Keyword::Rem)
+            )
+        );
+        if maths_after {
+            return Err(self.bracketed_message(
+                converted.place,
+                "maths next to `as` needs brackets",
+                "`as` has no place in maths' order, so a value it gives goes in brackets next to maths.",
+            ));
+        }
+        if self.at_keyword(Keyword::As) {
+            return Err(self.bracketed_message(
+                converted.place,
+                "two `as` in a row need brackets",
+                "each `as` turns one value into another type, so the first goes in brackets.",
+            ));
+        }
+        Ok(converted)
+    }
+
+    /// The way after `as.`, which says how a number is turned into one that can't hold all of it (D248, D250).
+    fn conversion_way(&mut self, at: Place) -> Result<Word<'a>, Message> {
+        let place = self.here();
+        let Some(TokenKind::Name(name)) = self.peek_kind() else {
+            return Err(self.unexpected("a way, as `floor` in `as.floor`,"));
+        };
+        let text = match *name {
+            "floor" => "floor",
+            "ceil" => "ceil",
+            "trunc" => "trunc",
+            "nearest" => "nearest",
+            "shown" => "shown",
+            other => {
+                return Err(Message::refused(at.to(place), format!("there's no `as.{other}`")).with_why(
+                    "the ways are `as.floor`, `as.ceil`, `as.trunc`, `as.nearest` and `as.nearest.even` into a whole number, and `as.shown` and `as.nearest` into an exact one.",
+                ));
+            }
+        };
+        self.advance();
+        if text == "nearest"
+            && self.at_symbol(Symbol::Dot)
+            && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Name("even")))
+        {
+            self.advance();
+            let end = self.advance_place();
+            return Ok(Word { text: "nearest.even", place: place.to(end) });
+        }
+        Ok(Word { text, place })
     }
 
     /// trace: D77. Text is joined only by filling it in with braces, so `&` is refused, with the braces form as the
@@ -2509,21 +3031,13 @@ impl<'a> Parser<'a> {
                         }
                         return Err(message);
                     }
-                    if matches!(value.kind, ExpressionKind::Name("range")) {
-                        // trace: D232. `range` gives back a run of numbers, so it's called with `( )`.
-                        let mut message = Message::refused(self.here(), "`range` is called with `( )`")
-                            .with_why("`range` gives back a run of numbers, so it's called as a procedure is, as `range(from: 1, to: 3)`.");
-                        if let Some(fixed) = self.swapped('(', ')') {
-                            message = message.with_fix(fixed);
-                        }
-                        return Err(message);
-                    }
                     self.advance();
                     let entries = self.entries(Symbol::CloseSquare)?;
                     let place = value.place.to(self.previous_place());
                     value = self.expression(ExpressionKind::Bracketed { receiver: Box::new(value), entries }, place);
                 }
-                TokenKind::Symbol(Symbol::OpenCurly) if touching => {
+                TokenKind::Symbol(Symbol::OpenCurly) if touching || type_rooted(&value).is_some() => {
+                    self.spaced(0, TOUCHING)?;
                     if type_rooted(&value).is_none() {
                         // trace: D228. `[ ]` says which item; `{ }` only lists parts.
                         let mut message = Message::refused(self.here(), "an item is reached with `[ ]`")
@@ -2595,13 +3109,12 @@ impl<'a> Parser<'a> {
                 .with_why("a line carries on only inside an open `(`, `[` or `{`, so wrap the value in `( )`."));
         };
         let place = token.place;
+        // trace: D240. `exactly` goes in front of a number written out, which is then exact.
+        if matches!(token.kind, TokenKind::Keyword(Keyword::Exactly)) {
+            return self.exact_number(place);
+        }
         let kind = match token.kind {
-            TokenKind::Int(_) | TokenKind::Float { .. }
-                if matches!(self.peek(), Some(Token { kind: TokenKind::Name(_), gap: Gap::Spaces(_), .. }))
-                    // trace: D172. On a `for` line, a number's `to`, `before` or `step_by` is the loop's word.
-                    && !(self.to_ends_at.is_some()
-                        && matches!(self.peek_kind(), Some(TokenKind::Name("to" | "before" | "step_by")))) =>
-            {
+            TokenKind::Int(_) | TokenKind::Float { .. } if self.at_unit() => {
                 // trace: D112. A unit stands right after its number, as `2 secs`.
                 let number = match token.kind {
                     TokenKind::Int(digits) => ExpressionKind::Int(digits),
@@ -2648,6 +3161,60 @@ impl<'a> Parser<'a> {
         Ok(self.expression(kind, place))
     }
 
+    /// trace: D240, D244. `exactly 4.99`, once `exactly` is read, with its unit when one follows.
+    fn exact_number(&mut self, exactly: Place) -> Result<Expression<'a>, Message> {
+        let why = "`exactly` says that the number written after it must be exact, as `exactly 4.99`; a value already in a name is turned into an exact number with `as`.";
+        let number = match self.peek() {
+            Some(Token {
+                kind: TokenKind::Int(text) | TokenKind::Float { text, approximate: false }, place, ..
+            }) => (*text, *place),
+            Some(Token { kind: TokenKind::Float { .. }, place, .. }) => {
+                return Err(Message::refused(
+                    exactly.to(*place),
+                    "a number is written with `exactly` or `~`, never both",
+                )
+                .with_why(
+                    "`exactly` marks a number that must be exact, and `~` one that's only close to what's written.",
+                ));
+            }
+            Some(Token { kind: TokenKind::Symbol(Symbol::Negate), place, .. }) => {
+                let mut message =
+                    Message::refused(exactly.to(*place), "a `-` goes in front of `exactly`").with_why(why);
+                let line: Vec<char> = self.physical_line(place.line).chars().collect();
+                let (from, to) = (exactly.column.saturating_sub(1) as usize, place.column.saturating_sub(1) as usize);
+                if exactly.line == place.line
+                    && let (Some(before), Some(after)) = (line.get(..from), line.get(to + 1..))
+                {
+                    let (before, after): (String, String) = (before.iter().collect(), after.iter().collect());
+                    message = message.with_fix(format!("{before}-exactly {after}"));
+                }
+                return Err(message);
+            }
+            _ => {
+                return Err(
+                    Message::refused(exactly, "`exactly` goes only in front of a number written out").with_why(why)
+                );
+            }
+        };
+        self.advance();
+        let whole = exactly.to(number.1);
+        let exact = self.expression(ExpressionKind::Exact(number.0), whole);
+        if !self.at_unit() {
+            return Ok(exact);
+        }
+        let unit = self.unit_written()?;
+        let whole = exactly.to(unit.place);
+        Ok(self.expression(ExpressionKind::Measured { number: Box::new(exact), unit: Box::new(unit) }, whole))
+    }
+
+    /// Whether a unit stands here, right after a number (D112); on a `for` line, a number's `to`, `before` or
+    /// `step_by` is the loop's word (D172).
+    fn at_unit(&self) -> bool {
+        matches!(self.peek(), Some(Token { kind: TokenKind::Name(_), gap: Gap::Spaces(_), .. }))
+            && !(self.to_ends_at.is_some()
+                && matches!(self.peek_kind(), Some(TokenKind::Name("to" | "before" | "step_by"))))
+    }
+
     /// `{a, b}`, `{key: value}`, `{all: value}`, `{}` and `{:}` (D32, D228, Unio D75, D76, D169).
     fn curly_literal(&mut self, open: Place) -> Result<Expression<'a>, Message> {
         if self.at_symbol(Symbol::CloseCurly) {
@@ -2683,6 +3250,38 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// A type's limits: its settings but for its unit.
+fn limits_of<'t, 'a>(written: &'t TypeExpression<'a>) -> impl Iterator<Item = &'t (Vec<Word<'a>>, Expression<'a>)> {
+    written.settings.iter().filter(|(_, value)| !matches!(value.kind, ExpressionKind::Unit(_)))
+}
+
+/// trace: D247. Whether a type has a plainest value anywhere in it, so it goes in backticks.
+fn holds_a_value(written: &TypeExpression<'_>) -> bool {
+    matches!(written.name.text, "Int" | "Float" | "Decimal" | "Text" | "Bool")
+        || written.blanks.iter().any(|(_, blank)| holds_a_value(blank))
+}
+
+/// A unit as it's written: `secs`, `time::secs`, `px.point`, `px per secs`.
+fn unit_text(unit: &UnitWritten<'_>) -> String {
+    let name = |name: &UnitName<'_>| match &name.group {
+        Some(group) => format!("{}::{}", group.text, name.name.text),
+        None => name.name.text.to_owned(),
+    };
+    let point = if unit.point { ".point" } else { "" };
+    let per = unit.per.as_ref().map_or_else(String::new, |per| format!(" per {}", name(per)));
+    format!("{}{point}{per}", name(&unit.top))
+}
+
+/// Whether a value is one `as` gives, any failure of it dealt with (D249).
+fn converts(expression: &Expression<'_>) -> bool {
+    match &expression.kind {
+        ExpressionKind::As(_) => true,
+        ExpressionKind::Try(inner) => converts(inner),
+        ExpressionKind::Handled { call, .. } => converts(call),
+        _ => false,
+    }
+}
+
 /// A type's name and what's narrowed from it, as `Enemy` or `Event.hurt`, written out: what `{ }` builds (D228).
 fn type_rooted(expression: &Expression<'_>) -> Option<String> {
     match &expression.kind {
@@ -2715,34 +3314,34 @@ mod tests {
     #[test]
     fn d20_a_missing_end_names_its_block() {
         assert_eq!(
-            refusal("mut tries = 0\nwhile tries < 3\n    tries = tries + 1\n"),
+            refusal("mut tries <- 0\nwhile tries < 3\n    tries <- tries + 1\n"),
             "the `while` on line 2 has no `end`"
         );
-        assert!(refusal("if true\n    x = 1\n    end\n").contains("wrong depth"));
+        assert!(refusal("if true\n    x <- 1\n    end\n").contains("wrong depth"));
     }
 
     // trace: D8
     #[test]
     fn d08_a_line_ending_where_a_value_is_wanted_is_refused() {
-        assert_eq!(refusal("total = 1 +\n"), "this line ends where a value is still wanted");
+        assert_eq!(refusal("total <- 1 +\n"), "this line ends where a value is still wanted");
     }
 
     // trace: D10
     #[test]
     fn d10_else_if_is_written_elif() {
-        assert!(refusal("if true\n    x = 1\nelse if false\n    y = 2\nend\n").contains("elif"));
+        assert!(refusal("if true\n    x <- 1\nelse if false\n    y <- 2\nend\n").contains("elif"));
     }
 
     #[test]
     fn d37_match_and_d40_otherwise_parse() {
-        let source = "match last\n    case hurt{amount}\n        hp : _ = hp - amount\n    case idle\nend\nc : _ = f(1) otherwise\n    case too_high\n        instead 99\nend\n";
+        let source = "match last\n    case hurt{amount}\n        hp = hp - amount\n    case idle\nend\nc = f(1) otherwise\n    case too_high\n        instead 99\nend\n";
         let script = parse(source);
         assert!(script.is_ok(), "{:?}", script.err());
     }
 
     #[test]
     fn d60_a_procedure_that_takes_nothing_has_no_brackets() {
-        let script = parse("proc tick\nend\nproc count -> Int\n    return 1\nend\ntick()\n");
+        let script = parse("proc tick\nend\nproc count `0`\n    return 1\nend\ntick()\n");
         assert!(script.is_ok(), "{:?}", script.err());
         let kind = parse("proc tick()\nend\n").err().map(|message| message.kind);
         assert_eq!(kind, Some(MessageKind::Refused));

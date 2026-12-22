@@ -45,7 +45,7 @@ fn game_doors() -> Result<Doors, wax::Message> {
 fn d189_to_d192_a_description_writes_every_door_type_and_unit_group_in_wax() -> Result<(), wax::Message> {
     let doors = game_doors()?;
     let written = doors.description(&["enemies/*.wax", "boss.wax"]);
-    let expected = "// Written by the host from its doors each time it builds (D189), so changes made here by hand are lost.\nscripts {\"enemies/*.wax\", \"boss.wax\"}\n\n/// A person in the world.\nrecord Character\n    name : Text\n    hp : Int\nend\n\none_of Event\n    idle\n    hurt{amount : Int}\nend\n\ngroup.unit money\n    _::cents base\n    _::dollars = 100 cents\nend\n\nfam.proc show_msg\n    /// Shows a line of text.\n    show_msg(value : Text)\n    end\n    show_msg.same_line(value : Text)\n    end\nend\n\nproc rand(from : Int, to : Int) -> Int\n    labels {from as from, to as to}\nend\n\n/// Moves a character, stopping at walls.\n/// A wall stops it with `blocked`.\nproc move(who : Character, by : Float[unit: px]) ! {blocked}\n    labels {by as by}\nend\n\nproc wait(value : Float[unit: secs])\n    pauses\nend\n\nproc next_event -> Event\nend\n\nproc pay(value : Int[unit: cents])\nend\n";
+    let expected = "// Written by the host from its doors each time it builds (D189), so changes made here by hand are lost.\nscripts {\"enemies/*.wax\", \"boss.wax\"}\n\n/// A person in the world.\nrecord Character\n    name `\"\"`\n    hp `0`\nend\n\none_of Event\n    idle\n    hurt{amount `0`}\nend\n\ngroup.unit money\n    _::cents base\n    _::dollars = 100 cents\nend\n\nfam.proc show_msg\n    /// Shows a line of text.\n    show_msg(value `\"\"`)\n    end\n    show_msg.same_line(value `\"\"`)\n    end\nend\n\nproc rand(from `0`, to `0`) `0`\n    labels {from as from, to as to}\nend\n\n/// Moves a character, stopping at walls.\n/// A wall stops it with `blocked`.\nproc move(who Character, by `0.0 px`) ! {blocked}\n    labels {by as by}\nend\n\nproc wait(value `0.0 secs`)\n    pauses\nend\n\nproc next_event Event\nend\n\nproc pay(value `0 cents`)\nend\n";
     assert_eq!(written, expected);
     Ok(())
 }
@@ -72,16 +72,16 @@ fn d189_a_description_reads_back_as_the_same_doors_types_and_units() -> Result<(
 fn d190_a_description_holds_only_first_lines_types_and_unit_groups() {
     let refused =
         |text: &str| Description::read(text).err().and_then(|message| message.what.clone()).unwrap_or_default();
-    assert!(refused("proc show_msg(text : Text)\n").contains("starts with its `scripts { … }` line"));
-    assert!(refused("scripts {\"*.wax\"}\nx : _ = 1\n").contains("only doors, types and unit groups"));
+    assert!(refused("proc show_msg(text `\"\"`)\n").contains("starts with its `scripts { … }` line"));
+    assert!(refused("scripts {\"*.wax\"}\nx = 1\n").contains("only doors, types and unit groups"));
     assert!(
-        refused("scripts {\"*.wax\"}\nproc show_msg(text : Text)\n    show_msg(\"no\")\nend\n")
+        refused("scripts {\"*.wax\"}\nproc show_msg(text `\"\"`)\n    show_msg(\"no\")\nend\n")
             .contains("a door has only its description")
     );
     // trace: D213. Every door closes with `end`.
-    assert!(refused("scripts {\"*.wax\"}\nproc hit(amount : Int)\n").contains("no `end`"));
-    assert!(refused("scripts {\"*.wax\"}\nproc hit(who : Goblin)\nend\n").contains("doesn't declare `Goblin`"));
-    let Ok(read) = Description::read("scripts {\"enemies/*.wax\"}\nproc hit(amount : Int)\nend\n") else {
+    assert!(refused("scripts {\"*.wax\"}\nproc hit(amount `0`)\n").contains("no `end`"));
+    assert!(refused("scripts {\"*.wax\"}\nproc hit(who Goblin)\nend\n").contains("doesn't declare `Goblin`"));
+    let Ok(read) = Description::read("scripts {\"enemies/*.wax\"}\nproc hit(amount `0`)\nend\n") else {
         panic!("a plain description wasn't read")
     };
     assert!(read.covers("enemies/goblin.wax"));

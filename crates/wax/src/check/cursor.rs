@@ -63,8 +63,9 @@ pub enum CursorKind {
     Cases { of: String, cases: Vec<(String, Vec<String>)>, building: bool },
     /// A record's or case's fields not given yet, inside its `{ }` where a field starts (D27, D228).
     Fields { of: String, fields: Vec<(String, String)> },
-    /// A type: Wax's, the script's and the host's; `_` too where a name is made (D209).
-    Type { underscore: bool, types: Vec<String> },
+    /// A type: Wax's, as the plainest value of each kind in backticks, and the script's and the host's by their names
+    /// (D245, D247).
+    Type { types: Vec<String> },
     /// Inside text's braces: a name, followed by its fields and facts (D12, D28).
     Braces,
     /// Inside text's braces after a name's `.`: its fields and facts.
@@ -84,9 +85,9 @@ pub struct CursorPlace {
     pub call: Option<(String, usize)>,
 }
 
-/// Wax's own types, as a type's place offers them.
-const WAX_TYPES: [&str; 11] =
-    ["Int", "Float", "Bool", "Text", "List", "Dict", "Maybe", "Array", "HugeInt", "Decimal", "HugeDecimal"];
+/// Wax's own types, as a type's place offers them (D245, D247).
+pub const WAX_TYPES: [&str; 8] =
+    ["`0`", "`0.0`", "`\"\"`", "`false`", "`exactly 0.0`", "`{0}`", "`{\"\": 0}`", "Maybe"];
 
 impl<'a> Checker<'a> {
     /// Notes where the cursor is, keeping a place that knows the type wanted over one that doesn't, since an
@@ -105,7 +106,7 @@ impl<'a> Checker<'a> {
         let wanted = wanted?;
         match self.program.types.get(wanted) {
             Type::Variable(_) | Type::Error => None,
-            _ => Some(self.program.types.written(wanted)),
+            _ => Some(self.program.types.spelled(wanted)),
         }
     }
 
@@ -121,7 +122,7 @@ impl<'a> Checker<'a> {
             }
             found.push(NameInReach {
                 name: variable.name.clone(),
-                type_text: self.program.types.written(variable.type_id),
+                type_text: self.program.types.spelled(variable.type_id),
                 mutable: variable.mutable,
             });
         }
@@ -151,7 +152,7 @@ impl<'a> Checker<'a> {
         self.note_cursor(CursorKind::LineStart { words }, None);
     }
 
-    /// The cursor where a type goes, with `_` where a name is made (D209).
+    /// The cursor where a type goes.
     pub(super) fn cursor_type(&mut self) {
         let mut types: Vec<String> = WAX_TYPES.iter().map(|name| (*name).to_owned()).collect();
         for name in self.record_names.keys().chain(self.one_of_names.keys()) {
@@ -160,8 +161,7 @@ impl<'a> Checker<'a> {
                 types.push(name.to_owned());
             }
         }
-        let underscore = self.partial_types;
-        self.note_cursor(CursorKind::Type { underscore, types }, None);
+        self.note_cursor(CursorKind::Type { types }, None);
     }
 
     /// The cursor after `receiver.`: a type's cases, a procedure's narrowings, or a value's members.
@@ -209,8 +209,10 @@ impl<'a> Checker<'a> {
 
     /// The cursor after `case` in a `match`: the cases of the value's `one_of` not handled yet (D37).
     pub(super) fn cursor_cases(&mut self, subject: TypeId, handled: &[&str]) {
-        let of = self.program.types.written(subject);
-        let base = of.split('<').next().unwrap_or(&of).to_owned();
+        let base = match self.program.types.get(subject) {
+            Type::Maybe(_) => "Maybe".to_owned(),
+            _ => self.program.types.type_name(subject),
+        };
         let Some(cases) = self.cases_of(&base) else { return };
         let cases = cases.into_iter().filter(|(name, _)| !handled.contains(&name.as_str())).collect();
         self.note_cursor(CursorKind::Cases { of: base, cases, building: false }, None);
@@ -221,7 +223,7 @@ impl<'a> Checker<'a> {
         let fields = fields
             .iter()
             .filter(|(name, _)| !given.contains(&name.as_str()))
-            .map(|(name, type_id)| (name.clone(), self.program.types.written(*type_id)))
+            .map(|(name, type_id)| (name.clone(), self.program.types.spelled(*type_id)))
             .collect();
         self.note_cursor(CursorKind::Fields { of: of.to_owned(), fields }, None);
     }
@@ -256,7 +258,7 @@ impl<'a> Checker<'a> {
                     for (name, field_type) in &record.fields {
                         members.push(Member {
                             name: name.clone(),
-                            detail: types.written(*field_type),
+                            detail: types.spelled(*field_type),
                             kind: MemberKind::Field,
                         });
                     }
@@ -265,26 +267,26 @@ impl<'a> Checker<'a> {
             // trace: D65, D66. A text's facts and methods.
             Type::Text => {
                 if in_text {
-                    members.push(fact("len", "Int: how many characters it holds"));
+                    members.push(fact("len", "how many characters it holds"));
                 } else {
-                    members.push(method("split", "List<Text>: the pieces between each `by:`", true));
+                    members.push(method("split", "the pieces between each `by:`", true));
                 }
             }
             Type::List { .. } => {
                 if in_text {
-                    members.push(fact("len", "Int: how many items it holds"));
+                    members.push(fact("len", "how many items it holds"));
                 } else {
                     members.push(method("add", "adds an item at the end", true));
                     members.push(method("remove", "takes an item out", true));
                 }
             }
-            Type::Array { .. } if in_text => members.push(fact("len", "Int: how many items it holds")),
+            Type::Array { .. } if in_text => members.push(fact("len", "how many items it holds")),
             // trace: D34
             Type::Dict { .. } => {
                 if in_text {
-                    members.push(fact("len", "Int: how many keys it holds"));
+                    members.push(fact("len", "how many keys it holds"));
                 } else {
-                    members.push(method("has", "Bool: whether it holds `key:`", true));
+                    members.push(method("has", "whether it holds `key:`", true));
                     members.push(method("remove", "takes `key:` out", true));
                 }
             }
@@ -302,7 +304,7 @@ impl<'a> Checker<'a> {
                     if types.is_error(found.result) || found.result == super::types::NOTHING {
                         "a method".to_owned()
                     } else {
-                        types.written(found.result)
+                        types.spelled(found.result)
                     }
                 });
                 members.push(method(name, &detail, takes_values));
@@ -363,7 +365,7 @@ struct Before {
     comment: bool,
     in_text: bool,
     in_braces: bool,
-    /// The brackets and `<`s still open, innermost last.
+    /// The brackets, `<`s and backticks still open, innermost last.
     open: Vec<char>,
 }
 
@@ -388,6 +390,11 @@ fn read_before(before: &str) -> Before {
                     return found;
                 }
                 '"' => found.in_text = true,
+                // trace: D247. A type's backticks, one opening and the next closing.
+                '`' if found.open.last() == Some(&'`') => {
+                    found.open.pop();
+                }
+                '`' => found.open.push('`'),
                 '(' | '[' | '{' => found.open.push(character),
                 // A type's `<` comes right after its name; a comparison's has a space before it (D63).
                 '<' if index > 0 && characters.get(index - 1).is_some_and(char::is_ascii_alphanumeric) => {
@@ -467,9 +474,11 @@ pub fn at(
             '(' => ')',
             '[' => ']',
             '{' => '}',
+            '`' => '`',
             _ => '>',
         });
     }
+    let in_backticks = read.open.contains(&'`');
     let depth = written.len() - written.trim_start().len();
     let mut attempts: Vec<Vec<String>> = Vec::new();
     // As it is; then with a value after a name's type; then with an `end` for a block the line opens.
@@ -491,8 +500,14 @@ pub fn at(
             match crate::syntax::parser::parse_for_cursor(&text) {
                 Ok(script) => {
                     let inspection = super::inspect(&script, doors, host_types, host_units);
-                    if inspection.cursor.is_some() {
-                        return inspection.cursor;
+                    if let Some(mut place) = inspection.cursor {
+                        // trace: D247. Inside backticks already, a type needs none of its own.
+                        if let (CursorKind::Type { types }, true) = (&mut place.kind, in_backticks) {
+                            for name in types {
+                                *name = name.trim_matches('`').to_owned();
+                            }
+                        }
+                        return Some(place);
                     }
                     break;
                 }

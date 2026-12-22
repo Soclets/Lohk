@@ -57,6 +57,12 @@ pub fn translate(source: &str, doors: &[DoorSignature]) -> Translated<String> {
     if program.variables.iter().any(|variable| variable.captured) {
         return not_shared("a top-level name used by a procedure");
     }
+    // trace: D238. `range` is an ordinary name in Wax, and still a built-in in Unio.
+    if program.variables.iter().any(|variable| variable.name == "range")
+        || program.procedures.iter().any(|procedure| procedure.name == "range")
+    {
+        return not_shared("a name that's a built-in in Unio");
+    }
     // trace: D161
     if program.procedures.iter().any(|procedure| !procedure.type_parameters.is_empty()) {
         return not_shared("a generic procedure");
@@ -499,7 +505,6 @@ impl Translator<'_> {
                 return not_shared("a `one_of` or a `Maybe`");
             }
             ExpressionKind::ShowPlaces { .. } => return not_shared("`places:` in braces"),
-            ExpressionKind::Range { .. } => return not_shared("a `range` kept as a list"),
             ExpressionKind::Maths { .. } => return not_shared("Wax's own maths built-ins"),
             ExpressionKind::Land { .. } => return not_shared("a ranged number"),
             ExpressionKind::Try(_) | ExpressionKind::Otherwise { .. } => {
@@ -581,7 +586,7 @@ mod tests {
     #[test]
     fn d19_a_script_becomes_the_same_unio_program() {
         let source =
-            "mut tries : _ = 0\nwhile tries not_eq 3\n    tries = tries + 1\nend\nshow_msg(\"Tries: {tries}\")\n";
+            "mut tries <- 0\nwhile tries not_eq 3\n    tries <- tries + 1\nend\nshow_msg(\"Tries: {tries}\")\n";
         let unio = translate(source, &test_host_doors());
         assert_eq!(
             unio,
@@ -593,14 +598,14 @@ mod tests {
     // trace: D19, Unio D128
     #[test]
     fn d19_three_calls_in_a_chain_become_a_slide() {
-        let source = "points : _ = 2.5\npoints |> sqrt |> be.Text |> show_msg;\n";
+        let source = "points = 2.5\nshow_msg(sqrt(points) as `\"\"`)\n";
         let unio = translate(source, &test_host_doors()).unwrap_or_default();
         assert!(unio.contains("points |> sqrt |> be.Text |> show_msg;"), "{unio}");
     }
 
     #[test]
     fn d19_what_unio_lacks_is_not_shared() {
-        let source = "mut stock : Dict<key: Text, value: Int> = {\"sword\": 1}\nstock[key: \"axe\"] = 2\nshow_msg(\"{stock.len}\")\n";
+        let source = "mut stock <- {\"sword\": 1}\nstock[key: \"axe\"] <- 2\nshow_msg(\"{stock.len}\")\n";
         assert!(matches!(translate(source, &test_host_doors()), Err(Untranslatable::NotShared(_))));
     }
 }

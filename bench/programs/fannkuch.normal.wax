@@ -1,65 +1,65 @@
-proc run(n : Int) -> Int
-    mut perm1 : List<Int> = {}
-    mut count : List<Int> = {}
-    mut fill : _ = 0
+proc run(n `0`) `0`
+    mut perm1 <- {}
+    mut count <- {}
+    mut fill <- 0
     while fill < n
         perm1 |> add(fill)
         count |> add(0)
-        fill = fill + 1
+        fill <- fill + 1
     end
-    mut max_flips : _ = 0
-    mut checksum : _ = 0
-    mut permutations : _ = 0
-    mut r : _ = n
-    mut done : _ = false
+    mut max_flips <- 0
+    mut checksum <- 0
+    mut permutations <- 0
+    mut r <- n
+    mut done <- false
     while not done
         while r not_eq 1
-            count[offset: r - 1] = r
-            r = r - 1
+            count[offset: r - 1] <- r
+            r <- r - 1
         end
-        mut perm : _ = perm1
-        mut flips : _ = 0
-        mut k : _ = perm[offset: 0]
+        mut perm <- perm1
+        mut flips <- 0
+        mut k <- perm[offset: 0]
         while k not_eq 0
-            mut low : _ = 0
-            mut high : _ = k
+            mut low <- 0
+            mut high <- k
             while low < high
-                swap : _ = perm[offset: low]
-                perm[offset: low] = perm[offset: high]
-                perm[offset: high] = swap
-                low = low + 1
-                high = high - 1
+                swap = perm[offset: low]
+                perm[offset: low] <- perm[offset: high]
+                perm[offset: high] <- swap
+                low <- low + 1
+                high <- high - 1
             end
-            flips = flips + 1
-            k = perm[offset: 0]
+            flips <- flips + 1
+            k <- perm[offset: 0]
         end
         if flips > max_flips
-            max_flips = flips
+            max_flips <- flips
         end
         if permutations rem.floor 2 eq 0
-            checksum = checksum + flips
+            checksum <- checksum + flips
         else
-            checksum = checksum - flips
+            checksum <- checksum - flips
         end
-        permutations = permutations + 1
-        mut rotating : _ = true
+        permutations <- permutations + 1
+        mut rotating <- true
         while rotating
             if r eq n
-                done = true
-                rotating = false
+                done <- true
+                rotating <- false
             else
-                first : _ = perm1[offset: 0]
-                mut i : _ = 0
+                first = perm1[offset: 0]
+                mut i <- 0
                 while i < r
-                    perm1[offset: i] = perm1[offset: i + 1]
-                    i = i + 1
+                    perm1[offset: i] <- perm1[offset: i + 1]
+                    i <- i + 1
                 end
-                perm1[offset: r] = first
-                count[offset: r] = count[offset: r] - 1
+                perm1[offset: r] <- first
+                count[offset: r] <- count[offset: r] - 1
                 if count[offset: r] > 0
-                    rotating = false
+                    rotating <- false
                 else
-                    r = r + 1
+                    r <- r + 1
                 end
             end
         end

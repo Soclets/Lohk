@@ -1,14 +1,14 @@
 // Purpose: a `Dict` with text keys. 1,000 keys are made once, then each is looked up and counted `rounds` times.
-proc run(rounds : Int) -> Int
-    mut keys : List<Text> = {}
-    mut counts : Dict<key: Text, value: Int> = {:}
+proc run(rounds `0`) `0`
+    mut keys <- {}
+    mut counts <- {:}
     for i from 1 to 1000
         keys |> add("key{i}")
-        counts[key: "key{i}"] = 0
+        counts[key: "key{i}"] <- 0
     end
     for unused round from 1 to rounds
         for_each key in keys
-            counts[key: key] = (counts[key: key] ?? 0) + 1
+            counts[key: key] <- (counts[key: key] ?? 0) + 1
         end
     end
     return (counts[key: "key500"] ?? 0) * 1000 + counts.len

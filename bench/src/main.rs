@@ -293,25 +293,25 @@ pub fn big_script(lines: usize) -> String {
     for index in 0..lines / PER_PROCEDURE {
         let _ = write!(
             out,
-            "proc work_{index}(n : Int, scale : Float) -> Int
-    mut total : _ = n
-    mut items : _ = {{n, n + 1, n + {index}}}
+            "proc work_{index}(n `0`, scale `0.0`) `0`
+    mut total <- n
+    mut items <- {{n, n + 1, n + {index}}}
     for_each item at pos place in items
         if item rem.floor 2 eq 0
-            total = total + item * place
+            total <- total + item * place
         else
-            total = total - place
+            total <- total - place
         end
     end
-    mut level : _ = scale
-    mut count : _ = 0
+    mut level <- scale
+    mut count <- 0
     while count < 3
-        level = level * 1.5 + be.Float(count)
-        count = count + 1
+        level <- level * 1.5 + (count as `0.0`)
+        count <- count + 1
     end
-    label : _ = \"work{{n}}:{{total}}\"
-    items |> add(be.Int.floor(level))
-    return total + items.len + (be.Int(label) ?? {index})
+    label = \"work{{n}}:{{total}}\"
+    items |> add(level as.floor `0`)
+    return total + items.len + (label as `0` ?? {index})
 end
 
 "
@@ -351,7 +351,7 @@ fn doors(count: usize) -> Result<String, String> {
             added.fetch_add(amount.wrapping_mul(times).cast_unsigned(), Ordering::Relaxed);
         })
         .map_err(|message| message.to_string())?;
-    let source = "proc run(n : Int)\n    for round from 1 to n\n        damage(round, 2)\n    end\nend\n";
+    let source = "proc run(n `0`)\n    for round from 1 to n\n        damage(round, 2)\n    end\nend\n";
     let mut script = Script::load("doors.wax", source, &doors, LIMITS).map_err(|error| error.to_string())?;
     let count = i64::try_from(count).map_err(|_| "too many calls".to_owned())?;
     let mut best = f64::MAX;

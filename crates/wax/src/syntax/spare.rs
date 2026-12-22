@@ -122,7 +122,7 @@ impl SpareLists {
             | StatementKind::Expression(value)
             | StatementKind::Use(value)
             | StatementKind::Return(Some(value)) => self.expression(value),
-            StatementKind::Change { place, value } => {
+            StatementKind::Change { place, value, .. } => {
                 self.expression(place);
                 self.expression(value);
             }
@@ -173,6 +173,7 @@ impl SpareLists {
             | ExpressionKind::Group(inner)
             | ExpressionKind::Try(inner)
             | ExpressionKind::Unary { operand: inner, .. } => self.expression(*inner),
+            ExpressionKind::As(conversion) => self.expression(conversion.value),
             ExpressionKind::Binary { left, right, .. } => {
                 self.expression(*left);
                 self.expression(*right);

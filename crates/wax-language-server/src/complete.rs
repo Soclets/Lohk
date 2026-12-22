@@ -73,7 +73,7 @@ fn call(name: &str, takes_values: bool) -> String {
     if takes_values { format!("{name}($0)") } else { format!("{name}()$0") }
 }
 
-/// How a callable is written: a call with `( )`, `range` too (D232), and `pi`, a value, as it is.
+/// How a callable is written: a call with `( )`, and `pi`, a value, as it is.
 fn callable_insert(name: &str, takes_values: bool) -> Option<String> {
     match name {
         "pi" => None,
@@ -172,14 +172,14 @@ fn suggest(place: &CursorPlace, analysis: &Analysis, doorset: &Doorset) -> Vec<S
         }
         CursorKind::Fields { of, fields } => {
             for (field, type_text) in fields {
-                let mut suggestion = Suggestion::new(format!("{field}:"), lsp::FIELD, format!("{field} : {type_text}"));
+                let mut suggestion = Suggestion::new(format!("{field}:"), lsp::FIELD, format!("{field} {type_text}"));
                 suggestion.documentation = Some(format!("a field of `{of}`"));
                 suggestion.insert = Some(format!("{field}: "));
                 suggestion.fits = true;
                 suggestions.push(suggestion);
             }
         }
-        CursorKind::Type { underscore, types } => {
+        CursorKind::Type { types } => {
             for type_name in types {
                 let kind = match analysis.definitions.iter().find(|definition| definition.name == *type_name) {
                     Some(definition) if definition.kind == Kind::Record => lsp::STRUCT,
@@ -187,12 +187,6 @@ fn suggest(place: &CursorPlace, analysis: &Analysis, doorset: &Doorset) -> Vec<S
                     _ => lsp::TYPE_PARAMETER,
                 };
                 let mut suggestion = Suggestion::new(type_name, kind, type_detail(type_name));
-                suggestion.fits = true;
-                suggestions.push(suggestion);
-            }
-            if *underscore {
-                let mut suggestion =
-                    Suggestion::new("_", lsp::TYPE_PARAMETER, "the type Wax assumes from the value (D209)");
                 suggestion.fits = true;
                 suggestions.push(suggestion);
             }
@@ -242,7 +236,7 @@ fn names(
     suggestions: &mut Vec<Suggestion>,
 ) {
     for name in place.names.iter().filter(|name| keep(name)) {
-        let mut suggestion = Suggestion::new(&name.name, lsp::VARIABLE, format!("{} : {}", name.name, name.type_text));
+        let mut suggestion = Suggestion::new(&name.name, lsp::VARIABLE, format!("{} {}", name.name, name.type_text));
         suggestion.fits = wanted.is_some_and(|wanted| wanted == name.type_text);
         suggestions.push(suggestion);
     }
@@ -261,8 +255,8 @@ fn callables(
         if !matches!(definition.kind, Kind::Procedure | Kind::Door | Kind::BuiltIn) {
             continue;
         }
-        // A narrowed one is reached through its word's `.`; built-ins with a narrowing, as `be.Int`, are the word.
-        if definition.name.contains('.') && definition.kind != Kind::BuiltIn {
+        // A narrowed one is reached through its word's `.`.
+        if definition.name.contains('.') {
             continue;
         }
         let result = result_of(definition, doorset);
@@ -311,12 +305,20 @@ fn first_line(definition: &crate::analysis::Definition) -> String {
 /// Values written out that fit the wanted type: `true` and `false`, a `one_of`'s cases, `Maybe`'s, a record built.
 /// Every record and `one_of` follows, to be built or have a case picked.
 fn written_values(analysis: &Analysis, wanted: Option<&str>, suggestions: &mut Vec<Suggestion>) {
-    let wanted_base = wanted.map(|wanted| wanted.split(['<', '[']).next().unwrap_or(wanted));
-    // A `Bool` written out, or `not` before one, only where one can stand: a run refuses one where an `Int` goes.
-    if wanted.is_none_or(|wanted| wanted == "Bool") {
-        for (word, detail) in [("true", "a `Bool`"), ("false", "a `Bool`"), ("not", "the opposite of a `Bool`")] {
+    let wanted_base = wanted.map(|wanted| {
+        let inside = wanted.trim_start_matches('`');
+        inside.split(['<', '[', '`']).next().unwrap_or(inside)
+    });
+    // True or false written out, or `not` before one, only where one can stand: a run refuses one where a number goes.
+    let truth = Some("`false`");
+    if wanted.is_none() || wanted == truth {
+        for (word, detail) in [
+            ("true", "true or false (`Bool`)"),
+            ("false", "true or false (`Bool`)"),
+            ("not", "turns true into false, and false into true"),
+        ] {
             let mut suggestion = Suggestion::new(word, lsp::KEYWORD, detail);
-            suggestion.fits = wanted == Some("Bool");
+            suggestion.fits = wanted == truth;
             suggestions.push(suggestion);
         }
     }
@@ -378,18 +380,16 @@ fn member_suggestion(member: &Member, analysis: &Analysis) -> Suggestion {
 }
 
 fn type_detail(name: &str) -> String {
-    match name {
-        "Int" => "a whole number".to_owned(),
-        "Float" => "a number with a fraction".to_owned(),
-        "Bool" => "`true` or `false`".to_owned(),
-        "Text" => "text".to_owned(),
-        "List" => "a list of items, as `List<Text>`".to_owned(),
-        "Dict" => "a dictionary, as `Dict<key: Text, value: Int>`".to_owned(),
-        "Maybe" => "a value that may be missing, as `Maybe<Int>`".to_owned(),
-        "Array" => "a list of a fixed length, as `Array<Int>[len: 3]`".to_owned(),
-        "HugeInt" => "a whole number of any size".to_owned(),
-        "Decimal" => "an exact decimal number".to_owned(),
-        "HugeDecimal" => "an exact decimal number of any size".to_owned(),
+    // trace: D242, D245. Each plainest value, by what it stands for and the type's name in messages.
+    match name.trim_matches('`') {
+        "0" => "a whole number (`Int`)".to_owned(),
+        "0.0" => "a number written with a point (`Float`)".to_owned(),
+        "false" => "true or false (`Bool`)".to_owned(),
+        "\"\"" => "text (`Text`)".to_owned(),
+        "exactly 0.0" => "an exact number, as for money (`Decimal`)".to_owned(),
+        "{0}" => "a list, its item inside: here whole numbers (`List`)".to_owned(),
+        "{\"\": 0}" => "pairs, a key and its value inside: here text and whole numbers (`Dict`)".to_owned(),
+        "Maybe" => "a value that may be missing, with what it holds in `< >`".to_owned(),
         other => format!("the type `{other}`"),
     }
 }

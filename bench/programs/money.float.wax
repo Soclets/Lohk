@@ -1,14 +1,14 @@
 // The same sums as `money`, in `Float`s, as a yardstick for what exact decimals cost.
-proc run(n : Int) -> Int
-    mut total : _ = 0.0
-    mut tax : _ = 0.0
-    mut i : _ = 0
+proc run(n `0`) `0`
+    mut total <- 0.0
+    mut tax <- 0.0
+    mut i <- 0
     while i < n
-        price : _ = ~4.99
-        total = total + price * be.Float(i rem.floor 7 + 1)
-        tax = tax + price * ~0.08
-        i = i + 1
+        price = ~4.99
+        total <- total + price * ((i rem.floor 7 + 1) as `0.0`)
+        tax <- tax + price * ~0.08
+        i <- i + 1
     end
-    share : _ = (total + tax) / 3.0
-    return be.Int.floor(share)
+    share = (total + tax) / 3.0
+    return share as.floor `0`
 end
