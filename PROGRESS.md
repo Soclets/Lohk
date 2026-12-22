@@ -59,7 +59,42 @@ extension is version 0.5.0, packaged for four kinds of computer and not installe
 
 **Speed, before the job and after** (least time of the runs, both builds turn about, 2026-12-22):
 
-SPEEDTABLE
+| Benchmark | Before | After | Change | Benchmark | Before | After | Change |
+|---|---|---|---|---|---|---|---|
+| fib.normal | 31.70 ms | 29.91 ms | -5.6% | `Decimal`, add 34 | 62.60 ms | 35.52 ms | -43.3% |
+| fib.purpose | 86.47 ms | 82.90 ms | -4.1% | `Decimal`, multiply 6 | 30.57 ms | 18.34 ms | -40.0% |
+| nbody.normal | 51.72 ms | 51.24 ms | -0.9% | `Decimal`, multiply 34 | 52.78 ms | 36.85 ms | -30.2% |
+| nbody.purpose | 49.20 ms | 46.22 ms | -6.1% | `Decimal`, divide 6 | 71.63 ms | 55.41 ms | -22.6% |
+| spectral.normal | 17.59 ms | 17.99 ms | +2.3% | `Decimal`, divide 34 | 85.48 ms | 71.34 ms | -16.5% |
+| spectral.purpose | 14.01 ms | 13.67 ms | -2.5% | `Decimal`, power 6 | 87.33 ms | 77.53 ms | -11.2% |
+| fannkuch.normal | 96.56 ms | 98.04 ms | +1.5% | `Decimal`, power 34 | 206.02 ms | 193.37 ms | -6.1% |
+| fannkuch.purpose | 75.92 ms | 76.08 ms | +0.2% | `Decimal`, show 6 | 37.12 ms | 36.96 ms | -0.4% |
+| wordcount.normal | 24.38 ms | 24.88 ms | +2.1% | `Decimal`, show 34 | 67.20 ms | 66.25 ms | -1.4% |
+| wordcount.purpose | 56.43 ms | 56.60 ms | +0.3% | `Int` past 64 bits, add 18 | 86.40 ms | 6.60 ms | -92.4% |
+| textbuild.normal | 333.0 µs | 321.0 µs | -3.6% | `Int` past 64 bits, add 300 | 94.10 ms | 73.56 ms | -21.8% |
+| textbuild.purpose | 287.9 µs | 275.5 µs | -4.3% | `Int` past 64 bits, add 3000 | 88.91 ms | 77.43 ms | -12.9% |
+| trees.normal | 102.11 ms | 101.39 ms | -0.7% | `Int` past 64 bits, multiply 18 | 88.60 ms | 69.05 ms | -22.1% |
+| trees.purpose | 79.38 ms | 80.76 ms | +1.7% | `Int` past 64 bits, multiply 300 | 82.98 ms | 83.18 ms | +0.2% |
+| nbody.ceil | 46.52 ms | 47.10 ms | +1.2% | `Int` past 64 bits, multiply 3000 | 53.09 ms | 53.01 ms | -0.1% |
+| factorial.normal | 1.31 ms | 1.33 ms | +1.0% | `Int` past 64 bits, divide 18 | 129.72 ms | 119.16 ms | -8.1% |
+| idle.normal | 1.36 ms | 1.40 ms | +3.0% | `Int` past 64 bits, divide 300 | 158.14 ms | 156.27 ms | -1.2% |
+| money.normal | 118.11 ms | 98.67 ms | -16.5% | `Int` past 64 bits, divide 3000 | 128.44 ms | 128.45 ms | +0.0% |
+| savings.normal | 66.82 ms | 65.41 ms | -2.1% | `Int` past 64 bits, power 18 | 115.17 ms | 21.66 ms | -81.2% |
+| money.float | 9.75 ms | 9.55 ms | -2.0% | `Int` past 64 bits, power 300 | 40.29 ms | 39.21 ms | -2.7% |
+| pandemic | 1063.19 ms | 1063.78 ms | +0.1% | `Int` past 64 bits, power 3000 | 20.93 ms | 21.01 ms | +0.4% |
+| patrol load | 168 ns | 168 ns | +0.0% | `Int` past 64 bits, show 18 | 134.94 ms | 135.54 ms | +0.4% |
+| patrol load_fresh | 4.8 µs | 4.8 µs | +0.0% | `Int` past 64 bits, show 300 | 137.69 ms | 120.94 ms | -12.2% |
+| patrol load_compiled | 525 ns | 527 ns | +0.4% | `Int` past 64 bits, show 3000 | 80.12 ms | 79.68 ms | -0.6% |
+| patrol load_same_file | 133 ns | 133 ns | +0.0% | loading fib | 66.7 µs | 66.7 µs | -0.0% |
+| patrol load_signed | 39.6 µs | 39.4 µs | -0.5% | loading nbody | 258.8 µs | 263.9 µs | +2.0% |
+| patrol resume | 22 ns | 19 ns | -13.6% | loading spectral | 123.8 µs | 125.9 µs | +1.6% |
+| patrol call | 42 ns | 41 ns | -2.4% | loading fannkuch | 129.0 µs | 127.9 µs | -0.8% |
+| a 10,000-line script | 5.72 ms | 5.53 ms | -3.4% | loading wordcount | 82.2 µs | 83.3 µs | +1.3% |
+| a door call door_call | 9 ns | 7 ns | -13.4% | loading textbuild | 60.2 µs | 59.3 µs | -1.4% |
+| `Decimal`, add 6 | 61.67 ms | 35.37 ms | -42.6% | loading trees | 103.5 µs | 106.3 µs | +2.7% |
+
+The `Decimal` and `Int` past 64 bits rows are one operation over and over on numbers of so many digits. "Loading" is each program's own.
+What moved most: exact maths goes straight to the arithmetic, and an 18-digit whole number needs nothing kept.
 
 ## How it's built
 
@@ -124,6 +159,7 @@ committed.
 - A host calling a generic procedure with types no call in the script fills it in with (D226).
 - More than one part of one variable lent to a call (D225).
 - A limit on a name whose type only a later line settles, and a `.field`, `??` or `match` on one before it's settled (D239).
+- Giving a paused name a whole number past 64 bits in the debugger, whose new values cross as a host's do (D204).
 - A `defaults` line on a door in a `.d.wax` (D210), and a host's call leaving out a parameter whose default is past 64 bits.
 - Bounds that keep the host safe: 10,000 sets of types for one generic procedure, 65,000 top-level names, registers or
   constants, blocks 48 deep, values 160 deep in one statement, and values 256 deep crossing to a host.
