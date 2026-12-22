@@ -199,7 +199,7 @@ mod editor {
 
 use editor::{Editor, folder, write};
 
-const GAME: &str = "scripts {\"enemies/*.wax\"}\n\n/// A person in the world.\nrecord Character\n    name `\"\"`\n    hp `0`\nend\n\n/// Moves a character, stopping at walls.\nproc move(who Character, by `0`) ! {blocked}\n    labels {by as by}\nend\n\n/// Waits for a while.\nproc wait(time `0`)\n    labels {time as secs}\n    pauses\nend\n\nproc nearest Character\nend\n\nfam.proc say\n    say(text `\"\"`)\n    end\n    say.loudly(text `\"\"`)\n    end\nend\n";
+const GAME: &str = "scripts {\"enemies/*.wax\"}\n\n/// A person in the world.\nrecord Character\n    name `\"\"`\n    hp `0`\nend\n\n/// Moves a character, stopping at walls.\nproc move(who Character, by `0`) ! {blocked}\n    labels {by as by}\nend\n\n/// Waits for a while.\nproc wait(time `0`)\n    labels {time as secs}\n    pauses\nend\n\nproc nearest Character\nend\n\nkinds.proc say\n    say(text `\"\"`)\n    end\n    say.loudly(text `\"\"`)\n    end\nend\n";
 
 // trace: D196, D206. A refusal is marked as you type, as an error, with its fix one click away.
 #[test]
