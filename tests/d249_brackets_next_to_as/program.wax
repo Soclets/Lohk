@@ -1,0 +1,12 @@
+lives = 3
+speed = 1.5
+moved = speed * (lives as `0.0`)
+whole = (1.25 + 1.5) as.floor `0`
+if lives as `0.0` > speed
+    show_msg("{moved} {whole}")
+end
+read = "5" as `0` ?? 7
+unread = "banana" as `0` ?? 7
+music_on = "false" as `false` ?? true
+label = lives as `""`
+show_msg("{read} {unread} {music_on} {label}")

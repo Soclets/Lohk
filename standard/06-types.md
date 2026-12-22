@@ -432,9 +432,9 @@ cost = answer as `exactly 0.0` ?? exactly 0.0
   failing with `too_big` when it doesn't fit; into a `Decimal` from a `HugeDecimal`, rounding to 34 digits; and into a
   `Float` from a decimal, to the nearest `Float`. Text read as an exact number fails with `not_a_number`.
 - **A number written with a point says how it's turned into a whole number,** after a dot (D248, Unio D178), and a bare
-  `` 2.7 as `0` `` is refused, with a message listing them:
+  `` 2.75 as `0` `` is refused, with a message listing them:
 
-  | Written | Which way | 2.7 | -2.7 | 2.5 |
+  | Written | Which way | 2.75 | -2.75 | 2.5 |
   |---|---|---|---|---|
   | `` as.floor `0` `` | down | 2 | -3 | 2 |
   | `` as.ceil `0` `` | up | 3 | -2 | 3 |

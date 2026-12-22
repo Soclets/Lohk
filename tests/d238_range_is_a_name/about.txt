@@ -1,0 +1,1 @@
+`range` is an ordinary name, since `for` counts by itself. D238, D172.

@@ -1,0 +1,35 @@
+record Enemy
+    name `""`
+    hp `0`[min: 0]
+    loot `{""}`[len.max: 3]
+    target Maybe<Enemy>
+end
+
+proc is_alive(enemy Enemy) `false`
+    return enemy.hp > 0
+end
+
+proc count_alive(enemies {Enemy}) `0`
+    mut count <- 0
+    for_each enemy in enemies
+        if is_alive(enemy)
+            count <- _ + 1
+        end
+    end
+    return count
+end
+
+proc price_of(prices `{"": 0}`, name `""`) `Maybe<0>`
+    price = prices[key: name] ?? 0
+    if price eq 0
+        return Maybe.none
+    end
+    return Maybe.some{value: price}
+end
+
+goblin = Enemy{name: "Gob", hp: 5, loot: {"Gem"}, target: Maybe.none}
+ghost = Enemy{name: "Boo", hp: 0, loot: {}, target: Maybe.some{value: goblin}}
+alive = count_alive({goblin, ghost})
+sword = price_of({"sword": 10}, "sword") ?? 0
+shield = price_of({"sword": 10}, "shield") ?? 0
+show_msg("{alive} {sword} {shield}")

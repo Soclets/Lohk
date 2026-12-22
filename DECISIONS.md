@@ -7645,15 +7645,16 @@ guess = answer as `0` ?? 0
 - **The two can't be mixed up:** names are lowercase (D24), and a type has backticks or a capital (D247). Neither use is
   an exception, and `labels` stays as D42 has it.
 - **A dot after `as` says how to get there,** as `div.floor` does: `as.floor`, `as.ceil`, `as.trunc`, `as.nearest` and
-  `as.nearest.even`, which go the way Unio D178 has them. `` 2.7 as.floor `0` `` is 2.
-- **`` 2.7 as `0` `` is refused,** since nothing says which way, as a bare `be.Int` on a `Float` was (Unio D178).
+  `as.nearest.even`, which go the way Unio D178 has them. `` 2.75 as.floor `0` `` is 2.
+  (Corrected the same day, in D249 too: the examples first had `2.7`, which can't be stored exactly, so it's refused bare.)
+- **`` 2.75 as `0` `` is refused,** since nothing says which way, as a bare `be.Int` on a `Float` was (Unio D178).
 - **This replaces D247's `floor`, `ceil` and `round`,** which stay free as names.
 
 **Not decided.** How D126's two ways from a `Float` into a `Decimal` are written, `be.Decimal.shown` and
 `be.Decimal.nearest` until now (settled by D250).
 
 **Weighed.**
-- `floor(2.7)`, `ceil(2.7)` and `round(2.7)`. Shorter, but no script could have a `round` or a `floor` (D71, D93), and
+- `floor(2.75)`, `ceil(2.75)` and `round(2.75)`. Shorter, but no script could have a `round` or a `floor` (D71, D93), and
   Unio D178 turned `round` down as a name, since all of them round.
 - Leaving `labels`' `as` as a second job with nothing said about it. It would be an exception to D71's one spelling, one
   meaning. D148 turned `as` down for measuring for that reason, before there was one rule for both. Measuring stays
@@ -7685,7 +7686,7 @@ speed * (lives as `0.0`)
 - **It's Unio D72's rule,** brackets wherever maths doesn't say which goes first, as `to` already follows it (D149).
 - **The refusal shows both ways to write it,** with no `fix:`, since there are two (D235).
 - **What already has a place needs none:** a comparison comes after `as`, as in `` if lives as `0.0` > speed ``; a `-` in
-  front goes first, so `` -2.7 as.floor `0` `` is -3 (Unio D72); and `??` belongs to what's right before it (Unio D81),
+  front goes first, so `` -2.75 as.floor `0` `` is -3 (Unio D72); and `??` belongs to what's right before it (Unio D81),
   as in `` answer as `0` ?? 0 ``.
 
 **Weighed.**

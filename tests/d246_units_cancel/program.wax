@@ -1,0 +1,8 @@
+proc show_wait<?U: time>(left `0.0 ?U`)
+    show_msg("{left to secs} seconds left")
+end
+
+fps = 60.0 frames per secs
+time_left = 90.0 frames / fps
+show_msg("{time_left}")
+show_wait(90.0 frames / fps)

@@ -1,0 +1,1 @@
+`exactly` in front of a number makes it exact, and `~` a close one. D240, D124, D100.

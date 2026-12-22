@@ -1,0 +1,4 @@
+mut gold <- exactly 4.99
+gold <- _ + 0.01
+close = ~4.99
+show_msg("{gold} {close}")

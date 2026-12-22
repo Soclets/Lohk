@@ -1,0 +1,7 @@
+group.unit money
+    _::dollars base
+end
+
+mut price <- exactly 4.99 dollars
+price <- _ + exactly 0.01 dollars
+show_msg("{price}")

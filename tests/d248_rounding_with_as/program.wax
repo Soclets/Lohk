@@ -1,0 +1,8 @@
+down = -2.75 as.floor `0`
+up = -2.75 as.ceil `0`
+cut = -2.75 as.trunc `0`
+near = -2.75 as.nearest `0`
+show_msg("{down} {up} {cut} {near}")
+half = 2.5 as.nearest `0`
+even = 2.5 as.nearest.even `0`
+show_msg("{half} {even}")
