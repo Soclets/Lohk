@@ -14,6 +14,12 @@ message once the open questions are settled. Removed once sent.
   in this: turning each ` <- ` back into ` = ` gives the test as it was.
 - D238: `range` is gone. `for_each i in range(…)` keeps its refusal with the `for` line as the fix, and `range` is an
   ordinary name otherwise. This answers the question on D232's example, which was a slip: D172 stands.
+- D239: a name never has its type written, nor `_` for it, only its limits, right after it, as `mut hp[min: 0] <- 30`.
+  Types are still worked out and checked before the script runs, an empty `{}`'s from its first use. Every test that
+  makes a name was rewritten on 2026-12-22, dropping only the type; `d209_making_needs_a_type` is now
+  `d239_names_without_types`. Speed should stay about where it is.
+- D240: `exactly 4.99` is a `Decimal`, as written.
+- D241: messages describe a built-in value by how it's written, in every wording that names a built-in type.
 - `d135_mut_is_changed`: the test was stale, not the build; its expected list is now `{"Gem"}` (9369293).
 
 ## Since the commit checker (2026-11-30)

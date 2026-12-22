@@ -1,0 +1,1 @@
+A name is made without its type, and an empty list or Dict takes its type from its first use. D239.

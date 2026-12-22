@@ -1,5 +1,5 @@
 proc count_down(start : Int)
-    mut n : _ <- start
+    mut n <- start
     while n > 0
         if n eq 1
             show_msg("one")

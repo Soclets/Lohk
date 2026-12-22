@@ -17,7 +17,8 @@ examples in Wax's syntax (README).
 
 - **A number never starts with a leading zero,** as `007`; `0` itself and `0.5` are fine (D93).
 - **A number with a point is a `Float`, and one without is an `Int`** (Unio D180), so a worked-out type is never in
-  doubt for a literal: `speed : _ = 2.0` makes a `Float`.
+  doubt for a literal: `speed = 2.0` makes a `Float`. One that can't be stored exactly is refused, and is written
+  `~4.99` where close is enough, or `exactly 4.99` where it must be exact, which makes a `Decimal` (D240).
 - **`Int` and `Float` don't mix quietly:** `be.Float(lives) * speed` (Unio D162), with a unit or without, so
   `wait(2 secs)` is refused where `wait` takes `Float[unit: secs]`, with `wait(2.0 secs)` as the fix (D227).
 - **An `Int` becomes a `HugeInt` by itself,** since it always fits exactly, as in `cookies + clicks`; a `HugeInt`
@@ -32,6 +33,8 @@ examples in Wax's syntax (README).
 - **Where it always fits, a number becomes the bigger type by itself:** an `Int` into a `Decimal` or `HugeDecimal`,
   a `HugeInt` into a `HugeDecimal`, and a `Decimal` into a `HugeDecimal`. Every other way is written with `be.` and
   can fail, and a `Float` mixes quietly with none of them (D116).
+- **`exactly` in front of a written number makes it a `Decimal`,** exactly as written: `mut gold <- exactly 4.99`. It
+  goes only in front of a number written out; one already in a name is turned into a `Decimal` with `be.` (D240).
 - **A number written with a point is a `Decimal` or `HugeDecimal` where one is wanted,** exactly as written, the other
   side of an operator included, so `gold + 0.5` and `gold > 0.5` just work with `gold` a `Decimal`; likewise a whole
   number too big for an `Int` beside a `HugeInt` (D116, D119).
@@ -63,20 +66,16 @@ examples in Wax's syntax (README).
   a smaller one it can fail with `full`, as `big_bag ?? {}`; a literal longer than its `len.max` is refused (D73).
 
 ```
-mut bag : List<Text>[len.max: 10] <- {}
-board : Array<Int>[len: 64] = {all: 0}
+mut bag[len.max: 10] <- {}
+board[len: 64] = {all: 0}
 ```
 
-A name's type can be written after it, as `name : Type = value`. It's optional, and required only when the value can't
-say the type, as with an empty list: `mut bag : _ <- {}` is refused (D30).
+A name's type is never written, only its limits, right after it (D239). `[len: 64]` makes `board` an array, and without
+it `{…}` makes a list. An empty list takes its type from its first use (chapter 3).
 
-A written type can leave out what the value shows and write only the rest, such as a length the value can't give:
-`board : Array[len: 64] = {all: 0}` takes `Int` from the `0`. What the value doesn't show must still be written, as
-the item type of an empty list: `bag : List[len.max: 10] = {}` is refused (D82).
-
-A type's setting, as `len.max:` or `len:`, is an integer written there, or a name made at the top level from an
-integer written there and never changed, with no `mut`, as `max_items : _ = 10` and then
-`bag : List<Text>[len.max: max_items] = {}`. Any other name, a calculation or a call is refused, since its value isn't
+A limit, as `len.max:` or `len:`, on a name or in a type, is an integer written there, or a name made at the top level from an
+integer written there and never changed, with no `mut`, as `max_items = 10` and then
+`bag[len.max: max_items] = {}`. Any other name, a calculation or a call is refused, since its value isn't
 known while loading (D103).
 
 ## Units
@@ -86,7 +85,7 @@ Units are optional: an `Int` or a `Float` can carry one, as Cyborg's do, and not
 ```
 wait(2 secs)
 wait(500 ms)
-total : _ = 2 secs + 500 ms                  // 2500 ms
+total = 2 secs + 500 ms                  // 2500 ms
 ```
 
 - **A number takes its unit bare, right after it,** as `2 secs`. Units belong to groups, and the group is written,
@@ -132,23 +131,24 @@ group.unit money
     _::dollars = 100 cents
 end
 
-price : _ = 3 dollars + 50 cents             // 350 cents
+price = 3 dollars + 50 cents             // 350 cents
 ```
 
 An inexact ratio is written with `~`, as a `Float` is.
 
 ## Ranged numbers
 
-An `Int` or a `Float` can be given a lowest and a highest value as type settings (D107):
+An `Int` or a `Float` can be given a lowest and a highest value (D107), right after a name (D239), or as a type's
+settings where a type is written, as `hp : Int[min: 0]` in a record:
 
 ```
-mut gold : Int[min: 0] <- 0
-mut hp : Int[min.clamp: 0, max.clamp: 100] <- 100
-mut speed : Float[min: 0.0, max: 12.5] <- 0.0
+mut gold[min: 0] <- 0
+mut hp[min.clamp: 0, max.clamp: 100] <- 100
+mut speed[min: 0.0, max: 12.5] <- 0.0
 ```
 
 - **`min:` and `max:` are hard limits:** storing a value outside them stops the script with a failed check, and one
-  Wax can see while loading, as `gold : Int[min: 0] = -5`, is refused (D18, D54, D107).
+  Wax can see while loading, as `gold[min: 0] = -5`, is refused (D18, D54, D107).
 - **`min.clamp:` and `max.clamp:` pull a value back to that edge** each time one is stored, so `hp <- hp - 150` leaves
   `hp` at 0. Each edge chooses for itself (D107).
 - **A ranged number is its type plus a check:** a plain `Int` goes into an `Int[min: 0]` freely, checked or pulled
@@ -174,13 +174,13 @@ record Enemy
     y : Float
 end
 
-mut goblin : _ <- Enemy{name: "Goblin", hp: 30, x: 0.0, y: 0.0}
+mut goblin <- Enemy{name: "Goblin", hp: 30, x: 0.0, y: 0.0}
 goblin.hp <- goblin.hp - 5
 ```
 
 - **`record Name` declares a record,** its fields one per line, each with its type, closed by `end` (D20, D27).
 - **It's built with `{ }`, naming every field (D228);** a field left out is refused (D27).
-- **A field is read with `.field`,** and changed only through a `mut` name. A record is a value: `b : _ = a` gives `b`
+- **A field is read with `.field`,** and changed only through a `mut` name. A record is a value: `b = a` gives `b`
   its own copy (D15, D27).
 - **A change can reach through any depth of fields and positions** of a `mut` name, as `bodies[pos: 1].vx <- 2.0`, with
   a method allowed at the end, as `goblin.items |> add("Gem")`; a `Dict` key partway along is refused, since a
@@ -205,8 +205,8 @@ record Enemy
     end
 end
 
-goblin : _ = Enemy{name: "Goblin", hp: 30}
-alive : _ = goblin |> is_alive
+goblin = Enemy{name: "Goblin", hp: 30}
+alive = goblin |> is_alive
 ```
 
 - **The value before `|>` is the first parameter,** and the rest are given in `( )` as any call's are; a method with
@@ -234,9 +234,9 @@ alive : _ = goblin |> is_alive
 ## Dictionaries
 
 ```
-mut stock : Dict<key: Text, value: Int> <- {"sword": 1, "potion": 3}
+mut stock <- {"sword": 1, "potion": 3}
 stock[key: "potion"] <- 4
-potions : _ = stock[key: "potion"] ?? 0
+potions = stock[key: "potion"] ?? 0
 ```
 
 - **`Dict<key: Key, value: Value>` holds values looked up by key,** each key once. `Dict` is short for dictionary
@@ -270,7 +270,7 @@ one_of Event
     healed{amount : Int, by : Text}
 end
 
-mut last : _ <- Event.hurt{amount: 5}
+mut last <- Event.hurt{amount: 5}
 ```
 
 - **`one_of` declares a type whose value is exactly one of its cases,** listed one per line, closed with `end`; one with no
@@ -304,18 +304,18 @@ there" is `Maybe<T>`, a built-in `one_of` with the cases `none` and `some{value 
 fallback with `??`, and Rust's `Option<T>` at the doors (D38):
 
 ```
-target : _ = nearest_enemy()
+target = nearest_enemy()
 match target
     case some{value}
         attack(value)
     case none
 end
-id : _ = nearest_enemy() ?? 0
+id = nearest_enemy() ?? 0
 ```
 
 A `Maybe` is made as any `one_of`'s case is (D35), as `Maybe.some{value: p}` or `Maybe.none`. Like `{}`, a
-`Maybe.none` can't say its `T`, so its type is written where nothing else says it, as `found : Maybe<Int> =
-Maybe.none` (D30); a `return` into a procedure's written result type already says it (D81).
+`Maybe.none` can't say its `T`, so it takes it from its first use (D239); a `return` into a procedure's written result
+type already says it (D81).
 
 `?? crash` on a `Maybe` stops the script with a failed check when it's `none`, as for a failure (D54, D79). `?? ignore`
 on a `Maybe` is refused, since the name would be left with nothing in it, with `??` and a value as the fix (D79).
@@ -325,7 +325,7 @@ on a `Maybe` is refused, since the name would be left with nothing in it, with `
 Every text fills in what's in its braces, wherever it's written (D75, Unio D200):
 
 ```
-mut msg : _ <- "Hello, {player}"
+mut msg <- "Hello, {player}"
 show_msg("Correct! You got it in {tries} tries")
 ```
 

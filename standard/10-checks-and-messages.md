@@ -26,10 +26,31 @@ refused: goblin.wax:4:5, line 4 column 5
  4 |     tires <- tries + 1
    |     ^^^^^
  what:    there's no variable `tires` to change
- why:     `name <- value` changes a mutable variable. Making a new one writes its type, or `_`, as `tires : _ = tries + 1`.
+ why:     `name <- value` changes a mutable variable. A new one is made with `=`, as `tires = tries + 1`.
 ```
 
 The wording follows Unio's rules: plain sentences, no error codes, no "did you mean" guesses (Unio D54).
+**Messages describe a built-in value by how it's written,** not by its type's name, with the technical term in brackets
+where it helps; a script's own types go by their names (D241):
+
+```
+refused: shop.wax:1:13, line 1 column 13
+ 1 | mut gold <- 4.99
+   |             ^^^^
+ what:    `4.99` can't be stored exactly; it becomes 4.990000000000000213…
+ why:     a number written with a point (IEEE 754 binary64) is stored in halves, quarters, eighths and so on. `1.0` and
+          `0.5` fit exactly, but `0.1` and `4.99` don't. Write `~4.99` if close is enough, or `exactly 4.99` if it must
+          be exact, such as money.
+```
+
+| Type | Described as |
+|---|---|
+| `Int` | a whole number, like `5` |
+| `Float` | a number written with a point, like `1.0` |
+| `Text` | text in quotes, like `"hi"` |
+| `List` | a list, like `{1, 2, 3}` |
+| `Dict` | pairs, like `{"sword": 1}` |
+
 A `fix:` is given only when there's exactly one; otherwise `what:` says what's wrong (Unio D54, D235).
 
 The refusals for a name never used and a `mut` name never changed are shown only when nothing else in the script is

@@ -6,26 +6,29 @@ A variable is a named value. It's **mutable** when it's made with `mut`, so it c
 otherwise, so it never does (D162).
 
 ```
-name : Type = value
-mut name : Type <- value
-unused name : Type = value
+name = value
+mut name <- value
+unused name = value
 name <- value
 ```
 
-where `name` is the variable's name, `Type` its type, and `value` its value. `mut`, `unused`, `:`, `=` and `<-`
-are written as they are. The first three make a variable; the last changes one.
+where `name` is the variable's name and `value` its value. `mut`, `unused`, `=` and `<-` are written as they are. The
+first three make a variable; the last changes one.
 
 - **`=` says what a name is, for good, and `<-` puts a value into one that can change** (D237). A `mut` variable is made
   and changed with `<-`, and so is any part of one, as `goblin.hp <- 10` and `stock[key: "potion"] <- 4`; everything
   else is made with `=`. `=` never compares: `eq` does (D96).
-- **A mismatch is refused:** `mut hp : _ = 30`, `hp : _ <- 30` with no `mut`, and `hp = 20` for a change. Where `hp` can
-  change, `hp <- 20` is the last one's fix (D237).
+- **A mismatch is refused:** `mut hp = 30`, and `hp = 20` where `hp` exists. Where `hp` can change, `hp <- 20` is the
+  second one's fix (D237).
 - **`<-` has a space on each side,** as every operator has (D63), so `hp <-5` is refused and never mistaken for
   `hp < -5` (D237).
-- **Making a variable writes its type, or `_` for the type Wax assumes from the value,** as `tries : _ = 0` (D209,
-  D179). The type must be written when the value can't say it, as `mut bag : List<Text> <- {}` (D30).
-- **`_` can stand for part of a type,** with the rest written, as `best : List<_> = {3, 12, 7}` (D209); a written type
-  may leave out the parts the value shows, as `board : Array[len: 64] = {all: 0}` (D82).
+- **A name never has its type written** (D239). Wax works the type out from the value before the script runs, and checks
+  it just as strictly: `hp = 30` makes a whole number, and `hp + names` is refused where `names` is a list.
+- **An empty `{}` or `{:}` takes its type from its first use,** as `mut bag <- {}` and then `bag |> add("Gem")` make a
+  list of text, and `bag |> add(5)` is refused after that, pointing back at the line that settled it. Where nothing in
+  the script ever needs the type, nothing has to say it (D239).
+- **Limits go right after the name,** labelled, as `mut hp[min: 0] <- 30`, `mut bag[len.max: 10] <- {}` and
+  `board[len: 64] = {all: 0}` (D239, chapter 6).
 - **`name <- value` only changes a variable,** which is allowed only if it's mutable, made with `mut` (D2). Where no
   variable `name` exists, it's refused, saying there's no variable `name` to change, with no fix offered, since a
   misspelled name and a new variable are both possible; `why:` shows how a new one is made (D209, D235).
@@ -41,10 +44,10 @@ are written as they are. The first three make a variable; the last changes one.
   only the values it reads (D61).
 
 ```
-mut tries : _ <- 0
+mut tries <- 0
 tries <- tries + 1          // changes tries
 tires <- tries + 1          // refused: there's no `tires` to change
-unused saved : _ = save(game) ?? 0
+unused saved = save(game) ?? 0
 ```
 
 - **A name made inside a block ends where the block ends,** and a loop's body is a fresh block each pass. Names from
@@ -60,7 +63,6 @@ direction to look in; anywhere else it's refused (D179):
 | On the right of a `<-` that changes a name | the left side's current value | `hp <- _ - 1` |
 | Before `::`, right after a call | the group that handles that call (chapter 7) | `?? _::start_over` |
 | Declaring a member inside a group | the group it's inside (chapters 6 and 7) | `_::start_over` |
-| In the type of a variable being made | the value's type, or that part of it (D209) | `tries : _ = 0` |
 
 A value has no `::` members, so `_::` always means a group, and `_` on its own always a value.
 
@@ -70,7 +72,7 @@ On the right of a `<-` that changes a name, `_` is that name's current value, or
 it is being changed (D147):
 
 ```
-mut score : _ <- 0
+mut score <- 0
 score <- _ + 10
 hp <- clamp(_ + heal, low: 0, high: max_hp)
 enemies[pos: i].hp <- _ - 1
@@ -91,7 +93,7 @@ capitalised, as `Int` and `List`, so a capital always means a type (D24). A type
 beyond plain English, as in `café`, are refused in any name for now (D93).
 
 - **There's no `$`** (D7).
-- **A name can't be a keyword:** `mut if : _ <- 3` is refused (D7).
+- **A name can't be a keyword:** `mut if <- 3` is refused (D7).
 - **A name can't be `all`,** since `{all: 5}` would read both as a list of 5s and as a `Dict` keyed by the name (D83,
   Unio D207).
 - **Colours and font are recommended, never forced:** Wax's docs show code in Unio's colours and font (Unio D194,
@@ -126,7 +128,7 @@ beyond plain English, as in `café`, are refused in any name for now (D93).
 
 ## Values
 
-Every name owns its own value: after `b : _ = a`, changing `b` never touches `a`, lists included. No reference can be
+Every name owns its own value: after `b = a`, changing `b` never touches `a`, lists included. No reference can be
 kept, so nothing dangles, nothing leaks, and no cycles form (D15, Unio D130).
 
 - **There's no garbage collector.** Wax counts the holders of each big value, copies one only when it's written while

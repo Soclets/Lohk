@@ -1,6 +1,6 @@
-stock : Dict<key: Text, value: Int> = {"sword": 1, "potion": 3}
-potions : _ = stock[key: "potion"] ?? 0 \\ Int
-speed : _ = 5.0 px per secs \\ Float[unit: px per secs]
-mut hp : _ <- 10 \\ Int
+stock = {"sword": 1, "potion": 3}
+potions = stock[key: "potion"] ?? 0 \\ Int
+speed = 5.0 px per secs \\ Float[unit: px per secs]
+mut hp <- 10 \\ Int
 hp <- _ - 3
 show_msg("{potions} {speed} {hp}")

@@ -25,11 +25,11 @@ one_of Tree
     end
 end
 
-goblin : _ = Enemy{name: "Goblin", hp: 30}
-ghost : _ = Enemy{name: "Ghost", hp: 0}
-small : _ = Tree.node{left: Tree.leaf, right: Tree.leaf}
-a : _ = goblin |> is_alive
-b : _ = ghost |> is_alive
-c : _ = goblin |> size
-d : _ = small |> size
+goblin = Enemy{name: "Goblin", hp: 30}
+ghost = Enemy{name: "Ghost", hp: 0}
+small = Tree.node{left: Tree.leaf, right: Tree.leaf}
+a = goblin |> is_alive
+b = ghost |> is_alive
+c = goblin |> size
+d = small |> size
 show_msg("{a} {b} {c} {d}")

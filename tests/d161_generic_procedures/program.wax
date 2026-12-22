@@ -5,8 +5,8 @@ proc first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>
     return Maybe.none
 end
 
-top : _ = first({3, 12, 7}) ?? 0
-name : _ = first({"Ann", "Bo"}) ?? "nobody"
-empty : List<Int> = {}
-nothing : _ = first(empty) ?? -1
+top = first({3, 12, 7}) ?? 0
+name = first({"Ann", "Bo"}) ?? "nobody"
+empty = {}
+nothing = first(empty) ?? -1
 show_msg("{top} {name} {nothing}")

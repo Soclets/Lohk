@@ -11,9 +11,9 @@ record Enemy
     end
 end
 
-mut goblin : _ <- Enemy{name: "Goblin", hp: 30}
+mut goblin <- Enemy{name: "Goblin", hp: 30}
 goblin |> take_damage(12)
-first : _ = goblin |> health
+first = goblin |> health
 goblin |> take_damage(50)
-second : _ = goblin |> health
+second = goblin |> health
 show_msg("{first} {second}")

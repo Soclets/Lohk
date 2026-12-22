@@ -1,7 +1,7 @@
 for round from 1 to 3
     show_msg("Round {round}")
 end
-names : _ = {"Fern", "Plern"}
+names = {"Fern", "Plern"}
 for_each name at pos i in names
     show_msg("{i}. {name}")
 end

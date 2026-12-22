@@ -2,12 +2,12 @@ record Body
     vx : Int
 end
 
-mut tries : _ <- 0
+mut tries <- 0
 tries <- tries + 1
-mut bag : List<Text> <- {}
+mut bag <- {}
 bag |> add("Gem")
-mut bodies : _ <- {Body{vx: 0}, Body{vx: 0}}
+mut bodies <- {Body{vx: 0}, Body{vx: 0}}
 bodies[pos: 1].vx <- 3
-lives : _ = 3
-first : _ = bodies[pos: 1].vx
+lives = 3
+first = bodies[pos: 1].vx
 show_msg("{tries} {bag} {first} {lives}")

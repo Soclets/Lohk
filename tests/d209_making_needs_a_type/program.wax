@@ -1,7 +1,0 @@
-mut tries : _ <- 0
-tries <- _ + 1
-best : List<_> = {3, 12, 7}
-stock : Dict<key: Text, value: _> = {"sword": 1}
-empty : List<Int> = {}
-unused saved : _ = tries
-show_msg("{tries} {best.len} {stock.len} {empty.len}")

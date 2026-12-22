@@ -1,4 +1,4 @@
-mut hp : _ <- 10
+mut hp <- 10
 
 proc heal(amount : Int, times : Int)
     labels {amount as by, times as times}

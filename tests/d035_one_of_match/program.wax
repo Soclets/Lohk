@@ -4,7 +4,7 @@ one_of Event
     healed{amount : Int, by : Text}
 end
 
-mut hp : _ <- 30
+mut hp <- 30
 
 proc handle(event : Event)
     match event

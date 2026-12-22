@@ -23,15 +23,15 @@ record Item
 end
 
 proc best_score<?Thing: Scored>(things : List<?Thing>) -> Int
-    mut top : _ <- 0
+    mut top <- 0
     for_each thing in things
         top <- max(_, thing |> score)
     end
     return top
 end
 
-players : _ = {Player{name: "Ann", kills: 3}, Player{name: "Bo", kills: 5}}
-items : _ = {Item{name: "Gem", price: 40}, Item{name: "Key", price: 70}}
-a : _ = best_score(players)
-b : _ = best_score(items)
+players = {Player{name: "Ann", kills: 3}, Player{name: "Bo", kills: 5}}
+items = {Item{name: "Gem", price: 40}, Item{name: "Key", price: 70}}
+a = best_score(players)
+b = best_score(items)
 show_msg("{a} {b}")

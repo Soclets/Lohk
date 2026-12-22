@@ -9,7 +9,7 @@ proc load_level(name : Text) -> Int ! {not_found, broken}
 end
 
 proc pick(name : Text) -> Int
-    level : _ = load_level(name) otherwise
+    level = load_level(name) otherwise
         case not_found
             return 1
         case broken
@@ -19,7 +19,7 @@ proc pick(name : Text) -> Int
     return level + 10
 end
 
-a : _ = pick("cave")
-b : _ = pick("ruin")
-c : _ = pick("swamp")
+a = pick("cave")
+b = pick("ruin")
+c = pick("swamp")
 show_msg("{a} {b} {c}")

@@ -1,4 +1,4 @@
-a : _ = 2 secs
-b : _ = 500 ms
-total_ms : _ = (a + b) to ms
+a = 2 secs
+b = 500 ms
+total_ms = (a + b) to ms
 show_msg("{total_ms}")

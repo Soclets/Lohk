@@ -1,3 +1,3 @@
-names : _ = {"Fern", "Plern", "Churn"}
+names = {"Fern", "Plern", "Churn"}
 show_msg("{names.len} names")
 show_msg("\{names.len} stays plain")

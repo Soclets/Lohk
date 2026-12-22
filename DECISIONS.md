@@ -6354,6 +6354,8 @@ memories, bro. That should be in the hook", "What does "and argue from them by n
 "Back to `x: _ = 19`: making a name needs a type or `_` (D179's "assumed"), and plain `x = 19` only ever changes a
 `mut` name.", the owner chose: "yup"
 
+(Replaced by D239: a name never has its type written, nor `_` for it, as `hp = 30`.)
+
 (Changed by D235: `x = value` where no `x` exists says there's no variable `x` to change, with no `fix:`.)
 
 (Changed by D237: a `mut` name is made and changed with `<-`, as `mut tries : _ <- 0` and `tries <- _ + 1`.)
@@ -7260,3 +7262,104 @@ it out too (Friend D23).
 
 **Tankun's words.** Tankun: "Why does Wax have it" Asked "Drop `range` from Wax?", the owner chose: "Y. And I have a big
 Wax ty revision in mind rn."
+
+## D239. A name never has its type written, only its limits
+
+2026-12-22.
+
+**Chosen.**
+
+> **You never write a type on a name. Limits go right after it.**
+
+```
+hp = 30
+names = {"Mia", "Bo"}
+mut stock <- {"sword": 1}
+
+mut hp_left[min: 0] <- 30
+mut bag[len.max: 10] <- {}
+board[len: 64] = {all: 0}
+```
+
+- **Wax still works every type out before the script runs, and checks it just as strictly.** `hp + names` is refused
+  before anything runs, and nothing gets slower.
+- **An empty `{}` takes its type from its first use:** after `bag |> add("Gem")`, `bag |> add(5)` is refused, pointing
+  back at the first. Where nothing in the script ever needs the type, nothing has to say it.
+- **Limits are labelled, in `[ ]` right after the name,** as D228's rule has it. It's never mistaken for picking an
+  item: `mut` or `=` always makes a name, and the labels differ.
+
+This replaces D209's `_` or type on every new name, and D30's and D82's written types on names. `_` keeps its other
+places (D179). Parameters and a record's fields keep their types for now: they have no value to work one out from.
+
+**Weighed.**
+- D209, where Tankun had a missing type never quietly mean "work it out". One of its reasons went with D237: `=` makes
+  and `<-` changes, so a line can't be read both ways. And Wax is for scripts, mostly by people coming from Lua, where
+  feeling light counts for more.
+- A type allowed for "something special", such as a limit, as the design session proposed. The limit is the only new
+  thing being said, so it's all that's written.
+- Gradual types, as Python has, where a missing type isn't checked. That would be slower, and miss bugs.
+
+**Why this won.** Tankun's three aims: it feels light to write, runs about as fast as before, and catches bugs before
+the script runs.
+
+**Tankun's words.** Their sketch, has code. Tankun: "I don't know static anyways. So fuck what I said abt static. Just
+stay around the same speed rn, catch bugs, yk" Tankun: "Why not just write the limit, instead of the ty?" Asked "Take
+them?", the owner chose: "Y"
+
+## D240. `exactly 4.99` is a number that must be exact
+
+2026-12-22.
+
+**Chosen.** `exactly` in front of a written number makes it a `Decimal` (D116), exactly as written, beside `~`, which
+makes a `Float` that's only close:
+
+```
+// roughly 4.99
+chance = ~4.99
+
+// exactly 4.99
+mut gold <- exactly 4.99
+gold <- _ + 0.01
+```
+
+- **It goes only in front of a number written out.** One already in a name is turned into a `Decimal` with `be.`, which
+  can fail (D116, D126).
+- **After that Wax knows:** a number written beside a `Decimal` takes its type (D119).
+- **`4.99` on its own is still refused,** and its message offers both.
+
+**Weighed.**
+- `gold : Decimal = 4.99`, which D239 no longer allows.
+- `be.Decimal(4.99)`, which the design session proposed. It reads `4.99` as a `Float` first, and a writer has to know
+  what a decimal is. `exactly` says what's wanted.
+
+**Tankun's words.** Tankun: "What's `~` in Wax?" Tankun: "Or just something infront of val? Like `exactly`" Asked "Take
+them?", the owner chose: "Y"
+
+## D241. Messages describe a built-in value by how it's written
+
+2026-12-22.
+
+**Chosen.** A message says what a value is by how it's written, not by its type's name, with the technical term in
+brackets where it helps:
+
+```
+refused: shop.wax:1:13, line 1 column 13
+ 1 | mut gold <- 4.99
+   |             ^^^^
+ what:    `4.99` can't be stored exactly; it becomes 4.990000000000000213…
+ why:     a number written with a point (IEEE 754 binary64) is stored in halves, quarters, eighths and so on. `1.0` and
+          `0.5` fit exactly, but `0.1` and `4.99` don't. Write `~4.99` if close is enough, or `exactly 4.99` if it must
+          be exact, such as money.
+```
+
+- **A built-in type is described:** a whole number, like `5`; a number written with a point, like `1.0`; text in
+  quotes, like `"hi"`; a list, like `{1, 2, 3}`; pairs, like `{"sword": 1}`.
+- **A script's own types go by their names,** as in "`goblin` is an `Enemy`", since the writer made them up.
+
+This changes how D26's and D54's messages are worded, not their layout.
+
+**Why this won.** A writer who never writes `Float` (D239) can't be expected to know it, and can see in their own code
+what a message describes.
+
+**Tankun's words.** The message about citing names, has code. The message quoting the design session's draft, has code.
+Tankun: "Hm, what about records?" Asked "Take them?", the owner chose: "Y"

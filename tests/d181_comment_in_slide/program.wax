@@ -6,9 +6,9 @@ proc as_label(amount : Int) -> Text
     return "+{amount} hp"
 end
 
-potion : _ = 40
-max_hp : _ = 50
-heal : _ = potion
+potion = 40
+max_hp = 50
+heal = potion
     |> doubled
     // potions can't heal past full
     |> clamp(low: 0, high: max_hp)

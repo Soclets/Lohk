@@ -28,14 +28,14 @@ proc best_level(name : Text) -> Int
     return level * 10
 end
 
-mut level : _ <- 3
+mut level <- 3
 level <- load_level("swamp") ?? _::start_over
 show_msg("{level}")
-bonus : _ = load_level("cave") ?? level_failed::start_over
+bonus = load_level("cave") ?? level_failed::start_over
 level <- _ + bonus
 show_msg("{level}")
-high : _ = best_level("cave")
-low : _ = best_level("swamp")
+high = best_level("cave")
+low = best_level("swamp")
 show_msg("{high} {low}")
-purse : _ = 2 silver + 5 copper
+purse = 2 silver + 5 copper
 show_msg("{purse}")

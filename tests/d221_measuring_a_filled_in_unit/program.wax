@@ -8,6 +8,6 @@ end
 
 show_wait(1500.0 ms)
 show_wait(2.0 secs)
-moved : _ = plain(30.0 px)
-steps : _ = plain(3.0 tiles)
+moved = plain(30.0 px)
+steps = plain(3.0 tiles)
 show_msg("{moved} {steps}")

@@ -1,7 +1,7 @@
 # 2. Lines and blocks
 
 ```
-mut tries : _ <- 0
+mut tries <- 0
 while tries < 3
     show_msg("Try {tries}")
     tries <- tries + 1
@@ -18,11 +18,11 @@ end
 ```
 spawn_enemy(kind: "goblin", x: 10, y: 20,
     health: 30, speed: 2)
-total : _ = (first_round + second_round +
+total = (first_round + second_round +
     third_round)
 ```
 
-- **A line that ends where a value is still wanted is refused,** as `total : _ = a + b +` with the rest on the next line;
+- **A line that ends where a value is still wanted is refused,** as `total = a + b +` with the rest on the next line;
   the fix wraps it in `( )` (D8).
 - **There's no `\` to carry a line on,** and two statements can't share a line (D8, Unio D146).
 
@@ -46,7 +46,7 @@ where `opening line` is the block's first line and `body` its statements.
   `\\ otherwise`, `\\ proc heal`, `\\ record Enemy`, `\\ one_of Event`, `\\ fam.proc spawn`,
   `\\ group.handler level_failed`, `\\ spawn.boss`, `\\ _::start_over` or `\\ comment old_scoring`: what the block is,
   with its name when it has one (D102).
-- **A line that makes a name can end in a `\\` note giving the name's type,** as `potions: _ = stock[key: "potion"] ?? 0
+- **A line that makes a name can end in a `\\` note giving the name's type,** as `potions = stock[key: "potion"] ?? 0
   \\ Int`. It's coloured like a comment, changes nothing, and is checked, so a wrong one is refused. The editor's
   "Type notes" setting writes them: off (the default), where the value doesn't show the type, or on every name (D208).
 - **An `end` at the wrong depth is refused** (D20).
@@ -78,7 +78,7 @@ other indentation is refused, with the corrected line as the fix (D106).
   `->` and `!` included, and none inside brackets; a mistake is refused with the corrected line as the fix
   (D63, Unio D98, D100). A `:` giving a type has a space on each side, as `name : Text`, and one giving a value has
   none before it, as `by: 10` and `name: "Gob"` (D228).
-- **`//` comments to the end of the line,** with one space before it after code, as `x : _ = 1 // hi`; `x : _ = 1// hi` is
+- **`//` comments to the end of the line,** with one space before it after code, as `x = 1 // hi`; `x = 1// hi` is
   refused, with the spaced line as the fix (D63, D91, Unio D74).
 - **A comment on a line of its own is indented like the line after it,** inside an open bracket too (D63, D91, Unio
   D145).
@@ -100,7 +100,7 @@ Each bracket has one job (D228, D232):
 |---|---|---|
 | `( )` | a procedure's parameters, and its arguments at a call | `proc heal(hp : Int)`, `heal(10)` |
 | `{ }` | the parts of something, listed: a list's items, a record's or a case's values or fields, pairs, and names taken back out | `{1, 2, 3}`, `Enemy{name: "Gob"}`, `hurt{amount : Int}`, `case hurt{amount}`, `labels {amount as by}` |
-| `[ ]` | right after something, which one exactly, by labelled values: a type's settings, or a value's part | `Float[unit: secs]`, `xs[pos: 1]` |
+| `[ ]` | right after something, which one exactly, by labelled values: a type's settings, a new name's limits, or a value's part | `Float[unit: secs]`, `mut hp[min: 0] <- 30`, `xs[pos: 1]` |
 | `< >` | a generic's types | `List<Int>` |
 
 Two jobs are exceptions to this, written with no mark (D230):

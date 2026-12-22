@@ -1,10 +1,10 @@
-mut total : _ <- 0
+mut total <- 0
 for round from 1 to 3
     total <- _ + round
 end
-names : _ = {"Ann", "Bo", "Cy"}
+names = {"Ann", "Bo", "Cy"}
 for i from 0 before names.len
-    name : _ = names[offset: i]
+    name = names[offset: i]
     show_msg("{i} {name}")
 end
 for n from 10 to 0 step_by -5

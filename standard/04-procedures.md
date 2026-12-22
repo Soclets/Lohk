@@ -47,8 +47,8 @@ proc first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>
     return Maybe.none
 end
 
-top : _ = first({3, 12, 7})           // ?Item is Int
-name : _ = first({"Ann", "Bo"})       // ?Item is Text
+top = first({3, 12, 7})           // ?Item is Int
+name = first({"Ann", "Bo"})       // ?Item is Text
 ```
 
 - **`?` marks the type parameter wherever it's used,** so it's never mistaken for a real type, as `~` marks an inexact
@@ -134,7 +134,7 @@ where each `...` stands for that procedure's body.
 A procedure's header always says its types: each parameter's, and its result's when it gives one back (D81). The body
 is checked against the header, so a mistake is reported in the procedure that has it, and the host's calls are checked
 against the header at load time (chapter 9). Names made inside a body still have their types worked out from their
-values (D2, D30).
+values (D2, D239).
 
 ## `return`
 
@@ -173,12 +173,12 @@ show_msg(be.Text(n))
   own may stand between steps; a blank line may not (D181):
 
 ```
-heal : _ = potion
+heal = potion
     |> doubled
     // potions can't heal past full
     |> clamp(low: 0, high: max_hp)
     |> as_label;
-total : _ = (points |> doubled |> doubled |> doubled) + 1;
+total = (points |> doubled |> doubled |> doubled) + 1;
 ```
 
 Unio's standard, chapter 4, has the rules for slides in full.

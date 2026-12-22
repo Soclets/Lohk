@@ -8,7 +8,7 @@ It's sealed: a Wax script can reach nothing outside itself except through the do
 ## A script
 
 ```
-mut hp : _ <- 30
+mut hp <- 30
 show_msg("loaded")
 
 proc on_hit(amount : Int)

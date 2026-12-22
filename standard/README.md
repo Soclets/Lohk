@@ -22,8 +22,8 @@ Where a chapter here points to Unio's standard, Unio's examples change only as W
 | Unio | Wax | Decided in |
 |---|---|---|
 | `proc.main:` … `end proc.main` around the program | the script's top level, run once when it's loaded | D4 |
-| `let $x: Whole = 0;` | `x : _ = 0`, the type assumed from the value | D2, D7, D8, D209 |
-| `var $x: Whole = 0;` | `mut x : _ <- 0` | D2, D209 |
+| `let $x: Whole = 0;` | `x = 0`, the type worked out from the value | D2, D7, D8, D239 |
+| `var $x: Whole = 0;` | `mut x <- 0` | D2, D237, D239 |
 | `$x` | `x` | D7 |
 | `;` at the end of a statement | nothing: the line ends it | D8 |
 | `:` at the end of an opening line | nothing | D9 |

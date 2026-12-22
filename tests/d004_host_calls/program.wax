@@ -1,4 +1,4 @@
-mut hp : _ <- 30
+mut hp <- 30
 show_msg("loaded")
 
 proc on_hit(amount : Int)

@@ -7,13 +7,13 @@ proc first_above(scores : List<Int>, limit : Int) -> Maybe<Int>
     return Maybe.none
 end
 
-results : _ = {3, 12, 7}
-found : _ = first_above(results, 10)
+results = {3, 12, 7}
+found = first_above(results, 10)
 match found
     case some{value}
         show_msg("found {value}")
     case none
         show_msg("none found")
 end
-high : _ = first_above(results, 20) ?? 0
+high = first_above(results, 20) ?? 0
 show_msg("high: {high}")

@@ -4,10 +4,10 @@ A failure is something a procedure can give back instead of its result, and ever
 with it, as in Unio (D22, Unio D23). Unio's standard, chapter 8, has the rules in full.
 
 ```
-guess : _ = be.Int(typed) ?? 0
+guess = be.Int(typed) ?? 0
 save(game) ?? ignore
 load_level(name) ?? crash
-best : _ = load_best() otherwise
+best = load_best() otherwise
     case not_found
         instead 0
 end
@@ -73,9 +73,9 @@ group.handler level_failed
     end
 end
 
-a : _ = load_level("forest") ?? _::start_over
-b : _ = load_save("slot1") ?? level_failed::start_at(3)
-c : _ = load_level("cave") otherwise
+a = load_level("forest") ?? _::start_over
+b = load_save("slot1") ?? level_failed::start_at(3)
+c = load_level("cave") otherwise
     include _::start_over
 end
 ```

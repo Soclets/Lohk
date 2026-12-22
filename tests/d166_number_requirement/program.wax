@@ -13,7 +13,7 @@ proc first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>
     return Maybe.none
 end
 
-big : _ = largest(3, 9)
-wide : _ = largest(2.5, 1.5)
-name : _ = first({"Ann"}) ?? "nobody"
+big = largest(3, 9)
+wide = largest(2.5, 1.5)
+name = first({"Ann"}) ?? "nobody"
 show_msg("{big} {wide} {name}")

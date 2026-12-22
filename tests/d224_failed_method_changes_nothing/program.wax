@@ -10,7 +10,7 @@ record Enemy
     end
 end
 
-mut goblin : _ <- Enemy{name: "Gob", hp: 30}
+mut goblin <- Enemy{name: "Gob", hp: 30}
 goblin |> hit_hard(50) ?? ignore
 show_msg("{goblin.hp}")
 goblin |> hit_hard(10) ?? ignore

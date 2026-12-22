@@ -1,1 +1,0 @@
-Making a name writes its type, or _ for the type assumed from the value, in whole or in part; plain = only changes. D209, D179.

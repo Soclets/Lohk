@@ -1,7 +1,7 @@
-total : _ = 2 secs + 500 ms
-a : _ = total to secs
-b : _ = total to ms
-mut sum : _ <- 0
+total = 2 secs + 500 ms
+a = total to secs
+b = total to ms
+mut sum <- 0
 for_each n in {1, 2, 3}
     sum <- _ + n
 end

@@ -24,7 +24,7 @@ the building session's to propose.
 - **Doors are the only way a script reaches outside itself.** Each is a procedure the host makes and names; Wax defines
   none (D11).
 - **A host gives a script doors only,** not ready-made values: a script gets what it needs through a door, once, at its
-  top level, as in `ws : _ = get_service("Workspace")` (D23).
+  top level, as in `ws = get_service("Workspace")` (D23).
 - **A door's name, and its narrowings' names, follow Wax's spelling,** checked when the host opens it (D24).
 - **A host can give its doors narrowings,** declared with the door, working exactly like Wax's own; an unknown one is
   refused at load time, with the door's real narrowings listed (D13, Unio D102).
