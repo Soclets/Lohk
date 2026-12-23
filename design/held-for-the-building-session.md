@@ -10,6 +10,7 @@ Answers to its questions, settled with Tankun one at a time, then sent in one me
   until it's built.
 - Its question 3, first half: `as` keeps a value's unit, and a unit or a limit after it is refused (D257).
   `d257_as_keeps_the_unit` is new, and fails until it's built.
+- Its question 2: `` handles {as `0`} `` (D259). `d259_handles_a_conversion` is new, and fails until it's built.
 - Not asked: `` "4.5" as `0.0` `` is allowed, failing with `not_a_number` (D258). `d258_text_as_any_number` is new, and
   fails until it's built. Today's message says it can't be done, and then that `as` turns text into a number.
 - `price <- _ * 105` runs out of a million steps before 2,000 multiplies, though the numbers stay under 220 words: is

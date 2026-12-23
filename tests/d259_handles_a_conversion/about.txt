@@ -1,0 +1,1 @@
+A handler group lists a conversion as `as` with its type, and the short form reaches it. D259, D110, D129.

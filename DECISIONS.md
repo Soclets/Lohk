@@ -7611,7 +7611,7 @@ or a `floor`, and tests d022 and d172 already have a `round`. Unio D178 turned `
 round. So they're asked about again, and aren't in the standard yet. (Settled by D248: `as.floor` and the rest.)
 
 **Not decided.** How rounding is written (settled by D248). How tightly `as` binds (settled by D249). How a message shows code with backticks in it. How a
-group's `handles { … }` lists a conversion (D129).
+group's `handles { … }` lists a conversion (D129; settled by D259).
 
 **Weighed.**
 - The spaced ` : ` alone (D245). `hp : 0` is a space away from `Enemy{hp: 0}`, and `-> false` reads as the answer.
@@ -7987,3 +7987,36 @@ speed = "fast" as `0.0` ?? 1.0
 **Why this won.** No kind of number is left out.
 
 **Tankun's words.** Asked "Allow it?", the owner chose: "Y"
+
+## D259. `handles` lists a conversion as `as` with its type
+
+2026-12-23.
+
+**Chosen.**
+
+> **`handles` lists each thing the way it's used, without the values.**
+
+```
+group.handler bad_answer
+    handles {as `0`}
+    _::use_one
+        case not_an_int
+            show_msg("That's not a number, so I'll use 1")
+            instead 1
+    end
+end
+
+guess = answer as `0` ?? _::use_one
+```
+
+- **`load_level("cave")` is listed as `load_level`, and `` answer as `0` `` as `` as `0` ``.** This replaces D129's
+  built-in as `be.Int`, which went with D247.
+- **The full form works with nothing listed,** as `bad_answer::use_one` (D110).
+
+**Weighed.**
+- A bare `as`. Each type fails in its own way, a whole number with `not_an_int` and an exact one with `not_a_number`, so
+  it wouldn't say what the group handles. The cost is that a group for every kind of number lists each.
+
+**Why this won.** One rule lists a procedure and a conversion alike.
+
+**Tankun's words.** Asked "Take it?", the owner chose: "Y"
