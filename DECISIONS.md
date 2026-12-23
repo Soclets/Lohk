@@ -8020,3 +8020,34 @@ guess = answer as `0` ?? _::use_one
 **Why this won.** One rule lists a procedure and a conversion alike.
 
 **Tankun's words.** Asked "Take it?", the owner chose: "Y"
+
+## D260. A symbol that uses its pieces' meanings needs them to mean that everywhere
+
+2026-12-23.
+
+**Chosen.** A rule for designing Wax, the same as Friend's (Friend D30):
+
+> **If a symbol's meaning uses the meaning of its pieces, each piece must mean that wherever else it's used. If it
+> doesn't, the pieces mean nothing in it. Either way, a piece doesn't have to exist by itself.**
+
+The test is to say the symbol in words, and see whether a piece shows up in what was said.
+
+- **`!=` and `>=` would break it.** `!=` is "not equal", and in Wax `!` lists failures (D44) and `=` makes a name (D237).
+  Wax already writes `not_eq` and `at_least` (Unio D17, D190).
+- **Every symbol of several characters Wax has passes:** `<-` is "put into", `|>` "pass along", `::` "from the set", `??` "or
+  else use" and `**` "to the power of", and none of them uses a piece.
+- **Nothing in Wax changes.**
+
+**Where it comes from.** Tankun came up with it in Cyborg's design session on 2026-12-17, seeing that `!=` reads as "not
+equal", which makes `!` mean "not", while `! {…}` lists failures. It was never given a number there. Its first wording,
+"read either as one picture or as its parts", didn't say who decides which; saying it in words does.
+
+**Weighed.**
+- No rule, as until now. Wax followed it without having it, so nothing would have stopped a later symbol from breaking it.
+
+**Why this won.** It's the reason behind choices Wax had already made.
+
+**Tankun's words.** Tankun: "Does Friend and Wax have Cyborg's symbol seeing rule, it's related to shit like `->` and `!=`"
+Tankun: "`'a'` is two, though" Tankun: ""If a symbol's meaning uses the meaning of its pieces, those pieces must mean that
+everywhere. If it doesn't, the pieces mean nothing in it." Also, it doesn't force us to have a separate of that piece"
+Asked "Take it like that, for Friend and Wax both?", the owner chose: "Y. And I have another before going back to Wx"
