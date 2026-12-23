@@ -2,17 +2,22 @@
 
 ## Ready to send to Wax Ngin1 Claude (2026-12-23), held by Tankun: "save, not yet. Let me see Friend snippet"
 
-All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, and there's one more
-thing we found. D254 to D259 are pushed, each with a test except D254:
+All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, there's one more
+thing we found, and one thing from yesterday changes. D254 to D262 are pushed, with tests where there's something to test:
+
+0. **Types go by their names again: D262.** `hp : Int`, `loot : List<Text>[len.max: 3]`, `proc is_alive(enemy : Enemy) ->
+   Bool`, and `answer as Int`. The backticks go (D245, D247). Everything else from D235 to D253 stays, names without types
+   and `as` included. 120 test lines were rewritten, each converting back exactly, so those tests fail until it's built.
+   The spelling from before D245 is in git. An old backticked type is refused, with its name as the fix.
 
 1. **`HugeDecimal` and your choice 8: D254.** Past 34 digits, an exact number grows in front of the point and rounds only
    behind it. `HugeDecimal` goes. Measure it first against D251's 5%, with today's build as the "before". If it doesn't
    pass, send me the numbers.
-2. **`handles`: D259.** List a conversion as it's used, `` handles {as `0`} ``.
+2. **`handles`: D259.** List a conversion as it's used, `handles {as Int}`.
 3. **Units and limits: D257 and D256.** `as` keeps a value's unit, and a unit or limit after it is refused. Exact numbers
    take limits like any other.
 4. **`1_000_000`: D255.** Wanted, in groups of three. Today's message takes `_000_000` for a unit.
-5. **Not on your list: D258.** `` "4.5" as `0.0` `` is refused today, and its message contradicts itself. Text can now be
+5. **Not on your list: D258.** Reading `"4.5"` as a `Float` is refused today, and its message contradicts itself. Text can now be
    read as any kind of number.
 
 Your other choices are fine as they are, and so are your draft wordings. The wordings for a `Decimal`'s 34 digits will need
@@ -20,6 +25,8 @@ to follow D254.
 
 One question: multiplying a whole number by 105 in a loop ran out of a million steps before 2,000 rounds, though it never
 passed 220 words. Is big-number work counted in bytes, not one step per 64 units?
+
+D260 and D261 are design rules, with nothing to build. Whether `goblin.hp` keeps its dot is still being settled.
 
 Tankun still doesn't want to try a build, so please don't install anything.
 

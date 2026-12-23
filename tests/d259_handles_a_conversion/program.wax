@@ -1,4 +1,4 @@
-proc load_level(name `""`) `0` ! {not_found}
+proc load_level(name : Text) -> Int ! {not_found}
     if name eq "cave"
         return 5
     else
@@ -7,7 +7,7 @@ proc load_level(name `""`) `0` ! {not_found}
 end
 
 group.handler bad_answer
-    handles {as `0`, load_level}
+    handles {as Int, load_level}
     _::use_one
         case not_an_int
             show_msg("That's not a number, so I'll use 1")
@@ -18,7 +18,7 @@ group.handler bad_answer
 end
 
 answer = "banana"
-guess = answer as `0` ?? _::use_one
-again = "7" as `0` ?? _::use_one
+guess = answer as Int ?? _::use_one
+again = "7" as Int ?? _::use_one
 level = load_level("swamp") ?? _::use_one
 show_msg("{guess} {again} {level}")

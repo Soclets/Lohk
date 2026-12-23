@@ -1,8 +1,8 @@
 kinds.proc spawn
-    spawn(kind `""`)
+    spawn(kind : Text)
         show_msg("A {kind} appears")
     end
-    spawn.boss(kind `""`)
+    spawn.boss(kind : Text)
         show_msg("The boss {kind} appears!")
     end
 end

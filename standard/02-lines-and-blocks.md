@@ -46,14 +46,14 @@ where `opening line` is the block's first line and `body` its statements.
   `\\ otherwise`, `\\ proc heal`, `\\ record Enemy`, `\\ one_of Event`, `\\ kinds.proc spawn`,
   `\\ group.handler level_failed`, `\\ spawn.boss`, `\\ _::start_over` or `\\ comment old_scoring`: what the block is,
   with its name when it has one (D102).
-- **A line that makes a name can end in a `\\` note giving the name's type,** as `` potions = stock[key: "potion"] ?? 0
-  \\ `0` ``. It's coloured like a comment, changes nothing, and is checked, so a wrong one is refused. The editor's
+- **A line that makes a name can end in a `\\` note giving the name's type,** as `potions = stock[key: "potion"] ?? 0
+  \\ Int`. It's coloured like a comment, changes nothing, and is checked, so a wrong one is refused. The editor's
   "Type notes" setting writes them: off (the default), where the value doesn't show the type, or on every name (D208).
 - **An `end` at the wrong depth is refused** (D20).
 - **A missing `end` is reported naming the block it should close,** as in "the `while` on line 3 has no `end`" (D20).
 
 ```
-proc on_hit(amount `0`)
+proc on_hit(amount : Int)
     for_each enemy in enemies
         if amount > enemy.hp
             show_msg("{enemy.name} falls")
@@ -76,8 +76,8 @@ other indentation is refused, with the corrected line as the fix (D106).
 
 - **Spacing is fixed,** as Unio's table has it (Unio's standard, chapter 2), with one space on each side of operators,
   `!` included, and none inside brackets; a mistake is refused with the corrected line as the fix
-  (D63, Unio D98, D100). A type has no `:` in front of it, as `` name `""` `` (D247), and a `:` giving a value has
-  no space before it, as `by: 10` and `name: "Gob"` (D228).
+  (D63, Unio D98, D100). A `:` before a type has a space on each side, as `name : Text` (D262), and one giving a value has
+  none before it, as `by: 10` and `name: "Gob"` (D228).
 - **`//` comments to the end of the line,** with one space before it after code, as `x = 1 // hi`; `x = 1// hi` is
   refused, with the spaced line as the fix (D63, D91, Unio D74).
 - **A comment on a line of its own is indented like the line after it,** inside an open bracket too (D63, D91, Unio
@@ -98,9 +98,9 @@ Each bracket has one job (D228, D232):
 
 | Bracket | Its job | As |
 |---|---|---|
-| `( )` | a procedure's parameters, and its arguments at a call | `` proc heal(hp `0`) ``, `heal(10)` |
-| `{ }` | the parts of something, listed: a list's items, a record's or a case's values or fields, pairs, and names taken back out | `{1, 2, 3}`, `Enemy{name: "Gob"}`, `` hurt{amount `0`} ``, `case hurt{amount}`, `labels {amount as by}` |
-| `[ ]` | right after something, which one exactly, by labelled values: a new name's or a type's limits, or a value's part | `mut hp[min: 0] <- 30`, `` hp `0`[min: 0] ``, `xs[pos: 1]` |
+| `( )` | a procedure's parameters, and its arguments at a call | `proc heal(hp : Int)`, `heal(10)` |
+| `{ }` | the parts of something, listed: a list's items, a record's or a case's values or fields, pairs, and names taken back out | `{1, 2, 3}`, `Enemy{name: "Gob"}`, `hurt{amount : Int}`, `case hurt{amount}`, `labels {amount as by}` |
+| `[ ]` | right after something, which one exactly, by labelled values: a new name's or a type's limits, or a value's part | `mut hp[min: 0] <- 30`, `hp : Int[min: 0]`, `xs[pos: 1]` |
 | `< >` | a generic's types | `Maybe<Enemy>` |
 
 Two jobs are exceptions to this, written with no mark (D230):

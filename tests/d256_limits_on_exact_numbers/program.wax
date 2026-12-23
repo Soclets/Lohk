@@ -1,8 +1,8 @@
 record Shop
-    till `exactly 0.0`[min.clamp: 0]
+    till : Decimal[min.clamp: 0]
 end
 
-proc after_tax(price `exactly 0.0`) `exactly 0.0`[min: 0]
+proc after_tax(price : Decimal) -> Decimal[min: 0]
     return price * 1.07
 end
 

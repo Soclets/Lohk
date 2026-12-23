@@ -1,6 +1,6 @@
 mut hp <- 10
 
-proc heal(amount `0`, times `0`)
+proc heal(amount : Int, times : Int)
     labels {amount as by, times as times}
     defaults {times: 1}
     hp <- hp + amount * times

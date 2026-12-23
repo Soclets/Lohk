@@ -7538,6 +7538,8 @@ proc find(name : "", enemies : {Enemy}) -> Maybe<Enemy>
 **Tankun's words.** The sketch and the idea, has code. Tankun: "What do you think would be better? spaced or just bare
 space" Asked "Take it, spaced?", the owner chose: "Y"
 
+(Undone by D262: a type is written by its name again.)
+
 ## D246. Units cancel when dividing by a rate, and bare `frames` are refused where a fixed time is needed
 
 2026-12-22.
@@ -7631,6 +7633,8 @@ confused." "Can we remove `->`? And use Friend's modified bracket rule?" "We nee
 
 (Looked at again the same day: a spaced ` : ` beside the backticks, as `` hp : `0` ``. It would mark a type twice and give `:`
 a second job. Kept without, Tankun: "keep it like that. But honestly? `return enemy.hp > 0` bugs me")
+
+(Changed by D262: types go by their names, after ` : ` and `->`, with no backticks. `as` stays, as `answer as Int`.)
 
 ## D248. `a as b` gives `a` in the form `b`, one rule for labels and types, with rounding after a dot
 
@@ -8079,3 +8083,63 @@ Asked "Take it like that, for Friend and Wax both?", the owner chose: "Y. And I 
 fuck! Wait, would the second work?" Tankun: "Allowed doesn't mean we to take it, though. And wait, honestly? I think I was
 worrying about `!=` and ` ! {}` too much. They're clearly not the same thing. So, maybe that rule will work, but we just have
 to add that we're not forced to use what's allowed" Asked "Take the two, for Friend and Wax both?", the owner chose: "Y"
+
+## D262. A type is written by its name, after ` : ` and `->`, and only where there's no value to see it from
+
+2026-12-23.
+
+**Chosen.**
+
+> **You write a type only where there's no value to see it from.**
+
+```
+record Enemy
+    name : Text
+    hp : Int[min.clamp: 0]
+    loot : List<Text>[len.max: 3]
+
+    proc take_damage(mut enemy : Enemy, amount : Int)
+        enemy.hp <- _ - amount
+    end
+
+    proc is_alive(enemy : Enemy) -> Bool
+        return enemy.hp > 0
+    end
+end
+
+proc roll_dice -> Int
+proc load_level(name : Text) -> Int ! {not_found}
+
+// names stay as they are: no types
+max_hp = 30
+mut gold[min: 0] <- 100
+
+guess = answer as Int ?? 0
+whole = 2.75 as.floor Int
+```
+
+- **Types go by their names:** `Int`, `Float`, `Decimal`, `Text`, `Bool`, `List<Text>`, `Array<Int>[len: 64]`,
+  `Dict<key: Text, value: Int>` (D31), `Maybe<Enemy>`, and a script's own.
+- **A spaced ` : ` stands before one, on a parameter and a field,** and `->` before what comes out. A tight `:` still gives a
+  value, as `Enemy{hp: 0}`, and one written for the other is refused (D261).
+- **A name never has a type** (D239). `hp : Int = 30` is refused, since the 30 shows it.
+- **After `as`, a type goes by its name too,** in a `\\` type note (D208), a host's description (D190) and `handles`
+  (`handles {as Int}`, D259) as well. What D248 to D250 and D257 say of `as` stands.
+
+This undoes D245, and D247 but for `as`.
+
+**Not decided.** How a number's unit is written in a type. Until it is, it's `Float[unit: secs]`, as before D245 (D111).
+
+**Weighed.**
+- The plainest value in backticks, as `` hp `0` `` (D247). It names no types, but has to be explained before it can be read,
+  and Tankun couldn't get past how it looks.
+- Whole words, as `procedure take_damage(mutable enemy : Enemy, amount : Integer)`. Clearer to a beginner, but Tankun wants
+  Wax quick to write, and it already shortens such words, as `len`, `pos` and `elif`.
+- The costs: seven names to learn, and what Ngin1 built for backticks the day before goes. The rest of that work stays.
+
+**Why this won.** It can be read by someone who has never seen Wax, messages already use these names (D242), and Friend
+writes them the same way (Friend D34).
+
+**Tankun's words.** The message turning the backticks down, has code. Tankun: "Shit, would the hard work from yesterday's impl
+be undone fully?" Tankun: "Wait, so how would the `proc` and vars be written now?" Asked "Take it like this?", the owner
+chose: "Y"

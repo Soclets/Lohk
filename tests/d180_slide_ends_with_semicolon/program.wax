@@ -1,13 +1,13 @@
-proc doubled(n `0`) `0`
+proc doubled(n : Int) -> Int
     return n * 2
 end
 
-proc after_armor(damage `0`, armor `0`) `0`
+proc after_armor(damage : Int, armor : Int) -> Int
     labels {armor as minus}
     return max(damage - armor, 0)
 end
 
-proc as_label(damage `0`) `""`
+proc as_label(damage : Int) -> Text
     return "-{damage} hp"
 end
 

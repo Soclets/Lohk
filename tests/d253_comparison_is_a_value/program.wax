@@ -1,12 +1,12 @@
 record Enemy
-    hp `0`
+    hp : Int
 end
 
-proc is_alive(enemy Enemy) `false`
+proc is_alive(enemy : Enemy) -> Bool
     return enemy.hp > 0
 end
 
-proc show_door(is_open `false`)
+proc show_door(is_open : Bool)
     labels {is_open as open}
     show_msg("open: {is_open}")
 end

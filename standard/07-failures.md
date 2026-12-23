@@ -4,7 +4,7 @@ A failure is something a procedure can give back instead of its result, and ever
 with it, as in Unio (D22, Unio D23). Unio's standard, chapter 8, has the rules in full.
 
 ```
-guess = answer as `0` ?? 0
+guess = answer as Int ?? 0
 save(game) ?? ignore
 load_level(name) ?? crash
 best = load_best() otherwise
@@ -42,7 +42,7 @@ that doesn't match the body is refused, with the right list as the fix (D44, D45
 failures its host declares (D44).
 
 ```
-proc load_level(name `""`) Level ! {not_found, broken}
+proc load_level(name : Text) -> Level ! {not_found, broken}
     if not level_exists(name)
         fail not_found
     else
@@ -65,7 +65,7 @@ group.handler level_failed
         case broken
             instead 1
     end
-    _::start_at(level `0`)
+    _::start_at(level : Int)
         case not_found
             instead level
         case broken
@@ -85,7 +85,7 @@ end
 - **Each member is declared as `_::name`,** `_` being the group it's inside (D110, D179).
 - **`handles { … }`,** an optional first line, lists what the group is for, each the way it's used, without the values
   (D259): any procedure that can fail, the script's own, narrowed ones as `spawn.boss`, the host's doors and built-ins
-  (D129), and a conversion with its type, as `` as `0` ``. Right after one of them, `_::start_over` reaches into the groups that handle it, `_` being the group assumed from the
+  (D129), and a conversion with its type, as `as Int`. Right after one of them, `_::start_over` reaches into the groups that handle it, `_` being the group assumed from the
   call (D179); if two such groups both have that member, the short form is refused there (D110).
 - **The full form, `level_failed::start_over`, works anywhere** (D110). A `::` with nothing on its left is refused
   (D179).

@@ -1,5 +1,5 @@
 speed = ~0.1
-shown = speed as.shown `exactly 0.0`
-held = speed as.nearest `exactly 0.0`
+shown = speed as.shown Decimal
+held = speed as.nearest Decimal
 show_msg("{shown}")
 show_msg("{held}")

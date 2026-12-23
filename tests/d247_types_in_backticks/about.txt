@@ -1,1 +1,0 @@
-A type with a value in it goes in backticks, one made only of names doesn't, and what comes out follows the ( ). D247, D245.

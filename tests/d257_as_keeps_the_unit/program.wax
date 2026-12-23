@@ -1,7 +1,7 @@
 left = 5 secs
-smooth = left as `0.0`
+smooth = left as Float
 show_msg("{smooth}")
-whole = 2.5 secs as.floor `0`
+whole = 2.5 secs as.floor Int
 show_msg("{whole}")
 plain = left to secs
 show_msg("{plain}")

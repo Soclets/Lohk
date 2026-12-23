@@ -1,4 +1,4 @@
-proc load_level(name `""`) `0` ! {not_found, broken}
+proc load_level(name : Text) -> Int ! {not_found, broken}
     if name eq "cave"
         return 5
     elif name eq "ruin"
@@ -8,7 +8,7 @@ proc load_level(name `""`) `0` ! {not_found, broken}
     end
 end
 
-proc load_save(slot `""`) `0` ! {not_found}
+proc load_save(slot : Text) -> Int ! {not_found}
     if slot eq "slot1"
         return 7
     else

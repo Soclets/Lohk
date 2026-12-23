@@ -1,18 +1,18 @@
 record Pair<?A: any.type, ?B: any.type>
-    first ?A
-    second ?B
+    first : ?A
+    second : ?B
 
-    proc swapped(pair Pair<?A, ?B>) Pair<?B, ?A>
+    proc swapped(pair : Pair<?A, ?B>) -> Pair<?B, ?A>
         return Pair{first: pair.second, second: pair.first}
     end
 end
 
 one_of Result<?Value: any.type>
-    ok{value ?Value}
-    failed{reason `""`}
+    ok{value : ?Value}
+    failed{reason : Text}
 end
 
-proc describe(r `Result<0>`) `""`
+proc describe(r : Result<Int>) -> Text
     match r
         case ok{value}
             return "ok {value}"

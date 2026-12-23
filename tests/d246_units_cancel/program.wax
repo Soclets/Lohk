@@ -1,4 +1,4 @@
-proc show_wait<?U: time>(left `0.0 ?U`)
+proc show_wait<?U: time>(left : Float[unit: ?U])
     show_msg("{left to secs} seconds left")
 end
 

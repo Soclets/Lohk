@@ -3,29 +3,29 @@
 ## Definitions
 
 ```
-proc name(parameters) Type ! {failures}
+proc name(parameters) -> Type ! {failures}
     body
 end
 ```
 
 where `name` is the procedure's name, `parameters` its parameters separated by commas, `Type` the type it gives back,
-`failures` the failures it can give, and `body` its statements. `proc`, `!`, the brackets and `end` are written
+`failures` the failures it can give, and `body` its statements. `proc`, `->`, `!`, the brackets and `end` are written
 as they are (D20, D21, D45).
 
 ```
-proc on_hit(points `0`)
+proc on_hit(points : Int)
     score <- score + points
 end
 
-proc average(a `0.0`, b `0.0`) `0.0`
+proc average(a : Float, b : Float) -> Float
     return (a + b) / 2.0
 end
 ```
 
-- **Each parameter is its name and then its type,** as `` points `0` ``, in `( )` (D228, D247); a parameter with no
+- **Each parameter is its name, a spaced `:` and its type,** as `points : Int`, in `( )` (D228, D262); a parameter with no
   type is refused (D21, D81), and parameters aren't grouped: each gives its own type (D229).
-- **What comes out is written after the `( )`** whenever the procedure gives back a value, with nothing in front of it,
-  and left off when it gives back none (D81, D247).
+- **What comes out is written after `->`** whenever the procedure gives back a value, and left off when it gives back none
+  (D81, D262). A procedure that takes nothing has no `( )`, as `proc roll_dice -> Int`.
 - **`! {failures}` is written whenever the procedure can fail,** listing exactly what its body can fail with (D44, D45,
   D84).
 - **The line has no `:`** (D9).
@@ -41,7 +41,7 @@ A procedure can work on any type, written as a type parameter in `< >` right aft
 name, as `?Item`, marking a type that's filled in by each call (D161, from Cyborg D234 and D239):
 
 ```
-proc first<?Item: any.type>(items {?Item}) Maybe<?Item>
+proc first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>
     for_each item in items
         return Maybe.some{value: item}
     end
@@ -64,7 +64,7 @@ name = first({"Ann", "Bo"})       // ?Item is text
   maths and ordering on `?Item` (D166). Each call is checked: a type that doesn't meet it is refused at the call.
 
 ```
-proc largest<?Item: Number>(a ?Item, b ?Item) ?Item
+proc largest<?Item: Number>(a : ?Item, b : ?Item) -> ?Item
     if a > b
         return a
     else
@@ -83,7 +83,7 @@ end
 
 ```
 requirement Scored
-    proc score(item ?Self) `0`
+    proc score(item : ?Self) -> Int
 end
 ```
 
@@ -94,7 +94,7 @@ end
   accident.
 
 - **A procedure can be generic over a unit,** with a unit to be filled in, `?U`, after the number, rates
-  included: `` proc speed<?U: any.unit>(moved `0.0 ?U`, took `0.0 secs`) `0.0 ?U per secs` ``
+  included: `proc speed<?U: any.unit>(moved : Float[unit: ?U], took : Float[unit: secs]) -> Float[unit: ?U per secs]`
   (D218, D219). `any.unit` takes any unit, and a group's name, as `<?U: time>`, takes only that group's units (D219).
 
 - **A unit to be filled in is a span;** its point is `?U.point`, as `0.0 ?Dist.point` (D220, D121).
@@ -114,10 +114,10 @@ script gives its procedures narrowings in a `kinds` block, the word and its kind
 
 ```
 kinds.proc spawn
-    spawn(kind `""`)
+    spawn(kind : Text)
         ...
     end
-    spawn.boss(kind `""`)
+    spawn.boss(kind : Text)
         ...
     end
 end
@@ -192,7 +192,7 @@ Unio D25). A `defaults` line may follow it, giving a value for a labelled argume
 would write it (D42):
 
 ```
-proc heal(hp `0`, amount `0`, times `0`) `0`
+proc heal(hp : Int, amount : Int, times : Int) -> Int
     labels {amount as by, times as times}
     defaults {times: 1}
     return hp + amount * times

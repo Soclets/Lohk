@@ -1,0 +1,1 @@
+A type is written by its name, after a spaced : on parameters and fields and after -> for what comes out. D262, D31.

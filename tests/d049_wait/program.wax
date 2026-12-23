@@ -1,4 +1,4 @@
-proc countdown(start `0`)
+proc countdown(start : Int)
     mut n <- start
     while n > 0
         show_msg("{n}")

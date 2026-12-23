@@ -1,4 +1,4 @@
-proc largest<?Item: Number>(a ?Item, b ?Item) ?Item
+proc largest<?Item: Number>(a : ?Item, b : ?Item) -> ?Item
     if a > b
         return a
     else
@@ -6,7 +6,7 @@ proc largest<?Item: Number>(a ?Item, b ?Item) ?Item
     end
 end
 
-proc first<?Item: any.type>(items {?Item}) Maybe<?Item>
+proc first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>
     for_each item in items
         return Maybe.some{value: item}
     end

@@ -1,15 +1,15 @@
 record Enemy
-    name `""`
-    hp `0`[min: 0]
-    loot `{""}`[len.max: 3]
-    target Maybe<Enemy>
+    name : Text
+    hp : Int[min: 0]
+    loot : List<Text>[len.max: 3]
+    target : Maybe<Enemy>
 end
 
-proc is_alive(enemy Enemy) `false`
+proc is_alive(enemy : Enemy) -> Bool
     return enemy.hp > 0
 end
 
-proc count_alive(enemies {Enemy}) `0`
+proc count_alive(enemies : List<Enemy>) -> Int
     mut count <- 0
     for_each enemy in enemies
         if is_alive(enemy)
@@ -19,7 +19,7 @@ proc count_alive(enemies {Enemy}) `0`
     return count
 end
 
-proc price_of(prices `{"": 0}`, name `""`) `Maybe<0>`
+proc price_of(prices : Dict<key: Text, value: Int>, name : Text) -> Maybe<Int>
     price = prices[key: name] ?? 0
     if price eq 0
         return Maybe.none

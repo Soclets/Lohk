@@ -8,47 +8,32 @@ examples in Wax's syntax (README).
 
 ## Writing a type
 
-Where Wax needs a type, the plainest value of that type is written, in backticks. A type made only of names has none,
-since it can't be taken for a value (D245, D247):
-
-| Type | Written |
-|---|---|
-| a whole number | `` `0` `` |
-| a number written with a point | `` `0.0` `` |
-| an exact number | `` `exactly 0.0` `` |
-| text | `` `""` `` |
-| true or false | `` `false` `` |
-| a list of text, and an array of 64 whole numbers | `` `{""}` ``, `` `{0}`[len: 64] `` |
-| pairs, from text to whole numbers | `` `{"": 0}` `` |
-| a script's own type, a list of them, and a `Maybe` of one | `Enemy`, `{Enemy}`, `Maybe<Enemy>` |
-| names and a value together | `` `{"": Enemy}` ``, `` `Maybe<0>` `` |
+**A type is written only where there's no value to see it from** (D262, D239): on a procedure's parameters, after `->` for
+what comes out, and on a record's or a case's fields.
 
 ```
 record Enemy
-    name `""`
-    hp `0`[min: 0]
-    speed `0.0 px per secs`
-    loot `{""}`[len.max: 3]
-    target Maybe<Enemy>
+    name : Text
+    hp : Int[min: 0]
+    speed : Float[unit: px per secs]
+    loot : List<Text>[len.max: 3]
+    target : Maybe<Enemy>
 end
 
-proc find(name `""`, enemies {Enemy}) Maybe<Enemy>
-proc is_alive(enemy Enemy) `false`
+proc find(name : Text, enemies : List<Enemy>) -> Maybe<Enemy>
+proc roll_dice -> Int
+
+// a name never has one
+max_hp = 30
 ```
 
-- **A type after a name is what it holds; a type after `( )` is what comes out** (D247). Nothing goes in front of either.
-- **Types are written only where there's no value to show them:** a procedure's parameters and result, and a record's
-  or a case's fields. A name never has one (D239).
-- **Only the plainest value is allowed,** so `` hp `5` `` is refused, with `` hp `0` `` as the fix.
-- **Where a type has both names and a value, the backticks go round all of it** (D247).
-- **A unit follows the number, inside the backticks,** as `` `0.0 secs` ``. Limits follow the type, outside them, as
-  `` `0`[min: 0] ``.
+- **A spaced ` : ` stands before a type, and a tight `:` before a value,** as `Enemy{hp: 0}`. One written for the other is
+  refused, with the right one as the fix (D261, D262).
+- **A type with more than one blank to fill in labels each one,** as `Dict<key: Text, value: Int>`; one with a single
+  blank, as `List<Text>`, doesn't (D31).
+- **A type's limits follow it in `[ ]`,** as `Int[min: 0]` (D107).
 
-The names below, as `Int` and `Text`, are for talking about types, here and in messages (D242), and aren't written for a
-type in a script.
-
-**Not decided:** how a `HugeDecimal` is written, if D254 doesn't go in; how a message shows code that has
-backticks in it.
+**Not decided:** how a number's unit is written in a type. Until it is, it's `Float[unit: secs]`, as D111 has it.
 
 ## The types
 
@@ -70,7 +55,7 @@ backticks in it.
 - **A number with a point is a `Float`, and one without is an `Int`** (Unio D180), so a worked-out type is never in
   doubt for a literal: `speed = 2.0` makes a `Float`. One that can't be stored exactly is refused, and is written
   `~4.99` where close is enough, or `exactly 4.99` where it must be exact, which makes a `Decimal` (D240).
-- **`Int` and `Float` don't mix quietly:** `` (lives as `0.0`) * speed `` (Unio D162, D247), with a unit or without, so
+- **`Int` and `Float` don't mix quietly:** `(lives as Float) * speed` (Unio D162, D247), with a unit or without, so
   `wait(2 secs)` is refused where `wait` takes `0.0 secs`, with `wait(2.0 secs)` as the fix (D227).
 - **A `Decimal` counts in tens,** so `0.1` is exactly 0.1. It holds 34 digits; past them it rounds, nearest with ties
   to even, and `/` rounds the same way. It never shows `~`, since what it shows is always exactly what it holds (D124).
@@ -81,7 +66,7 @@ backticks in it.
   and a `Decimal` into a `HugeDecimal`. Every other way is written with `as` and
   can fail (D247), and a `Float` mixes quietly with none of them (D116).
 - **`exactly` in front of a written number makes it a `Decimal`,** exactly as written: `mut gold <- exactly 4.99`. It
-  goes only in front of a number written out; one already in a name is turned into a `Decimal` with `` as `exactly 0.0` `` (D240, D247).
+  goes only in front of a number written out; one already in a name is turned into a `Decimal` with `as Decimal` (D240, D247).
 - **A number written with a point is a `Decimal` or `HugeDecimal` where one is wanted,** exactly as written, the other
   side of an operator included, so `gold + 0.5` and `gold > 0.5` just work with `gold` a `Decimal` (D116,
   D119).
@@ -188,7 +173,7 @@ An inexact ratio is written with `~`, as a `Float` is.
 ## Ranged numbers
 
 Every kind of number can be given a lowest and a highest value (D107, D256), right after a name (D239), or as a type's
-settings where a type is written, as `` hp `0`[min: 0] `` in a record:
+settings where a type is written, as `hp : Int[min: 0]` in a record:
 
 ```
 mut gold[min: 0] <- 0
@@ -214,10 +199,10 @@ For edges only known while the script runs, `clamp` does the same to one value (
 
 ```
 record Enemy
-    name `""`
-    hp `0`
-    x `0.0`
-    y `0.0`
+    name : Text
+    hp : Int
+    x : Float
+    y : Float
 end
 
 mut goblin <- Enemy{name: "Goblin", hp: 30, x: 0.0, y: 0.0}
@@ -243,10 +228,10 @@ value of the type as its first parameter, and called only with `|>` after such a
 
 ```
 record Enemy
-    name `""`
-    hp `0`
+    name : Text
+    hp : Int
 
-    proc is_alive(enemy Enemy) `false`
+    proc is_alive(enemy : Enemy) -> Bool
         return enemy.hp > 0
     end
 end
@@ -261,7 +246,7 @@ alive = goblin |> is_alive
 - **Two types can each have a method of the same name,** as `size` on `Enemy` and on `Tree`, since a method is only
   ever reached through a value of its type.
 - **A method that changes its value marks its first parameter `mut`,** as
-  `` proc take_damage(mut enemy Enemy, amount `0`) ``. Inside, it's a mutable variable; when the method ends, its value goes back into the variable it was called
+  `proc take_damage(mut enemy : Enemy, amount : Int)`. Inside, it's a mutable variable; when the method ends, its value goes back into the variable it was called
   on, which must be mutable, as for `bag |> add("Gem")` (D165, Unio D77). A top-level variable can't be lent this way to a
   method that also reaches it directly (D165, as D69).
 - **It also works on a field or a list item of a mutable variable,** as `enemies[pos: 1] |> take_damage(12)`, wherever a
@@ -285,7 +270,7 @@ stock[key: "potion"] <- 4
 potions = stock[key: "potion"] ?? 0
 ```
 
-- **A `Dict` holds values looked up by key,** each key once, its type written as one pair, `{"": 0}` (D245). `Dict` is
+- **A `Dict` holds values looked up by key,** each key once, its type written `Dict<key: Text, value: Int>` (D31). `Dict` is
   short for dictionary (D32).
 - **Its literal writes the keys as values,** and `{:}` is an empty one; the same key twice in one literal is refused
   (D32, D73).
@@ -312,8 +297,8 @@ end
 ```
 one_of Event
     idle
-    hurt{amount `0`}
-    healed{amount `0`, by `""`}
+    hurt{amount : Int}
+    healed{amount : Int, by : Text}
 end
 
 mut last <- Event.hurt{amount: 5}
@@ -321,7 +306,7 @@ mut last <- Event.hurt{amount: 5}
 
 - **`one_of` declares a type whose value is exactly one of its cases,** listed one per line, closed with `end`; one with no
   cases is refused, since no value of it could exist (D35, D36, D93).
-- **A case may carry values, named in `{ }`,** declared as `` hurt{amount `0`} `` and built as a record is (D27, D35,
+- **A case may carry values, named in `{ }`,** declared as `hurt{amount : Int}` and built as a record is (D27, D35,
   D231).
 - **A case is written as a narrowing of its type,** as `Event.hurt{amount: 5}` and `State.idle`; one the type doesn't
   have is refused at load time (D35, Unio D41).
@@ -379,7 +364,7 @@ show_msg("Correct! You got it in {tries} tries")
   a calculation or a call; a name, field or fact that doesn't exist is refused at load time (D12, D28, Unio D29).
 - **Every value shows as it's written in Wax,** a list, record, `Dict` or `one_of` included, with text inside in its
   quotes and a `Float` with its `~` when it isn't exact: `"{bag}"` with `{"Gem", "Key"}` shows `{"Gem", "Key"}`, and
-  `` as `""` `` gives the same (D100, D247, Unio D155).
+  `as Text` gives the same (D100, D247, Unio D155).
 - **`{newln}` and `{tab}` give a line break and a tab,** built-in names filled in like any other, as
   `"Game over{newln}Score: {score}"`; no name can be `newln` or `tab` (D71, D118). They exist only in braces, so the
   text holding just a line break is `"{newln}"`, as in `save |> split(by: "{newln}")` (D129).
@@ -400,22 +385,22 @@ show_msg("Speed: {speed, places: 2}")       // Speed: 0.30
 `labels {amount as by}` (chapter 4). If `b` is a type, that's what it's turned into (D247, D248):
 
 ```
-guess = answer as `0` ?? 0
-speed = lives as `0.0`
-cost = answer as `exactly 0.0` ?? exactly 0.0
+guess = answer as Int ?? 0
+speed = lives as Float
+cost = answer as Decimal ?? exactly 0.0
 ```
 
 - **`as` has no place in maths' order, so maths next to it needs brackets** (D249, Unio D72), as `to` does (D149):
-  `` speed * (lives as `0.0`) `` and `` (a + b) as.floor `0` ``. Without them it's refused, with both ways to write it.
+  `speed * (lives as Float)` and `(a + b) as.floor Int`. Without them it's refused, with both ways to write it.
   Comparisons come after `as`, a `-` in front goes before it, and `??` belongs to what's right before it (Unio D81), so
   none of those need any.
-- **`as` changes the type of number and leaves its unit alone** (D257, D227): with `left` as `5 secs`, `` left as `0.0` ``
+- **`as` changes the type of number and leaves its unit alone** (D257, D227): with `left` as `5 secs`, `left as Float`
   is `5.0 secs`. A unit is taken off with `to`, as `left to secs`, and put on by multiplying, as `count * 1 secs`. A unit
   or a limit after `as` is refused; a limit goes on the name (D239).
 - **Text can be read as any kind of number** (D258). Read as a whole number it fails with `not_an_int` when it isn't one
   (D187), and as a number with a point or an exact one with `not_a_number`, one too big for a `Float` included. A number
   a `Float` can't hold exactly, as `"0.1"`, gives the nearest one, shown as `~0.1`.
-- **Text read as `` `false` `` gives `true` for `"true"` and `false` for `"false"`,** and fails with `not_a_bool` on any
+- **Text read as `Bool` gives `true` for `"true"` and `false` for `"false"`,** and fails with `not_a_bool` on any
   other text (D101).
 - **Any value can be turned into text,** shown as it's written (D100).
 - **The new number types take these operations** (D127):
@@ -434,18 +419,18 @@ cost = answer as `exactly 0.0` ?? exactly 0.0
 - **Between the number types,** `as` converts every way that isn't automatic (D126): into a `Decimal` from a `HugeDecimal`, rounding to 34 digits; and into a
   `Float` from a decimal, to the nearest `Float`.
 - **A number written with a point says how it's turned into a whole number,** after a dot (D248, Unio D178), and a bare
-  `` 2.75 as `0` `` is refused, with a message listing them:
+  `2.75 as Int` is refused, with a message listing them:
 
   | Written | Which way | 2.75 | -2.75 | 2.5 |
   |---|---|---|---|---|
-  | `` as.floor `0` `` | down | 2 | -3 | 2 |
-  | `` as.ceil `0` `` | up | 3 | -2 | 3 |
-  | `` as.trunc `0` `` | the end cut off | 2 | -2 | 2 |
-  | `` as.nearest `0` `` | the nearest, halves away from zero | 3 | -3 | 3 |
-  | `` as.nearest.even `0` `` | the nearest, halves to the even one | 3 | -3 | 2 |
+  | `as.floor Int` | down | 2 | -3 | 2 |
+  | `as.ceil Int` | up | 3 | -2 | 3 |
+  | `as.trunc Int` | the end cut off | 2 | -2 | 2 |
+  | `as.nearest Int` | the nearest, halves away from zero | 3 | -3 | 3 |
+  | `as.nearest.even Int` | the nearest, halves to the even one | 3 | -3 | 2 |
 
-- **A number written with a point says how it's turned into an exact one** (D250, D126): `` as.shown `exactly 0.0` `` takes
-  the number it shows, so `~0.1` gives exactly `0.1`, and `` as.nearest `exactly 0.0` `` the nearest to what it holds,
-  0.10000000000000000555…. A bare `` as `exactly 0.0` `` on one is refused, with a message listing both.
+- **A number written with a point says how it's turned into an exact one** (D250, D126): `as.shown Decimal` takes
+  the number it shows, so `~0.1` gives exactly `0.1`, and `as.nearest Decimal` the nearest to what it holds,
+  0.10000000000000000555…. A bare `as Decimal` on one is refused, with a message listing both.
 
 - **Any other conversion is refused,** as text into a list, or an `Int` into a `Bool` (D101).

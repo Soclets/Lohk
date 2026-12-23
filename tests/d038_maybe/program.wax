@@ -1,4 +1,4 @@
-proc first_above(scores `{0}`, limit `0`) `Maybe<0>`
+proc first_above(scores : List<Int>, limit : Int) -> Maybe<Int>
     for_each score in scores
         if score > limit
             return Maybe.some{value: score}

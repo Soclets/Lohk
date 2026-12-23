@@ -1,12 +1,12 @@
 lives = 3
 speed = 1.5
-moved = speed * (lives as `0.0`)
-whole = (1.25 + 1.5) as.floor `0`
-if lives as `0.0` > speed
+moved = speed * (lives as Float)
+whole = (1.25 + 1.5) as.floor Int
+if lives as Float > speed
     show_msg("{moved} {whole}")
 end
-read = "5" as `0` ?? 7
-unread = "banana" as `0` ?? 7
-music_on = "false" as `false` ?? true
-label = lives as `""`
+read = "5" as Int ?? 7
+unread = "banana" as Int ?? 7
+music_on = "false" as Bool ?? true
+label = lives as Text
 show_msg("{read} {unread} {music_on} {label}")

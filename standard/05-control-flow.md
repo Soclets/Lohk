@@ -34,7 +34,7 @@ compare = x > 5
 `return` works the same way. It gives back the answer, not the number that was compared:
 
 ```
-proc is_alive(enemy Enemy) `false`
+proc is_alive(enemy : Enemy) -> Bool
     // true with hp at 30, false with hp at 0
     return enemy.hp > 0
 end
