@@ -63,6 +63,9 @@ backticks in it.
 | `List<T>` | a list of `T`s, with an optional most it may hold, `len.max` (Unio D167) | `Vec` |
 | `Array<T>[len: n]` | exactly `n` `T`s (Unio D167) | `Vec` |
 
+- **`_` can split a number into groups of three digits,** counted leftwards from its end or its point, as `1_000_000` and
+  `exactly 1_250_000.50`. It's only spelling, as in a name, so `1_000_000` is `1000000` (D255). Any other grouping is
+  refused, with the right one as the fix. Wax shows numbers without it, and text such as `"1_000"` isn't a number.
 - **A number never starts with a leading zero,** as `007`; `0` itself and `0.5` are fine (D93).
 - **A number with a point is a `Float`, and one without is an `Int`** (Unio D180), so a worked-out type is never in
   doubt for a literal: `speed = 2.0` makes a `Float`. One that can't be stored exactly is refused, and is written

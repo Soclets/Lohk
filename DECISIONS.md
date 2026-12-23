@@ -7855,3 +7855,39 @@ up only digits behind the point, on numbers so big that nobody misses them.
 
 **Tankun's words.** Tankun: "Why not keep?" "No, like promotion" "Wait, didn't you just say it wasn't exact?" "What abt
 absurd game money?" Asked "Take it?", the owner chose: "Y"
+
+## D255. A number can be spelled with `_` between groups of three digits
+
+2026-12-23.
+
+**Chosen.**
+
+```
+max_gold = 1_000_000
+price = exactly 1_250_000.50
+```
+
+- **It's only spelling:** `1_000_000` is the same number as `1000000`, and nobody has to split one.
+- **Groups of three,** counted leftwards from the number's end or its point. `10_00_000` is refused, with `1_000_000` as
+  the fix.
+- **Only in a script.** Wax shows numbers without it, and text such as `"1_000"` still isn't a number.
+- **`_` gets no new job by this.**
+
+> **`_` means the one Wax assumes. Inside a name or a number, it's only spelling, like a letter.**
+
+  `show_msg` is one word, and `1_000_000` one number, as the dot in `4.99` isn't the one in `goblin.hp`. This is how D24
+  and D179 already had it.
+
+**Not decided.** `_` behind the point.
+
+**Weighed.**
+- Leaving it out. D243's example used it by a slip, and Wax refused it. But `1000000` and `10000000` look alike, and
+  whole numbers now grow to any size (D243).
+- Groups of any size. `1_0000` could be a typo for `10_000` or `1_000`. The cost is that India's `10,00,000` can't be
+  written its own way.
+- One rule for both, `_` stands for something left out. It was two rules joined by a vague one. Tankun turned it down.
+
+**Why this won.** Big numbers can be read at a glance, and nothing about `_` changes.
+
+**Tankun's words.** Tankun: "Right, it's isn't reslly a separate thing. It's just the same thing. Holy fuck, because
+"show_msg". That `_` is in the name" Asked "Allow it, in groups of three?", the owner chose: "Y"
