@@ -8051,3 +8051,31 @@ equal", which makes `!` mean "not", while `! {…}` lists failures. It was never
 Tankun: "`'a'` is two, though" Tankun: ""If a symbol's meaning uses the meaning of its pieces, those pieces must mean that
 everywhere. If it doesn't, the pieces mean nothing in it." Also, it doesn't force us to have a separate of that piece"
 Asked "Take it like that, for Friend and Wax both?", the owner chose: "Y. And I have another before going back to Wx"
+
+(Changed by D261: spaces are part of a symbol, so `!=` and `>=` are allowed by this rule, and still not taken.)
+
+## D261. Spaces are part of a symbol, and being allowed isn't being taken
+
+2026-12-23.
+
+**Chosen.** Wax takes the same two lines as Friend (Friend D32), beside D260:
+
+> **1. A symbol is its marks and the spaces it's written with. If either is different, it's a different symbol, as long as
+> mixing them up is always refused.**
+>
+> **2. Allowed doesn't mean taken. A symbol still has to be the clearest way to say the thing.**
+
+- **Nothing in Wax changes.** `!=` and `>=` are allowed by D260 now, and Wax keeps `not_eq` and `at_least` (Unio D17, D190).
+- **Types stay in backticks with nothing in front** (D247). A spaced ` : ` is allowed again by this, and isn't taken.
+
+**Weighed.**
+- Leaving spaces out of the rule. Then the `!` in `!=` would count as the one in ` ! {…}`, and Tankun finds them clearly
+  different.
+- The cost: D260 will rarely refuse anything now, so choosing well is left to the second line.
+
+**Why this won.** A rule says what's possible, and choosing stays with Tankun.
+
+**Tankun's words.** Tankun: "Or... We allow space in that design rule. ` :` should work, and... `!=` and ` ! ` would work too,
+fuck! Wait, would the second work?" Tankun: "Allowed doesn't mean we to take it, though. And wait, honestly? I think I was
+worrying about `!=` and ` ! {}` too much. They're clearly not the same thing. So, maybe that rule will work, but we just have
+to add that we're not forced to use what's allowed" Asked "Take the two, for Friend and Wax both?", the owner chose: "Y"
