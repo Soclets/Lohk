@@ -4,4 +4,4 @@ best = {3, 12, 7}
 stock = {"sword": 1}
 empty = {}
 unused saved = tries
-show_msg("{tries} {best.len} {stock.len} {empty.len}")
+show_msg("{tries} {best'len} {stock'len} {empty'len}")

@@ -8,7 +8,7 @@ record Player
     kills : Int
 
     proc score(p : Player) -> Int
-        return p.kills * 10
+        return p'kills * 10
     end
 end
 
@@ -18,7 +18,7 @@ record Item
     price : Int
 
     proc score(i : Item) -> Int
-        return i.price
+        return i'price
     end
 end
 

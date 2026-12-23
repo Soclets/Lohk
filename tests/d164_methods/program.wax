@@ -3,11 +3,11 @@ record Enemy
     hp : Int
 
     proc is_alive(enemy : Enemy) -> Bool
-        return enemy.hp > 0
+        return enemy'hp > 0
     end
 
     proc size(enemy : Enemy) -> Int
-        return enemy.hp div.floor 10
+        return enemy'hp div.floor 10
     end
 end
 

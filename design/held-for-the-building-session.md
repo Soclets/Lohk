@@ -3,12 +3,14 @@
 ## Ready to send to Wax Ngin1 Claude (2026-12-23), held by Tankun: "save, not yet. Let me see Friend snippet"
 
 All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, there's one more
-thing we found, and one thing from yesterday changes. D254 to D262 are pushed, with tests where there's something to test:
+thing we found, and two things from before change. D254 to D263 are pushed, with tests where there's something to test:
 
 0. **Types go by their names again: D262.** `hp : Int`, `loot : List<Text>[len.max: 3]`, `proc is_alive(enemy : Enemy) ->
    Bool`, and `answer as Int`. The backticks go (D245, D247). Everything else from D235 to D253 stays, names without types
    and `as` included. 120 test lines were rewritten, each converting back exactly, so those tests fail until it's built.
    The spelling from before D245 is in git. An old backticked type is refused, with its name as the fix.
+   **And a value's part is written with `'`: D263.** `goblin'hp`, `names'len`, `name'len.bytes`. `.` only narrows. 38 test
+   lines changed. The extension shouldn't add a second `'` by itself.
 
 1. **`HugeDecimal` and your choice 8: D254.** Past 34 digits, an exact number grows in front of the point and rounds only
    behind it. `HugeDecimal` goes. Measure it first against D251's 5%, with today's build as the "before". If it doesn't
@@ -26,7 +28,7 @@ to follow D254.
 One question: multiplying a whole number by 105 in a loop ran out of a million steps before 2,000 rounds, though it never
 passed 220 words. Is big-number work counted in bytes, not one step per 64 units?
 
-D260 and D261 are design rules, with nothing to build. Whether `goblin.hp` keeps its dot is still being settled.
+D260 and D261 are design rules, with nothing to build.
 
 Tankun still doesn't want to try a build, so please don't install anything.
 

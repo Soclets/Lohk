@@ -10,8 +10,8 @@ mut gold[min: 0] <- exactly 4.99
 gold <- _ - 4.99
 show_msg("{gold}")
 mut shop <- Shop{till: exactly 2.50}
-shop.till <- _ - 5
-empty = shop.till eq 0
+shop'till <- _ - 5
+empty = shop'till eq 0
 show_msg("{empty}")
 total = after_tax(exactly 10.00)
 show_msg("{total}")

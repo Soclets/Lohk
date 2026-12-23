@@ -70,8 +70,8 @@ max_hp = 30
 - **A number written with a point is a `Decimal` or `HugeDecimal` where one is wanted,** exactly as written, the other
   side of an operator included, so `gold + 0.5` and `gold > 0.5` just work with `gold` a `Decimal` (D116,
   D119).
-- **Text counts graphemes by default,** what a person sees as one character: `.len` counts them, and `[pos:]`,
-  `[offset:]` and `for_each` each give one grapheme as a `Text`. `.len.ucp` counts Unicode code points and `.len.bytes`
+- **Text counts graphemes by default,** what a person sees as one character: `'len` counts them, and `[pos:]`,
+  `[offset:]` and `for_each` each give one grapheme as a `Text`. `'len.ucp` counts Unicode code points and `'len.bytes`
   UTF-8 bytes. Each Wax version pins one Unicode version (D65, D66).
 - **`|> split(by: t)` gives a `List<Text>`,** keeping empty pieces, and `|> split.no_empty(by: t)` drops them (D65,
   D233).
@@ -92,7 +92,7 @@ max_hp = 30
   `-2 ** 2` is `-(2 ** 2)`, and `(-2) ** 2` is 4 (D132). `Int ** Int` gives an `Int` of whatever size
   it needs (D243), and a negative power of an `Int` is refused; `Float ** Float` gives a `Float`, correctly
   rounded (D50). The two don't mix.
-- **Lists:** `{ }` literals (D228), `pos:` and `offset:`, the methods `add` and `remove` (D233), `.len`, `len.max` with its failure `full`, and
+- **Lists:** `{ }` literals (D228), `pos:` and `offset:`, the methods `add` and `remove` (D233), `'len`, `len.max` with its failure `full`, and
   `{all: value}` (D22, Unio D75 to D80, D167 to D169).
 - **A list's `len.max` is part of its type:** moving a list into a limit at least as big, or none, is allowed, and into
   a smaller one it can fail with `full`, as `big_bag ?? {}`; a literal longer than its `len.max` is refused (D73).
@@ -206,14 +206,14 @@ record Enemy
 end
 
 mut goblin <- Enemy{name: "Goblin", hp: 30, x: 0.0, y: 0.0}
-goblin.hp <- goblin.hp - 5
+goblin'hp <- goblin'hp - 5
 ```
 
 - **`record Name` declares a record,** its fields one per line, each with its type, closed by `end` (D20, D27).
 - **It's built with `{ }`, naming every field (D228);** a field left out is refused (D27).
-- **A field is read with `.field`,** and changed only through a `mut` name. A record is a value: `b = a` gives `b`
+- **A field is read with `'`,** as `goblin'hp`, goblin's hp (D263), and changed only through a `mut` name. A record is a value: `b = a` gives `b`
   its own copy (D15, D27).
-- **A change can reach through any depth of fields and positions** of a `mut` name, as `bodies[pos: 1].vx <- 2.0`, with
+- **A change can reach through any depth of fields and positions** of a `mut` name, as `bodies[pos: 1]'vx <- 2.0`, with
   a method allowed at the end, as `goblin.items |> add("Gem")`; a `Dict` key partway along is refused, since a
   missing key would have nowhere to be dealt with: the value is taken out, changed and put back (D62, D90).
 - **At the doors a record is a Rust struct** (D27).
@@ -232,7 +232,7 @@ record Enemy
     hp : Int
 
     proc is_alive(enemy : Enemy) -> Bool
-        return enemy.hp > 0
+        return enemy'hp > 0
     end
 end
 
@@ -242,7 +242,8 @@ alive = goblin |> is_alive
 
 - **The value before `|>` is the first parameter,** and the rest are given in `( )` as any call's are; a method with
   nothing else to give is written bare, as a slide's steps are (D233).
-- **`.` never calls a method:** it reads a field, a fact such as `.len`, a narrowing (D110, D233).
+- **Neither `'` nor `.` calls a method** (D233). **`a.b` is still an `a`, only more exact, and `a'b` is a's b, a part of a
+  value** (D263): `spawn.boss` is a `spawn`, while `goblin'hp` and `names'len` are numbers.
 - **Two types can each have a method of the same name,** as `size` on `Enemy` and on `Tree`, since a method is only
   ever reached through a value of its type.
 - **A method that changes its value marks its first parameter `mut`,** as
@@ -287,7 +288,7 @@ end
 ```
 
 - **`|> remove(key: k)`** takes a key out, failing with `missing` if it isn't there; **`|> has(key: k)`** gives a
-  `Bool`; **`.len`** is the number of keys (D34, D233).
+  `Bool`; **`'len`** is the number of keys (D34, D233).
 - **Keys can be `Int`, `Text` or `Bool`;** a `Float` key is refused (D34).
 
 **Not decided:** lists and records as keys; other methods.
@@ -360,7 +361,7 @@ mut msg <- "Hello, {player}"
 show_msg("Correct! You got it in {tries} tries")
 ```
 
-- **Braces hold a name, which may be followed by its fields and facts,** as `{goblin.name}` and `{names.len}`, never
+- **Braces hold a name, which may be followed by its fields and facts,** as `{goblin'name}` and `{names'len}`, never
   a calculation or a call; a name, field or fact that doesn't exist is refused at load time (D12, D28, Unio D29).
 - **Every value shows as it's written in Wax,** a list, record, `Dict` or `one_of` included, with text inside in its
   quotes and a `Float` with its `~` when it isn't exact: `"{bag}"` with `{"Gem", "Key"}` shows `{"Gem", "Key"}`, and

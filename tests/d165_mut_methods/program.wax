@@ -3,11 +3,11 @@ record Enemy
     hp : Int
 
     proc take_damage(mut enemy : Enemy, amount : Int)
-        enemy.hp <- max(_ - amount, 0)
+        enemy'hp <- max(_ - amount, 0)
     end
 
     proc health(enemy : Enemy) -> Int
-        return enemy.hp
+        return enemy'hp
     end
 end
 

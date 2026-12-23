@@ -8143,3 +8143,50 @@ writes them the same way (Friend D34).
 **Tankun's words.** The message turning the backticks down, has code. Tankun: "Shit, would the hard work from yesterday's impl
 be undone fully?" Tankun: "Wait, so how would the `proc` and vars be written now?" Asked "Take it like this?", the owner
 chose: "Y"
+
+## D263. A value's part is written with `'`, as `goblin'hp`, and `.` only makes something more exact
+
+2026-12-23.
+
+**Chosen.** The same as Friend (Friend D29):
+
+> **`a.b` is still an `a`, only more exact. `a'b` is a's b, a part of a value.**
+
+```
+proc take_damage(mut enemy : Enemy, amount : Int)
+    enemy'hp <- _ - amount
+end
+
+show_msg("{goblin'name} has {goblin'hp} hp left")
+total = names'len
+enemies[pos: 1]'hp <- 10
+```
+
+| Mark | Means | As |
+|---|---|---|
+| `.` | the same thing, more exact | `spawn.boss`, `as.floor`, `Maybe.some`, `len.max` |
+| `'` | a's b, a part of a value | `goblin'hp`, `names'len`, `name'len.bytes` |
+| `::` | one of a `group`'s members | `level_failed::start_over`, `time::secs` (D110) |
+
+- **Facts are parts too,** a list's or a text's `'len` included, in braces as anywhere.
+- **`goblin.hp` is refused,** with `goblin'hp` as the fix, and so is `spawn'boss`.
+- **Text keeps its one kind of quotes,** `" "`. A `'` inside a text is only a `'`.
+
+This changes D28 and D110, where `.` read fields and facts as well.
+
+**Weighed.**
+- Keeping the dot, as an exception named in the design, as D230 has two. It's what every Lua tutorial shows, and `print'hi'`
+  is a call in Lua, so `goblin'hp` can look like a text nobody closed.
+- Keeping the dot under one rule for both, "`.` picks one thing, by name, out of what's before it". It covers a `group` too,
+  so it needed a second rule saying where a rule has to stop, since `_.backup` could be a handler or a part.
+- The costs: `goblin.hp` was one of the few things that carried over from Lua, and editors add a second `'` by themselves,
+  which Wax's extension has to turn off.
+
+**Why this won.** Each mark has one job, it reads as English does, and it's Friend's way. Beside what else is new to someone
+from Lua, one more mark is little, and this one can be guessed.
+
+**Tankun's words.** Tankun: "Or fuck it, and just use `'`. Also, wait. Before we continue Wax. You said that Friend would have to
+use another mark for char?" Tankun: "I know your point is that it could confuse some Lua readers, and it'll take more to
+learn.
+But uh... Write Lua vs Wax" Asked "So, back to the mark: `goblin'hp`, does it look right to you, and should I take it for
+Wax?", the owner chose: "It's great. Why is it called a rec, though"

@@ -36,7 +36,7 @@ compare = x > 5
 ```
 proc is_alive(enemy : Enemy) -> Bool
     // true with hp at 30, false with hp at 0
-    return enemy.hp > 0
+    return enemy'hp > 0
 end
 ```
 

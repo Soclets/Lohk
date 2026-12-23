@@ -13,4 +13,4 @@ if stock |> has(key: "sword")
 else
     show_msg("no sword")
 end
-show_msg("{stock.len} kinds")
+show_msg("{stock'len} kinds")

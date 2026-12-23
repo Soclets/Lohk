@@ -7,7 +7,7 @@ tries <- tries + 1
 mut bag <- {}
 bag |> add("Gem")
 mut bodies <- {Body{vx: 0}, Body{vx: 0}}
-bodies[pos: 1].vx <- 3
+bodies[pos: 1]'vx <- 3
 lives = 3
-first = bodies[pos: 1].vx
+first = bodies[pos: 1]'vx
 show_msg("{tries} {bag} {first} {lives}")

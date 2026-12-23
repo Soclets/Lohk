@@ -3,7 +3,7 @@ record Pair<?A: any.type, ?B: any.type>
     second : ?B
 
     proc swapped(pair : Pair<?A, ?B>) -> Pair<?B, ?A>
-        return Pair{first: pair.second, second: pair.first}
+        return Pair{first: pair'second, second: pair'first}
     end
 end
 
@@ -25,6 +25,6 @@ p = Pair{first: 1, second: "Ann"}
 q = p |> swapped
 lost = Result.failed{reason: "lost"}
 good = Result.ok{value: 7}
-show_msg("{p.first} {p.second} {q.first} {q.second}")
+show_msg("{p'first} {p'second} {q'first} {q'second}")
 show_msg(describe(lost))
 show_msg(describe(good))

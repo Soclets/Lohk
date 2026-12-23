@@ -16,7 +16,7 @@ where `name` is the variable's name and `value` its value. `mut`, `unused`, `=` 
 first three make a variable; the last changes one.
 
 - **`=` says what a name is, for good, and `<-` puts a value into one that can change** (D237). A `mut` variable is made
-  and changed with `<-`, and so is any part of one, as `goblin.hp <- 10` and `stock[key: "potion"] <- 4`; everything
+  and changed with `<-`, and so is any part of one, as `goblin'hp <- 10` and `stock[key: "potion"] <- 4`; everything
   else is made with `=`. `=` never compares: `eq` does (D96).
 - **A mismatch is refused:** `mut hp = 30`, and `hp = 20` where `hp` exists. Where `hp` can change, `hp <- 20` is the
   second one's fix (D237).
@@ -75,7 +75,7 @@ it is being changed (D147):
 mut score <- 0
 score <- _ + 10
 hp <- clamp(_ + heal, low: 0, high: max_hp)
-enemies[pos: i].hp <- _ - 1
+enemies[pos: i]'hp <- _ - 1
 ```
 
 - **It works with anything,** maths, calls or facts, so Wax has no `+=` and its kin.
@@ -102,8 +102,8 @@ beyond plain English, as in `café`, are refused in any name for now (D93).
   it likes (D7, D78). The extension is "Wax" by Soclets, in VS Code's Marketplace and Open VSX (D193).
 - **Under Solarized Dark and Solarized Light, `.wax` files take Unio's colours by default,** with a setting to turn
   it off; other themes are left alone (D216).
-- **The editor's suggestions put what fits first:** names, procedures, doors and built-ins in reach; after a `.`,
-  fields, methods and narrowings; a type's cases; a call's labels. Those of the wanted type come first, and nothing is
+- **The editor's suggestions put what fits first:** names, procedures, doors and built-ins in reach; after a `'`,
+  fields and facts; after a `.`, narrowings; after `|>`, methods first; a type's cases; a call's labels. Those of the wanted type come first, and nothing is
   left out (D194).
 - **Hovering over a name shows what it is and its type,** worked out or written, its whole first line, and its `///` note;
   a host's description carries its doors' notes as `///` lines (D195).

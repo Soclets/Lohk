@@ -4,10 +4,10 @@ record Enemy
 end
 
 mut goblin <- Enemy{name: "Goblin", hp: 30}
-goblin.hp <- goblin.hp - 5
-show_msg("{goblin.name} has {goblin.hp} HP")
+goblin'hp <- goblin'hp - 5
+show_msg("{goblin'name} has {goblin'hp} HP")
 
 orc = Enemy{name: "Orc", hp: 50}
 mut copy <- orc
-copy.hp <- 10
-show_msg("{orc.hp} {copy.hp}")
+copy'hp <- 10
+show_msg("{orc'hp} {copy'hp}")

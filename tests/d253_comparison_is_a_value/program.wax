@@ -3,7 +3,7 @@ record Enemy
 end
 
 proc is_alive(enemy : Enemy) -> Bool
-    return enemy.hp > 0
+    return enemy'hp > 0
 end
 
 proc show_door(is_open : Bool)

@@ -3,7 +3,7 @@ for round from 1 to 3
     total <- _ + round
 end
 names = {"Ann", "Bo", "Cy"}
-for i from 0 before names.len
+for i from 0 before names'len
     name = names[offset: i]
     show_msg("{i} {name}")
 end

@@ -5,17 +5,17 @@ end
 
 proc heal(mut target : Enemy, potion : Int)
     labels {potion as with}
-    target.hp <- _ + potion
+    target'hp <- _ + potion
 end
 
 proc swap_hp(mut a : Enemy, mut b : Enemy)
-    old = a.hp
-    a.hp <- b.hp
-    b.hp <- old
+    old = a'hp
+    a'hp <- b'hp
+    b'hp <- old
 end
 
 mut goblin <- Enemy{name: "Gob", hp: 30}
 mut orc <- Enemy{name: "Orc", hp: 50}
 heal(goblin, with: 5)
 swap_hp(goblin, orc)
-show_msg("{goblin.hp} {orc.hp}")
+show_msg("{goblin'hp} {orc'hp}")

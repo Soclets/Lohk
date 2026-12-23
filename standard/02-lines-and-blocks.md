@@ -55,10 +55,10 @@ where `opening line` is the block's first line and `body` its statements.
 ```
 proc on_hit(amount : Int)
     for_each enemy in enemies
-        if amount > enemy.hp
-            show_msg("{enemy.name} falls")
+        if amount > enemy'hp
+            show_msg("{enemy'name} falls")
         else
-            show_msg("{enemy.name} is hit")
+            show_msg("{enemy'name} is hit")
         end \\ if
     end \\ for
 end \\ proc on_hit
@@ -105,7 +105,7 @@ Each bracket has one job (D228, D232):
 
 Two jobs are exceptions to this, written with no mark (D230):
 - **`( )` also groups maths,** as `(a + b) to ms`. A `(` straight after a name is a call; anywhere else it groups.
-- **Text fills in its braces,** as `"{goblin.hp} hp"`, with `\{` for a brace as it is (D75).
+- **Text fills in its braces,** as `"{goblin'hp} hp"`, with `\{` for a brace as it is (D75).
 
 ## Files
 
