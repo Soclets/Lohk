@@ -7953,3 +7953,37 @@ left as `0.0 secs`
 **Why this won.** No two of the three words overlap, and a unit never changes how number types behave (D227).
 
 **Tankun's words.** Asked "Take it?", the owner chose: "Y"
+
+## D258. Text can be read as any kind of number, one with a point too
+
+2026-12-23.
+
+**Chosen.**
+
+> **Text can be read as any kind of number.**
+
+```
+// 0.75
+volume = "0.75" as `0.0` ?? 1.0
+
+// ~0.1: it can't be stored exactly
+speed = "0.1" as `0.0` ?? 1.0
+
+// 5.0
+speed = "5" as `0.0` ?? 1.0
+
+// fails with not_a_number, so 1.0
+speed = "fast" as `0.0` ?? 1.0
+```
+
+- **It fails with `not_a_number`,** as reading an exact number does (D126), and so does a number too big for a `Float`.
+- **A number a `Float` can't hold exactly gives the nearest one,** where a script has to write `~0.1` (D240). Whoever typed
+  the text doesn't know what `~` is.
+
+**Weighed.**
+- Leaving it out, as Wax did until now with nobody having chosen it. Text could be read as a whole number and as an exact
+  one, and a settings file holds numbers with a point as often as either.
+
+**Why this won.** No kind of number is left out.
+
+**Tankun's words.** Asked "Allow it?", the owner chose: "Y"

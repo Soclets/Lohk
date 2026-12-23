@@ -412,7 +412,9 @@ cost = answer as `exactly 0.0` ?? exactly 0.0
 - **`as` changes the type of number and leaves its unit alone** (D257, D227): with `left` as `5 secs`, `` left as `0.0` ``
   is `5.0 secs`. A unit is taken off with `to`, as `left to secs`, and put on by multiplying, as `count * 1 secs`. A unit
   or a limit after `as` is refused; a limit goes on the name (D239).
-- **Text read as a whole number fails with `not_an_int`** when it isn't one (D187).
+- **Text can be read as any kind of number** (D258). Read as a whole number it fails with `not_an_int` when it isn't one
+  (D187), and as a number with a point or an exact one with `not_a_number`, one too big for a `Float` included. A number
+  a `Float` can't hold exactly, as `"0.1"`, gives the nearest one, shown as `~0.1`.
 - **Text read as `` `false` `` gives `true` for `"true"` and `false` for `"false"`,** and fails with `not_a_bool` on any
   other text (D101).
 - **Any value can be turned into text,** shown as it's written (D100).
@@ -430,7 +432,7 @@ cost = answer as `exactly 0.0` ?? exactly 0.0
   | the angle built-ins | no | no |
 
 - **Between the number types,** `as` converts every way that isn't automatic (D126): into a `Decimal` from a `HugeDecimal`, rounding to 34 digits; and into a
-  `Float` from a decimal, to the nearest `Float`. Text read as an exact number fails with `not_a_number`.
+  `Float` from a decimal, to the nearest `Float`.
 - **A number written with a point says how it's turned into a whole number,** after a dot (D248, Unio D178), and a bare
   `` 2.75 as `0` `` is refused, with a message listing them:
 
