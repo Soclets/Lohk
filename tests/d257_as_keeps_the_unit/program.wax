@@ -1,0 +1,10 @@
+left = 5 secs
+smooth = left as `0.0`
+show_msg("{smooth}")
+whole = 2.5 secs as.floor `0`
+show_msg("{whole}")
+plain = left to secs
+show_msg("{plain}")
+count = 3
+wait_for = count * 1 secs
+show_msg("{wait_for}")

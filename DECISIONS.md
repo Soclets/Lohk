@@ -7918,3 +7918,38 @@ what comes out (D128, D239).
 **Why this won.** No exception to learn, as D244 did for units.
 
 **Tankun's words.** Asked "Take it?", the owner chose: "Y"
+
+## D257. `as` changes the type of number and leaves its unit alone
+
+2026-12-23.
+
+**Chosen.**
+
+> **`as` changes the type of number and leaves its unit alone.**
+
+```
+left = 5 secs
+
+// 5.0 secs
+left as `0.0`
+
+// 2 secs
+2.5 secs as.floor `0`
+
+// refused: as doesn't touch units
+left as `0.0 secs`
+```
+
+- **Each word has its own job:** `as` changes the type, `to` takes the unit off (D148), and multiplying puts one on, as
+  `count * 1 secs`.
+- **`as` never sets a limit either.** A limit goes on the name (D239), as `` hp[min: 0] = answer as `0` ?? 0 ``.
+
+**Weighed.**
+- Measuring first and putting the unit back, `` ((left to secs) as `0.0`) * 1.0 secs ``, as Wax asked for until now.
+  D227 already let `be.Float` change a number with a unit.
+- `` as `0.0 secs` `` putting a unit on. It would be a second way to do what multiplying does, and on a value that already
+  has one it wouldn't say whether it converts. The cost is that typed text becomes seconds in two steps.
+
+**Why this won.** No two of the three words overlap, and a unit never changes how number types behave (D227).
+
+**Tankun's words.** Asked "Take it?", the owner chose: "Y"

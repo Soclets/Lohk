@@ -409,6 +409,9 @@ cost = answer as `exactly 0.0` ?? exactly 0.0
   `` speed * (lives as `0.0`) `` and `` (a + b) as.floor `0` ``. Without them it's refused, with both ways to write it.
   Comparisons come after `as`, a `-` in front goes before it, and `??` belongs to what's right before it (Unio D81), so
   none of those need any.
+- **`as` changes the type of number and leaves its unit alone** (D257, D227): with `left` as `5 secs`, `` left as `0.0` ``
+  is `5.0 secs`. A unit is taken off with `to`, as `left to secs`, and put on by multiplying, as `count * 1 secs`. A unit
+  or a limit after `as` is refused; a limit goes on the name (D239).
 - **Text read as a whole number fails with `not_an_int`** when it isn't one (D187).
 - **Text read as `` `false` `` gives `true` for `"true"` and `false` for `"false"`,** and fails with `not_a_bool` on any
   other text (D101).

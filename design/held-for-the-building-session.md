@@ -8,6 +8,8 @@ Answers to its questions, settled with Tankun one at a time, then sent in one me
   it's built. Today's message takes `_000_000` for a unit.
 - Its question 3, second half: yes, exact numbers take limits (D256). `d256_limits_on_exact_numbers` is new, and fails
   until it's built.
+- Its question 3, first half: `as` keeps a value's unit, and a unit or a limit after it is refused (D257).
+  `d257_as_keeps_the_unit` is new, and fails until it's built.
 - `price <- _ * 105` runs out of a million steps before 2,000 multiplies, though the numbers stay under 220 words: is
   big-number work counted in bytes or in products, not one step per 64 units?
 - `d243_whole_numbers_grow` is a new test, and passes today.
