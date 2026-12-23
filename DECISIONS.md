@@ -7891,3 +7891,30 @@ price = exactly 1_250_000.50
 
 **Tankun's words.** Tankun: "Right, it's isn't reslly a separate thing. It's just the same thing. Holy fuck, because
 "show_msg". That `_` is in the name" Asked "Allow it, in groups of three?", the owner chose: "Y"
+
+## D256. Every kind of number can have limits, an exact one too
+
+2026-12-23.
+
+**Chosen.**
+
+> **Every kind of number can have limits.**
+
+```
+// can't go below 0: the script stops and says why
+mut gold[min: 0] <- exactly 4.99
+
+// pulled back to 0 instead
+mut gold[min.clamp: 0] <- exactly 4.99
+```
+
+All four of D107's limits work on an exact number as they do on the others, on a name, in a field, on a parameter and on
+what comes out (D128, D239).
+
+**Weighed.**
+- Limits on whole numbers and `Float`s only, as D107 has it. D107 came before Wax had exact numbers, and never dropping
+  below 0 is the limit money needs most.
+
+**Why this won.** No exception to learn, as D244 did for units.
+
+**Tankun's words.** Asked "Take it?", the owner chose: "Y"

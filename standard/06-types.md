@@ -187,7 +187,7 @@ An inexact ratio is written with `~`, as a `Float` is.
 
 ## Ranged numbers
 
-An `Int` or a `Float` can be given a lowest and a highest value (D107), right after a name (D239), or as a type's
+Every kind of number can be given a lowest and a highest value (D107, D256), right after a name (D239), or as a type's
 settings where a type is written, as `` hp `0`[min: 0] `` in a record:
 
 ```

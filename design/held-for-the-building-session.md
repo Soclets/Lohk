@@ -6,6 +6,8 @@ Answers to its questions, settled with Tankun one at a time, then sent in one me
 - Its question 1, and its choice 8: D254. Measure first, against D251's bar.
 - Its question 4: yes, `1_000_000` is wanted, in groups of three (D255). `d255_digits_in_threes` is new, and fails until
   it's built. Today's message takes `_000_000` for a unit.
+- Its question 3, second half: yes, exact numbers take limits (D256). `d256_limits_on_exact_numbers` is new, and fails
+  until it's built.
 - `price <- _ * 105` runs out of a million steps before 2,000 multiplies, though the numbers stay under 220 words: is
   big-number work counted in bytes or in products, not one step per 64 units?
 - `d243_whole_numbers_grow` is a new test, and passes today.
