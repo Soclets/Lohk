@@ -1,24 +1,27 @@
 # Held for the building session
 
-## Since Ngin1 finished D235 to D253 (2026-12-22)
+## Ready to send to Wax Ngin1 Claude (2026-12-23), held by Tankun: "save, not yet. Let me see Friend snippet"
 
-Answers to its questions, settled with Tankun one at a time, then sent in one message:
-- Its question 1, and its choice 8: D254. Measure first, against D251's bar.
-- Its question 4: yes, `1_000_000` is wanted, in groups of three (D255). `d255_digits_in_threes` is new, and fails until
-  it's built. Today's message takes `_000_000` for a unit.
-- Its question 3, second half: yes, exact numbers take limits (D256). `d256_limits_on_exact_numbers` is new, and fails
-  until it's built.
-- Its question 3, first half: `as` keeps a value's unit, and a unit or a limit after it is refused (D257).
-  `d257_as_keeps_the_unit` is new, and fails until it's built.
-- Its question 2: `` handles {as `0`} `` (D259). `d259_handles_a_conversion` is new, and fails until it's built.
-- Not asked: `` "4.5" as `0.0` `` is allowed, failing with `not_a_number` (D258). `d258_text_as_any_number` is new, and
-  fails until it's built. Today's message says it can't be done, and then that `as` turns text into a number.
-- `price <- _ * 105` runs out of a million steps before 2,000 multiplies, though the numbers stay under 220 words: is
-  big-number work counted in bytes or in products, not one step per 64 units?
-- `d243_whole_numbers_grow` is a new test, and passes today.
+All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, and there's one more
+thing we found. D254 to D259 are pushed, each with a test except D254:
 
-What the design session owes Seal Opus Claude, held by Tankun's choice ("No, later", 2026-11-25) to be sent in one
-message once the open questions are settled. Removed once sent.
+1. **`HugeDecimal` and your choice 8: D254.** Past 34 digits, an exact number grows in front of the point and rounds only
+   behind it. `HugeDecimal` goes. Measure it first against D251's 5%, with today's build as the "before". If it doesn't
+   pass, send me the numbers.
+2. **`handles`: D259.** List a conversion as it's used, `` handles {as `0`} ``.
+3. **Units and limits: D257 and D256.** `as` keeps a value's unit, and a unit or limit after it is refused. Exact numbers
+   take limits like any other.
+4. **`1_000_000`: D255.** Wanted, in groups of three. Today's message takes `_000_000` for a unit.
+5. **Not on your list: D258.** `` "4.5" as `0.0` `` is refused today, and its message contradicts itself. Text can now be
+   read as any kind of number.
+
+Your other choices are fine as they are, and so are your draft wordings. The wordings for a `Decimal`'s 34 digits will need
+to follow D254.
+
+One question: multiplying a whole number by 105 in a loop ran out of a million steps before 2,000 rounds, though it never
+passed 220 words. Is big-number work counted in bytes, not one step per 64 units?
+
+Tankun still doesn't want to try a build, so please don't install anything.
 
 ## Since the update prompt (2026-12-19)
 
