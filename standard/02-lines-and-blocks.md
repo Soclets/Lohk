@@ -156,5 +156,6 @@ sword = make_item("Sword")
 
 - **A file runs after the files it uses, and each one runs once** (D280). Files that use each other, straight or through others, are
   refused before anything runs, with the circle shown.
+- **A folder holds files in its `{ }`, the way a file holds what's taken out of it** (D281), as `mobs{goblin{Goblin}, orc{Orc}}`.
+  Names count from the top folder, whichever file they're in. A file and a folder of the same name are refused.
 
-**Not decided:** folders.

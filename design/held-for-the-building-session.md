@@ -3,7 +3,7 @@
 ## For Wax Ngin1 Claude's next prompt (from 2026-12-23), held by Tankun: "It should be a prompt, I think. Just not now, let's design more"
 
 All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, there's one more
-thing we found, and two things from before change. D254 to D280 are pushed, with tests where there's something to test:
+thing we found, and two things from before change. D254 to D281 are pushed, with tests where there's something to test:
 
 **The language is renamed Lohk: D279.** The command, the crates, the extension, `.lohk`, `.lohkc` and `.d.lohk`, every message, and
 the `bench/` and `editors/` scripts are its part. The standard, the README and `tests/` are done, so every test is `program.lohk`
@@ -53,7 +53,9 @@ passed 220 words. Is big-number work counted in bytes, not one step per 64 units
     `prefixes {…}` list in D273 is gone again. A size can be an exact number, as `exactly 0.001`, which today's build refuses.
     `d274_units_named_by_prefix` is new.
 
-13. **Scripts using scripts: D276 to D278, and D280.** Folders are still open.
+13. **Scripts using scripts: D276 to D278, D280 and D281.** `uses {…}`, `priv`, one script in several files, a door of the game's that
+    gives each file, and a ready-made one that reads a folder. The test host needs one too, reading beside `program.lohk`, and tests
+    for these are still to write.
 
 **From Mult's Claude, 2026-12-25: Wax loses pandemic to Luau on an Intel Xeon** (2.80 GHz, a shared cloud VM, Wax at 2b5c27b,
 Luau 0.751 with `-O2`): least 4.15 s against 3.19 s over 46 runs each, with every day's answer right. The design session then

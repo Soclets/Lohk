@@ -8694,7 +8694,7 @@ end
 
 **Not decided.** Whether a script chooses what others can take out. (Settled by D278.) Names that change. When a used script's top level runs, and
 whether two scripts using it share it. Scripts that use each other. Folders. (Names that change and sharing are
-settled by D277., and the order and files that use each other by D280.)
+settled by D277., the order and files that use each other by D280, and folders by D281.)
 
 **Weighed.**
 - An ordinary door, as Tankun first asked. A door is called while the script runs, and records and procedures have to be known
@@ -8870,5 +8870,38 @@ show_msg("starting at {total}")
 - The cost: what two files both need sometimes has to go in a third.
 
 **Why this won.** Whatever a file takes out is ready when it's used.
+
+**Tankun's words.** Asked "Take it?", the owner chose: "Y"
+
+## D281. A folder on a `uses` line holds files in its `{ }`
+
+2026-12-25.
+
+**Chosen.**
+
+> **A folder on a `uses` line holds files in its `{ }`, the way a file holds what you take out of it.**
+
+```
+uses {
+    items{make_sword},
+    mobs{
+        goblin{Goblin},
+        orc{Orc, orc_shout}
+    }
+}
+```
+
+- **What's in the `{ }` says which it is:** a folder holds names with a `{ }` of their own, and a file only names.
+- **Names count from the top folder,** the one with the script the game loads, whichever file the line is in.
+- **A folder goes in a folder** the same way, and its name follows a file's rule (D24, D276).
+- **A file and a folder of the same name are refused,** as `mobs.lohk` beside `mobs/`.
+- **The game still decides what each name gives** (D276): its door is asked for the folders and the file.
+
+**Weighed.**
+- A path, as `mobs/goblin`. Shorter, but `/` divides, and it would be a new way to say what `{ }` already does.
+- Names counted from the file they're in. Moving a file would break its own `uses` line.
+- The cost: deep folders make deep brackets.
+
+**Why this won.** No new mark, and the line looks like the folders do.
 
 **Tankun's words.** Asked "Take it?", the owner chose: "Y"
