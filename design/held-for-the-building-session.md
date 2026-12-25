@@ -28,6 +28,19 @@ to follow D254.
 One question: multiplying a whole number by 105 in a loop ran out of a million steps before 2,000 rounds, though it never
 passed 220 words. Is big-number work counted in bytes, not one step per 64 units?
 
+**From Mult's Claude, 2026-12-25: Wax loses pandemic to Luau on an Intel Xeon** (2.80 GHz, a shared cloud VM, Wax at 2b5c27b,
+Luau 0.751 with `-O2`): least 4.15 s against 3.19 s over 46 runs each, with every day's answer right. On the M5 today, in
+turns: Wax 1,037 ms, Luau 0.736 1,200 ms. Against the M5, how much slower each program is there:
+
+| | fib | fannkuch | trees | nbody | spectral | pandemic |
+|---|---|---|---|---|---|---|
+| Wax | 2.98x | 2.95x | 2.64x | 3.32x | 3.34x | **3.90x** |
+| Luau | 2.37x | 2.82x | 2.76x | 2.91x | 2.12x | 2.48x |
+
+So it points at Wax on x86, not at Luau getting faster. The cause isn't known. One suspect is `rem.floor 2147483647` on numbers
+up to 2^47, which is a 64-bit divide, slow on older Xeons: pandemic does 6.4 million of them. By the design session's estimate
+that's about a fifth of the extra second, so there's more to find. Nothing here can measure x86, and D184 sets no goal.
+
 D260 and D261 are design rules, with nothing to build.
 
 Tankun still doesn't want to try a build, so please don't install anything.
