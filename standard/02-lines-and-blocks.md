@@ -146,5 +146,9 @@ sword = make_item("Sword")
 - **The game decides what each name gives,** through a door of its own. Usually it's the file of that name, without `.wax`. A game
   that opens no such door refuses `uses`.
 
-**Not decided:** what a script lets others take out; names that change; when a used script's top level runs, and whether two
-scripts using it share it; scripts using each other; folders.
+- **A script and everything it uses are one script, written in several files** (D277). Each file is there once, however many of the
+  others use it, and they share one memory cap and one step budget. Two scripts a game loads apart never share anything, even
+  when both use the same file (D49).
+- **Only the file that made a name can change it** (D277). The others see it as it is now, and call its procedures to change it.
+
+**Not decided:** what a file lets others take out; when a used file's top level runs; files using each other; folders.

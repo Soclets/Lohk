@@ -8691,7 +8691,8 @@ end
 - **`::` stays for groups only.**
 
 **Not decided.** Whether a script chooses what others can take out. Names that change. When a used script's top level runs, and
-whether two scripts using it share it. Scripts that use each other. Folders.
+whether two scripts using it share it. Scripts that use each other. Folders. (Names that change and sharing are
+settled by D277.)
 
 **Weighed.**
 - An ordinary door, as Tankun first asked. A door is called while the script runs, and records and procedures have to be known
@@ -8710,3 +8711,54 @@ whether two scripts using it share it. Scripts that use each other. Folders.
 **Tankun's words.** Tankun: "Does Luau even have that?" Tankun: "What about letting the host make a door for that" Tankun: "What
 abt `uses`" Tankun: "It doesn't feel like the same thing, though." Tankun: "How abt `:::` only when it clashes" Asked "Take the
 list, with `as` for clashes?", the owner chose: "Y"
+
+## D277. A script and everything it uses are one script, written in several files
+
+2026-12-25.
+
+**Chosen.**
+
+> **A script and everything it uses are one script, written in several files. Only the file that made a name can change it.**
+
+```
+// scores.wax
+mut total <- 0
+
+proc add_points(amount : Int)
+    total <- _ + amount
+end
+
+// main.wax
+uses {scores{total, add_points}}
+
+add_points(10)
+show_msg("{total}")
+
+// refused: total belongs to scores
+total <- 0
+```
+
+| | One `scores`? |
+|---|---|
+| `main` uses `goblin` and `boss`, and both use `scores` | yes, it's all one script |
+| the game loads `goblin` and `boss` as two scripts, and both use `scores` | no, each has its own |
+
+- **Each file is there once,** however many of the others use it.
+- **A name taken out is the same variable,** seen from another file, so it always shows its value now. Giving it to a name of one's own
+  copies it, as always (D15).
+- **D49 stands:** two scripts a game loads never share a value, and talk only through the game. The memory cap and the step budget
+  count for a script with all its files (D14).
+
+**Weighed.**
+- Sharing between scripts, as the design session first put it. It broke D49, whose separation keeps a broken mod away from the
+  others.
+- A copy of a file for each one that uses it. Two files adding to `scores` would each count their own.
+- Any file changing any name, as Luau's `require` allows. A wrong `total` could then come from anywhere.
+- The cost: the same file can be one or many, going by how the game loads the scripts.
+
+**Why this won.** Nothing about Wax's memory changes. `total` is one variable with one owner, and procedures of one script could always
+see the same top-level name.
+
+**Tankun's words.** Tankun: "Doesn't Wax not allow sharing?" Tankun: "Wait, what's Wax's memory model" Asked "So: **a script and
+everything it uses are one script, written in several files, and only the file that made a name can change it.** Take it?", the
+owner chose: "Y"
