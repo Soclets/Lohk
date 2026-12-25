@@ -8478,3 +8478,40 @@ loot = {
 
 **Tankun's words.** Tankun: "The IDE helps" Tankun: "Why is it diff? Shouldn't no comma just mean end?" Asked "Keep it like that,
 with the editor adding the missing ones?", the owner chose: "Y"
+
+## D272. `clamp` stops only when `low:` is above `high:`
+
+2026-12-25.
+
+**Chosen.**
+
+> **`clamp` never stops because of the number. It stops only when `low:` is above `high:`, because then no number fits.**
+
+```
+// 100: too big is fine
+clamp(150, low: 0, high: 100)
+
+// stops the script: nothing is at least 0 and at most -5
+clamp(50, low: 0, high: -5)
+```
+
+It's a failed check, as going past a hard limit is (D107), and names both ends:
+
+```
+ what:    `clamp` can't fit anything between `low: 0` and `high: -5`
+ why:     `low:` has to be at most `high:`, so that some number fits.
+```
+
+One whose ends are written out the wrong way round is refused before the script runs, as `mut hp[min: 10, max: 0]` is.
+
+**Weighed.**
+- Giving back one of the ends. Healing could then set hp to 0 or -5, and the real mistake, a `max_hp` that went below 0, would
+  show up somewhere else.
+- A failure, dealt with by `??`. Every `clamp` would need one, for something only a mistake in the script can cause.
+- The cost: a script stops where guessing would have carried on.
+
+**Why this won.** It stops at the line where the mistake shows, as dividing by zero does. D107's difference stays: a number past a
+hard limit is a mistake, and one past a clamp is fine.
+
+**Tankun's words.** Tankun: "Is this like error when out of limit? Or like another kind of err" Tankun: "Wait, isn't clamp supposed
+to be diff from `min` `max`?" Asked "Take it like that?", the owner chose: "Y"
