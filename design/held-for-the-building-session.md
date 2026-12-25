@@ -3,7 +3,7 @@
 ## Ready to send to Wax Ngin1 Claude (2026-12-23), held by Tankun: "save, not yet. Let me see Friend snippet"
 
 All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, there's one more
-thing we found, and two things from before change. D254 to D263 are pushed, with tests where there's something to test:
+thing we found, and two things from before change. D254 to D264 are pushed, with tests where there's something to test:
 
 0. **Types go by their names again: D262.** `hp : Int`, `loot : List<Text>[len.max: 3]`, `proc is_alive(enemy : Enemy) ->
    Bool`, and `answer as Int`. The backticks go (D245, D247). Everything else from D235 to D253 stays, names without types
@@ -44,6 +44,9 @@ Two separate things:
 
 1. **`bench/` runs Luau with no flags, which is `-O1`.** At `-O2` spectral-norm goes from 26.8 to 16.6 ms, and Wax loses it, on
    the M5 and on the Xeon alike. The other seven hardly change with the level, and Wax wins them all on the M5.
+   **D264: Wax is judged against the newest Luau at `-O2` from now on,** so that goal isn't met, and getting spectral-norm
+   back under Luau's time is part of this job. Its hot call is one tiny procedure, which `-O2` most likely puts inline. Every
+   other Luau row in `RESULTS.md` needs a new run, loading included.
 2. **Pandemic is slower on x86 than it should be, and the newer Luau isn't why.** The cause isn't known. One suspect is
    `rem.floor 2147483647` on numbers up to 2^47, a 64-bit divide, slow on older Xeons: pandemic does 6.4 million of them. By the
    design session's estimate that's about a fifth of the extra second, so there's more to find. Nothing here can measure x86.

@@ -1769,6 +1769,8 @@ all, just yk", "What benchmarks? Or let the impl-tor decide what benchmarks?", t
 seven benchmarks, with the Luau and V8 goals, letting the builder add more but never swap or drop any?", the owner
 chose: "yea. What about benchmark types. Ask Cyborg".
 
+(Changed by D264: Luau is the newest version, at its best, `-O2`.)
+
 ## D58. Seal's benchmarks follow Cyborg's rules, and D57's goals are judged Normal against Normal
 
 2026-11-23.
@@ -8190,3 +8192,30 @@ use another mark for char?" Tankun: "I know your point is that it could confuse 
 learn.
 But uh... Write Lua vs Wax" Asked "So, back to the mark: `goblin'hp`, does it look right to you, and should I take it for
 Wax?", the owner chose: "It's great. Why is it called a rec, though"
+
+## D264. Wax is judged against the newest Luau at its best, `-O2`
+
+2026-12-25.
+
+**Chosen.**
+
+> **Wax is judged against the newest Luau at its best, `-O2`.**
+
+This is about D57's goal 1, "faster than Luau's interpreter", on every benchmark. Native code generation stays off, as D57 has
+it. Until now `bench/` ran Luau 0.736 with no flags, which is `-O1`.
+
+- **One goal isn't met today:** on the M5, spectral-norm takes Wax 17.3 ms and Luau 0.751 16.1 ms, the least of 20 runs each. The
+  other seven programs compared are Wax's, by 14% or more.
+- **It comes from the level, not the version:** at `-O2` Luau 0.736 takes 16.3 ms on it, and 26.8 ms at `-O1`.
+- **Every version of Luau that's compared against is named with its number and level.**
+
+**Weighed.**
+- Luau's default, `-O1`. It's what a plain `luau` command does, but Wax always runs with every optimization on (D17), so it
+  would be Wax at its best against Luau at less.
+- Staying on 0.736. A goal met against an old version says little to anyone choosing a language now.
+
+**Why this won.** A goal counts only if the other side is at its best too, as D58 has it for programs. Mult's Claude found it,
+by running Wax against Luau at `-O2` on another machine.
+
+**Tankun's words.** Tankun: "Why not download?" Tankun: "Welp, sherlock. If it loses against this Luau, we definitely can't make it
+lose forever. Down" Asked "Take that?", the owner chose: "Y"
