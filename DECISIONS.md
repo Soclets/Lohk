@@ -8942,3 +8942,37 @@ dragon = Enemy{name: "Smaug", hp: 500, is_boss: true}
 **Why this won.** It's the word a procedure already has, written the same way and doing the same thing.
 
 **Tankun's words.** Asked "Take it?", the owner chose: "Y"
+
+## D283. `break name` leaves the loop that makes that name
+
+2026-12-25.
+
+**Chosen.**
+
+> **`break` leaves the loop it's in. `break name` leaves the loop that makes that name.**
+
+```
+for y from 1 to 100
+    for x from 1 to 100
+        if has_enemy(x, y)
+            show_msg("Found one at {x}, {y}")
+            break y
+        end
+    end
+end
+```
+
+- **It works for `for` and `for_each`,** by the name either makes, one after `at` included. Two loops inside each other never have the
+  same name (D71), so it can't point at the wrong one.
+- **A name no loop around it makes is refused.**
+- **A `while` makes no name.** Two of them are left with `return` from a procedure, or by one variable both of them ask about.
+
+**Weighed.**
+- A label written on the loop, as Rust and Java have. One more thing to write, where the loop already has a name.
+- A name for `while`. Something new to learn, for two `while`s inside each other, which are rare.
+- The cost: `break y` can look as if it does something to `y`, until it's been explained once.
+
+**Why this won.** Nothing new is written on the loop, and it reads as it's said: stop going through y.
+
+**Tankun's words.** Tankun: "Wait, so put it in a real `proc` or a temp one?" Tankun: "What if we they not use a proc?" Asked "Take
+it?", the owner chose: "Y"

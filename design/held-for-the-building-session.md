@@ -3,7 +3,7 @@
 ## For Wax Ngin1 Claude's next prompt (from 2026-12-23), held by Tankun: "It should be a prompt, I think. Just not now, let's design more"
 
 All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, there's one more
-thing we found, and two things from before change. D254 to D282 are pushed, with tests where there's something to test:
+thing we found, and two things from before change. D254 to D283 are pushed, with tests where there's something to test:
 
 **The language is renamed Lohk: D279.** The command, the crates, the extension, `.lohk`, `.lohkc` and `.d.lohk`, every message, and
 the `bench/` and `editors/` scripts are its part. The standard, the README and `tests/` are done, so every test is `program.lohk`
@@ -58,6 +58,8 @@ passed 220 words. Is big-number work counted in bytes, not one step per 64 units
     for these are still to write.
 
 14. **`defaults {…}` in a record: D282.** `d282_record_defaults` is new.
+
+15. **`break name`: D283.** `d283_break_a_named_loop` is new.
 
 **From Mult's Claude, 2026-12-25: Wax loses pandemic to Luau on an Intel Xeon** (2.80 GHz, a shared cloud VM, Wax at 2b5c27b,
 Luau 0.751 with `-O2`): least 4.15 s against 3.19 s over 46 runs each, with every day's answer right. The design session then

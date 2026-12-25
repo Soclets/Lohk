@@ -1,0 +1,22 @@
+mut looked <- 0
+for y from 1 to 5
+    for x from 1 to 5
+        looked <- _ + 1
+        if x eq 3 and y eq 2
+            show_msg("Found one at {x}, {y}")
+            break y
+        end
+    end
+end
+show_msg("{looked}")
+
+bags = {{"Coin", "Gem"}, {"Key", "Coin"}, {"Map"}}
+for_each bag in bags
+    for_each item in bag
+        if item eq "Key"
+            break bag
+        else
+            show_msg(item)
+        end
+    end
+end

@@ -101,4 +101,7 @@ end
   other languages write it, is refused, with `for i from 1 to 3` as the fix.
 - **`for` with `in`,** as Python writes `for x in xs`, is refused, with `for_each x in xs` as the fix.
 
-**Not decided:** leaving an outer loop; other loops.
+- **`break` leaves the loop it's in, and `break name` the loop that makes that name** (D283), as `break y` inside `for x` inside
+  `for y`. A `while` makes no name, so two of them are left with a `return`.
+
+**Not decided:** other loops.
