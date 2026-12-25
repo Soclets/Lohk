@@ -21,7 +21,7 @@ units, D267 and D273 to D275; (4) scripts in several files, D276 to D278, D280, 
 D254, measured first; (6) spectral-norm under Luau 0.751 at `-O2` (D264), then all of `bench/run.sh`; (7) a look at x86. Then
 the extension packaged and one message to the design session.
 
-**Done:** steps 1 to 5.
+**Done:** steps 1 to 7, and the finish is under way.
 
 **What was chosen where the decisions left it open:**
 
@@ -73,6 +73,12 @@ the extension packaged and one message to the design session.
   the work is 420. Now it's one length times the other.
 - **A hole closed:** a tiny exact number to a huge power, as `0.5 ** 1000000000000`, asked its host for more memory than any
   machine has, which ended the host. It was there before this job. The fuzzer now changes exact numbers over and over.
+- **Spectral-norm (D264)** goes from 17.5 ms to 14.8 to 15.0, under the 16.1 of Luau 0.751 at `-O2`. Numbers written in a sum of
+  whole numbers are added up beforehand, `at offset j` stays "the position less one" and folds into the sums it's in, and a sum of
+  two registers a statement has worked out is read where it is. All three hold for any script, since a whole number never
+  overflows (D243), and all are in the compiler: no new instruction. `bench/` runs `target/luau-0.751/luau -O2`, its hash checked.
+- **x86-64.** Dividing by a number written out is now a multiplication by its reciprocal (`Divisor`): on many such processors a
+  division takes 40 to 95 cycles. What only a run there can show is in `bench/X86.md`.
 - **Loading.** What a plain script never runs in the reader, checker and compiler is marked `#[cold]`, so a first load brings in
   fewer pages of code. Which functions those are was recorded with a debugger, not guessed.
 

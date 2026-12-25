@@ -3931,6 +3931,17 @@ impl<'p> Compiler<'p> {
         base
     }
 
+    /// A number written out that's divided by, by its place among them; nothing for one that isn't above 1.
+    fn divisor(&mut self, number: i64) -> Option<u16> {
+        let divisor = super::bytecode::Divisor::new(number)?;
+        let known = self.out.divisors.iter().position(|known| *known == divisor);
+        let place = known.unwrap_or_else(|| {
+            self.out.divisors.push(divisor);
+            self.out.divisors.len() - 1
+        });
+        u16::try_from(place).ok()
+    }
+
     /// Maths with a number written in the script on one side, as one instruction that reads it from the
     /// constants. Gives nothing when there's no such instruction for it.
     fn constant_maths(
@@ -4002,7 +4013,7 @@ impl<'p> Compiler<'p> {
                 let constant = constant(self, value.cast_unsigned())?;
                 Some(Instruction::MultiplyIntConstant { to, left: self.value(right), constant })
             }
-            // Dividing by a plain number that's neither 0 nor -1 has no check left that can fail (D17).
+            // Dividing by a plain number above 1 has no check left that can fail (D17).
             // A power of two divides by shifting, and leaves what the low bits hold.
             (DivFloor, None, Some(value)) if value > 1 && value.count_ones() == 1 => {
                 let shift = u16::try_from(value.trailing_zeros()).ok()?;
@@ -4012,13 +4023,14 @@ impl<'p> Compiler<'p> {
                 let bits = u16::try_from(value.trailing_zeros()).ok()?;
                 Some(Instruction::RemainderFloorByPowerOfTwo { to, left: self.value(left), bits })
             }
-            (DivFloor, None, Some(value)) if value != 0 && value != -1 => {
-                let constant = constant(self, value.cast_unsigned())?;
-                Some(Instruction::DivideFloorConstant { to, left: self.value(left), constant })
-            }
-            (RemFloor, None, Some(value)) if value != 0 && value != -1 => {
-                let constant = constant(self, value.cast_unsigned())?;
-                Some(Instruction::RemainderFloorConstant { to, left: self.value(left), constant })
+            (DivFloor | RemFloor, None, Some(value)) => {
+                let divisor = self.divisor(value)?;
+                let left = self.value(left);
+                Some(if operator == DivFloor {
+                    Instruction::DivideFloorConstant { to, left, divisor }
+                } else {
+                    Instruction::RemainderFloorConstant { to, left, divisor }
+                })
             }
             _ => None,
         }

@@ -17,6 +17,48 @@ pub type Register = u16;
 /// The bit that marks a slot of a `one_of` type as a case with no values, held in the slot itself, not on the heap.
 pub const PLAIN_CASE: u64 = 1 << 63;
 
+/// A number above 0 that whole numbers are divided by, with its reciprocal, so that dividing is a multiplication and a
+/// shift: a division takes 40 to 95 cycles on many x86-64 processors, and a multiplication 3 (Granlund and Montgomery,
+/// "Division by invariant integers using multiplication", 1994).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Divisor {
+    pub number: i64,
+    /// 2^(63 + bits) ÷ the number, rounded down, and one more, where 2^bits is the least power of two that isn't below it.
+    reciprocal: u64,
+    /// `bits` less one: how far to shift the product's upper half.
+    shift: u32,
+}
+
+impl Divisor {
+    /// Nothing for a number that isn't above 1.
+    #[must_use]
+    pub fn new(number: i64) -> Option<Divisor> {
+        let size = u64::try_from(number).ok().filter(|&size| size > 1)?;
+        let bits = 64 - (size - 1).leading_zeros();
+        let reciprocal = u64::try_from((1u128 << (63 + bits)) / u128::from(size) + 1).ok()?;
+        Some(Divisor { number, reciprocal, shift: bits - 1 })
+    }
+
+    /// `value ÷ number`, rounded down.
+    #[must_use]
+    #[inline]
+    #[allow(clippy::cast_possible_truncation)] // the upper half of a 128-bit product fits 64 bits
+    pub fn divide_floor(&self, value: i64) -> i64 {
+        // Below zero, one less than what's left when the bits are turned over, which is the same rounding the other way.
+        let sign = value >> 63;
+        let turned = (value ^ sign).cast_unsigned();
+        let upper = ((u128::from(turned) * u128::from(self.reciprocal)) >> 64) as u64;
+        (upper >> self.shift).cast_signed() ^ sign
+    }
+
+    /// What's left of `value` after that, from 0 up to `number`.
+    #[must_use]
+    #[inline]
+    pub fn remainder_floor(&self, value: i64) -> i64 {
+        value.wrapping_sub(self.divide_floor(value).wrapping_mul(self.number))
+    }
+}
+
 /// How much bulk work, such as items copied or bytes joined, counts as one step (D14).
 pub const BULK_UNIT: u64 = 64;
 
@@ -131,15 +173,16 @@ pub enum Instruction {
         left: Register,
         constant: u16,
     },
+    /// `div.floor` by a number written out, above 0, by its place in `divisors`.
     DivideFloorConstant {
         to: Register,
         left: Register,
-        constant: u16,
+        divisor: u16,
     },
     RemainderFloorConstant {
         to: Register,
         left: Register,
-        constant: u16,
+        divisor: u16,
     },
     NegateInt {
         to: Register,
@@ -1316,6 +1359,8 @@ pub struct Compiled {
     pub joins: Vec<Vec<JoinPiece>>,
     /// The type each `EqualValues` compares, by its site (D95).
     pub compared_types: Vec<u32>,
+    /// The numbers written out that a script divides by, each with what dividing by it takes.
+    pub divisors: Vec<Divisor>,
     /// Each `Scale`'s fraction, and whether the number it scales is an `Int` (D120).
     pub scales: Vec<(crate::check::types::Size, bool)>,
     /// The limits each `CheckLimits` holds a value to, by its site (D107).
@@ -1515,4 +1560,57 @@ pub mod number_operation {
     /// Added when `right` holds a plain `Int`, standing for the same number of the operation's type, so it's never
     /// made on the heap (Building rule 5).
     pub const INT_RIGHT: u8 = 128;
+
+    // trace: D108, D17, Building rule 5. Dividing by a number written out is a multiplication, giving just what a division
+    // gives, at the ends of what 64 bits hold and around every multiple.
+    #[test]
+    fn dividing_by_a_reciprocal_is_dividing() {
+        let mut seed = 7u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            seed.rotate_left(23).cast_signed()
+        };
+        let mut numbers = vec![
+            2,
+            3,
+            5,
+            7,
+            10,
+            90,
+            100,
+            127,
+            128,
+            1000,
+            2_147_483_647,
+            4_294_967_297,
+            i64::MAX,
+            i64::MAX - 1,
+            i64::MAX / 2,
+            i64::MAX / 2 + 1,
+            i64::MAX / 2 + 2,
+        ];
+        for round in 0..3000 {
+            numbers.push((next() >> (round % 62)).saturating_abs().max(2));
+        }
+        for number in numbers {
+            let Some(divisor) = super::Divisor::new(number) else { panic!("{number} is above 1") };
+            let mut values = vec![0, 1, -1, i64::MIN, i64::MIN + 1, i64::MAX, i64::MAX - 1];
+            for shift in 0..40 {
+                let value = next() >> (shift % 64);
+                let multiple = value.div_euclid(number).wrapping_mul(number);
+                values.extend([
+                    value,
+                    multiple,
+                    multiple.wrapping_add(1),
+                    multiple.wrapping_sub(1),
+                    multiple.wrapping_add(number - 1),
+                ]);
+            }
+            for value in values {
+                assert_eq!(divisor.divide_floor(value), value.div_euclid(number), "{value} div.floor {number}");
+                assert_eq!(divisor.remainder_floor(value), value.rem_euclid(number), "{value} rem.floor {number}");
+            }
+        }
+        assert!([0, 1, -1, -7, i64::MIN].into_iter().all(|number| super::Divisor::new(number).is_none()));
+    }
 }

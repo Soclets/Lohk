@@ -124,17 +124,17 @@ pub fn write(instruction: Instruction, out: &mut Writer) {
             out.u16(left);
             out.u16(constant);
         }
-        Instruction::DivideFloorConstant { to, left, constant } => {
+        Instruction::DivideFloorConstant { to, left, divisor } => {
             out.u8(21);
             out.u16(to);
             out.u16(left);
-            out.u16(constant);
+            out.u16(divisor);
         }
-        Instruction::RemainderFloorConstant { to, left, constant } => {
+        Instruction::RemainderFloorConstant { to, left, divisor } => {
             out.u8(22);
             out.u16(to);
             out.u16(left);
-            out.u16(constant);
+            out.u16(divisor);
         }
         Instruction::NegateInt { to, from } => {
             out.u8(23);
@@ -924,8 +924,8 @@ pub fn read(input: &mut Reader) -> Result<Instruction, FileError> {
         18 => Instruction::AddIntSmall { to: input.u16()?, left: input.u16()?, right: input.u16()?.cast_signed() },
         19 => Instruction::AddIntConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
         20 => Instruction::MultiplyIntConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
-        21 => Instruction::DivideFloorConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
-        22 => Instruction::RemainderFloorConstant { to: input.u16()?, left: input.u16()?, constant: input.u16()? },
+        21 => Instruction::DivideFloorConstant { to: input.u16()?, left: input.u16()?, divisor: input.u16()? },
+        22 => Instruction::RemainderFloorConstant { to: input.u16()?, left: input.u16()?, divisor: input.u16()? },
         23 => Instruction::NegateInt { to: input.u16()?, from: input.u16()? },
         24 => Instruction::AddBinRat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
         25 => Instruction::SubtractBinRat { to: input.u16()?, left: input.u16()?, right: input.u16()? },
@@ -1168,6 +1168,7 @@ pub const MOST_NUMBERED: usize = 1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Table {
     Constant,
+    Divisor,
     Failure,
     Global,
     Procedure,
@@ -1235,11 +1236,11 @@ pub fn facts(instruction: Instruction) -> Facts {
         Instruction::MultiplyIntConstant { to, left, constant, .. } => {
             Facts { registers: [to, left, 0], numbered: [Some((Table::Constant, u32::from(constant)))], jump: None }
         }
-        Instruction::DivideFloorConstant { to, left, constant, .. } => {
-            Facts { registers: [to, left, 0], numbered: [Some((Table::Constant, u32::from(constant)))], jump: None }
+        Instruction::DivideFloorConstant { to, left, divisor, .. } => {
+            Facts { registers: [to, left, 0], numbered: [Some((Table::Divisor, u32::from(divisor)))], jump: None }
         }
-        Instruction::RemainderFloorConstant { to, left, constant, .. } => {
-            Facts { registers: [to, left, 0], numbered: [Some((Table::Constant, u32::from(constant)))], jump: None }
+        Instruction::RemainderFloorConstant { to, left, divisor, .. } => {
+            Facts { registers: [to, left, 0], numbered: [Some((Table::Divisor, u32::from(divisor)))], jump: None }
         }
         Instruction::NegateInt { to, from, .. } => Facts { registers: [to, from, 0], numbered: [None], jump: None },
         Instruction::AddBinRat { to, left, right, .. } => {

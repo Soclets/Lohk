@@ -1695,24 +1695,16 @@ fn run_in<const WIDE: bool>(
                     let adding = matches!(instruction, Instruction::AddIntConstant { .. });
                     set_int!('slow, to, if adding { left.checked_add(right) } else { left.checked_mul(right) });
                 }
-                Instruction::DivideFloorConstant { to, left, constant }
-                | Instruction::RemainderFloorConstant { to, left, constant } => {
-                    let Some(right) = compiled.constants.get(usize::from(constant)).map(|bits| bits.cast_signed())
-                    else {
-                        return Err(broken("a constant that isn't there", pc));
+                Instruction::DivideFloorConstant { to, left, divisor }
+                | Instruction::RemainderFloorConstant { to, left, divisor } => {
+                    let Some(divisor) = compiled.divisors.get(usize::from(divisor)) else {
+                        return Err(broken("a number to divide by that isn't there", pc));
                     };
                     let left = plain_int!('slow, left);
-                    // The compiler only uses these for a constant that's neither 0 nor -1, so nothing here can fail.
-                    let remainder = left.wrapping_rem(right);
-                    let uneven = remainder != 0 && ((remainder < 0) != (right < 0));
                     let result = if matches!(instruction, Instruction::DivideFloorConstant { .. }) {
-                        // The quotient comes from the remainder already in hand, with no second division.
-                        let quotient = left.wrapping_sub(remainder).wrapping_div(right);
-                        if uneven { quotient.wrapping_sub(1) } else { quotient }
-                    } else if uneven {
-                        remainder.wrapping_add(right)
+                        divisor.divide_floor(left)
                     } else {
-                        remainder
+                        divisor.remainder_floor(left)
                     };
                     set!(to, result.cast_unsigned());
                 }

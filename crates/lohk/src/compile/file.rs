@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use super::bytecode::{
-    Compare, Compiled, CompiledParameter, CompiledProcedure, Crossing, CrossingCase, DoorSite, FAR, FileLists,
+    Compare, Compiled, CompiledParameter, CompiledProcedure, Crossing, CrossingCase, Divisor, DoorSite, FAR, FileLists,
     Instruction, JoinPiece, Kept, Layout, PauseMaps, ProcedureEntry,
 };
 use super::instruction_file::{self, Table};
@@ -567,6 +567,10 @@ fn write_compiled(compiled: &Compiled, out: &mut Writer) {
     for &type_id in &compiled.compared_types {
         out.u32(type_id);
     }
+    out.count(compiled.divisors.len());
+    for divisor in &compiled.divisors {
+        out.u64(divisor.number.cast_unsigned());
+    }
     out.count(compiled.scales.len());
     for &(size, whole) in &compiled.scales {
         write_size(size, out);
@@ -729,6 +733,12 @@ fn read_compiled(input: &mut Reader, blob: &Arc<[u8]>) -> Result<Compiled, FileE
     for _ in 0..count {
         compared_types.push(input.u32()?);
     }
+    let count = input.count(8)?;
+    let mut divisors = Vec::with_capacity(count);
+    for _ in 0..count {
+        let number = input.u64()?.cast_signed();
+        divisors.push(Divisor::new(number).ok_or(FileError::Damaged("a number divided by that isn't above 1"))?);
+    }
     let count = input.count(35)?;
     let mut scales = Vec::with_capacity(count);
     for _ in 0..count {
@@ -790,6 +800,7 @@ fn read_compiled(input: &mut Reader, blob: &Arc<[u8]>) -> Result<Compiled, FileE
         door_arguments,
         joins,
         compared_types,
+        divisors,
         scales,
         limits,
         numbers,
@@ -1561,6 +1572,7 @@ fn verify_procedures(compiled: &Compiled, door_count: usize, starts: &mut Vec<(u
             for (table, number) in facts.numbered.into_iter().flatten() {
                 let (length, what) = match table {
                     Table::Constant => (compiled.constants.len(), "constant"),
+                    Table::Divisor => (compiled.divisors.len(), "number divided by"),
                     // A failure's number counts from 1, with 0 for none.
                     Table::Failure => (compiled.failure_names.count() + 1, "failure"),
                     Table::Global => (compiled.global_count as usize, "global"),

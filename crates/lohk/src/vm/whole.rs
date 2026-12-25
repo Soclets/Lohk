@@ -615,6 +615,8 @@ pub fn instruction(
     let stop = |stop: Stop| (stop, pc);
     let slot = |register: Register| registers.get(usize::from(register)).copied().unwrap_or(0);
     let constant = |place: u16| compiled.constants.get(usize::from(place)).copied().unwrap_or(0);
+    let divisor =
+        |place: u16| compiled.divisors.get(usize::from(place)).map_or(0, |divisor| divisor.number.cast_unsigned());
     let order = |left: Register, right: Register| heap.whole_order(slot(left), slot(right));
     let jump = |go: bool, offset: i16| Ok(if go { Next::Jump(offset) } else { Next::Done });
     let with_small = |left: Register, right: i64| heap.whole_order(slot(left), right.cast_unsigned());
@@ -632,11 +634,11 @@ pub fn instruction(
         Instruction::MultiplyIntConstant { to, left, constant: place } => {
             (to, op::MULTIPLY, slot(left), constant(place))
         }
-        Instruction::DivideFloorConstant { to, left, constant: place } => {
-            (to, op::DIVIDE_FLOOR, slot(left), constant(place))
+        Instruction::DivideFloorConstant { to, left, divisor: place } => {
+            (to, op::DIVIDE_FLOOR, slot(left), divisor(place))
         }
-        Instruction::RemainderFloorConstant { to, left, constant: place } => {
-            (to, op::REMAINDER_FLOOR, slot(left), constant(place))
+        Instruction::RemainderFloorConstant { to, left, divisor: place } => {
+            (to, op::REMAINDER_FLOOR, slot(left), divisor(place))
         }
         Instruction::DivideFloorByPowerOfTwo { to, left, shift } => {
             (to, op::DIVIDE_FLOOR, slot(left), 1u64.wrapping_shl(u32::from(shift)))
