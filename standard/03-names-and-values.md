@@ -125,7 +125,9 @@ beyond plain English, as in `café`, are refused in any name for now (D93).
   shadowing (D71). A procedure can't take a built-in's or a door's name either (D93).
 - **The host's doors and their narrowings follow the same spelling,** checked when the host opens them (D24).
 
-**Not decided:** letters beyond English; Lohk's full list of keywords.
+**Names have English letters only,** and text can be in any language (D284, D93).
+
+**Not decided:** Lohk's full list of keywords.
 
 ## Values
 

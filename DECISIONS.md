@@ -8976,3 +8976,31 @@ end
 
 **Tankun's words.** Tankun: "Wait, so put it in a real `proc` or a temp one?" Tankun: "What if we they not use a proc?" Asked "Take
 it?", the owner chose: "Y"
+
+## D284. Names have English letters only
+
+2026-12-25.
+
+**Chosen.** Outside text and comments, a script is written in English letters, as D24 and D93 have it, and that's settled rather than
+left for later. Text can be in any language:
+
+```
+hello = "สวัสดี"
+
+// refused
+เลือด = 30
+```
+
+The message no longer says "for now".
+
+**Weighed.**
+- Letters of any alphabet. Types start with a capital and names don't (D24), and many alphabets, Thai's included, have no capitals.
+  Letters from different alphabets can look the same, as the English and the Russian a, and one word can be stored in two ways
+  (D64). Each could be solved, with a rule to learn.
+- English only for now, as the design session put it.
+- The cost: someone who doesn't write English has to name things in it.
+
+**Why this won.** Names can always be told apart, and a shared script can be read by everyone who uses it.
+
+**Tankun's words.** Asked "So: names stay in English letters for now, and text can be anything. OK?", the owner chose: "English
+only"
