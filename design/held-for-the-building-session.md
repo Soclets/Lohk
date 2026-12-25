@@ -29,17 +29,24 @@ One question: multiplying a whole number by 105 in a loop ran out of a million s
 passed 220 words. Is big-number work counted in bytes, not one step per 64 units?
 
 **From Mult's Claude, 2026-12-25: Wax loses pandemic to Luau on an Intel Xeon** (2.80 GHz, a shared cloud VM, Wax at 2b5c27b,
-Luau 0.751 with `-O2`): least 4.15 s against 3.19 s over 46 runs each, with every day's answer right. On the M5 today, in
-turns: Wax 1,037 ms, Luau 0.736 1,200 ms. Against the M5, how much slower each program is there:
+Luau 0.751 with `-O2`): least 4.15 s against 3.19 s over 46 runs each, with every day's answer right. The design session then
+ran Luau 0.751, the same commit, on the M5, in turns with Wax, both checked, least of 20 runs, in ms:
 
-| | fib | fannkuch | trees | nbody | spectral | pandemic |
-|---|---|---|---|---|---|---|
-| Wax | 2.98x | 2.95x | 2.64x | 3.32x | 3.34x | **3.90x** |
-| Luau | 2.37x | 2.82x | 2.76x | 2.91x | 2.12x | 2.48x |
+| | fib | nbody | spectral | fannkuch | trees | wordcount | textbuild | pandemic |
+|---|---|---|---|---|---|---|---|---|
+| Wax | 29.23 | 50.47 | **17.32** | 97.57 | 101.60 | 25.12 | 0.32 | 1,073 |
+| Luau 0.736 `-O2` | 67.75 | 68.43 | 16.29 | 202.02 | 132.73 | 29.62 | 158.19 | 1,229 |
+| Luau 0.751 `-O2` | 65.21 | 68.37 | **16.12** | 203.64 | 125.97 | 30.52 | 156.47 | 1,248 |
+| How much slower on the Xeon, Wax | 3.0x | 3.4x | 3.5x | 3.0x | 2.6x | | | **3.9x** |
+| How much slower on the Xeon, Luau 0.751 | 2.6x | 2.9x | 3.6x | 2.9x | 3.5x | | | 2.6x |
 
-So it points at Wax on x86, not at Luau getting faster. The cause isn't known. One suspect is `rem.floor 2147483647` on numbers
-up to 2^47, which is a 64-bit divide, slow on older Xeons: pandemic does 6.4 million of them. By the design session's estimate
-that's about a fifth of the extra second, so there's more to find. Nothing here can measure x86, and D184 sets no goal.
+Two separate things:
+
+1. **`bench/` runs Luau with no flags, which is `-O1`.** At `-O2` spectral-norm goes from 26.8 to 16.6 ms, and Wax loses it, on
+   the M5 and on the Xeon alike. The other seven hardly change with the level, and Wax wins them all on the M5.
+2. **Pandemic is slower on x86 than it should be, and the newer Luau isn't why.** The cause isn't known. One suspect is
+   `rem.floor 2147483647` on numbers up to 2^47, a 64-bit divide, slow on older Xeons: pandemic does 6.4 million of them. By the
+   design session's estimate that's about a fifth of the extra second, so there's more to find. Nothing here can measure x86.
 
 D260 and D261 are design rules, with nothing to build.
 
