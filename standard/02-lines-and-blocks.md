@@ -70,7 +70,10 @@ Indentation is required: a body is indented one level deeper than its opening li
 and anything else, a tab included, is refused, with the corrected line as the fix (D63, Unio D10).
 
 A statement's later lines, inside an open bracket, are indented one level deeper than its first line, 4 spaces; any
-other indentation is refused, with the corrected line as the fix (D106).
+other indentation is refused, with the corrected line as the fix (D106). A closing bracket on a line of its own lines up with
+the start of its statement instead, as `end` does (D269).
+
+**Not decided:** how brackets inside brackets are indented, when both are split over lines.
 
 ## Spacing and comments
 

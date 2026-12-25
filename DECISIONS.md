@@ -8365,3 +8365,39 @@ are where a short note beside each item is wanted most.
 **Why this won.** One rule for every line, with no exception for brackets.
 
 **Tankun's words.** Asked "Allow it?", the owner chose: "Y"
+
+## D269. A closing bracket on its own line lines up with the start of its statement
+
+2026-12-25.
+
+**Chosen.**
+
+> **A closing bracket on its own line lines up with the start of its statement, like `end` does.**
+
+```
+record Enemy
+    hp : Int
+end
+
+loot = {
+    "Gem",
+    "Key"
+}
+```
+
+- **It holds for `}`, `)` and `]`.** One indented with the items is refused, with the right line as the fix.
+- **A bracket can still close on the last item's line,** as `"Key"}`.
+
+This changes D106 for a closing bracket. Its rule for a statement's later lines took the closing one with it, which nobody
+chose.
+
+**Not decided.** How brackets inside brackets are indented, when both are split over lines.
+
+**Weighed.**
+- The closing bracket indented with the items, as Wax had it. It hides where the statement ends, and nearly nobody writes it
+  that way.
+- The cost: one more thing in the layout rules.
+
+**Why this won.** A block and a list start and stop the same way.
+
+**Tankun's words.** Asked "Take it?", the owner chose: "Y"

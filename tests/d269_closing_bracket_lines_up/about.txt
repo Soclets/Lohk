@@ -1,0 +1,1 @@
+A closing bracket on its own line lines up with the start of its statement, as end does. D269, D8.

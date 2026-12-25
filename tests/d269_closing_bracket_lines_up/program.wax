@@ -1,0 +1,15 @@
+loot = {
+    "Gem", // rare
+    "Key"
+}
+show_msg("{loot}")
+
+proc biggest_of_three(a : Int, b : Int, c : Int) -> Int
+    return max(
+        max(a, b),
+        c
+    )
+end
+
+biggest = biggest_of_three(3, 9, 7)
+show_msg("{biggest}")
