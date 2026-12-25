@@ -68,28 +68,98 @@ the extension packaged and one message to the design session.
   - Multiplying two 34-digit numbers and raising one to a power now keep every digit in front, so those two rows do more than they
     did. They're as quick as before because they never ask for memory: fixed-size numbers, put where a freed one was.
   - A number written out with more than 34 digits is refused when any of them behind the point wouldn't be kept.
+  - A grown number times, or over, one of at most 19 digits is worked out where it is (`Big::scale_in_place`), gone through once up
+    and once down, when it surely stays grown: 40,000 years of interest went from 13.7 ms to 4.7, where Python takes 10.9.
+  - A divisor's reciprocal is found by multiplying (`reciprocal_of`), not with a 128-bit division, and a power the quick way does
+    has a fixed price a round: working out its size first, which the slow way needs, took as long as the power.
 - **Work on big numbers is counted right (D14).** A step is 64 units, and a unit is a 32-bit piece gone through. Multiplying and
   dividing counted the square of both lengths together, so a 420-piece number times a 1-piece one paid for 177,000 units where
   the work is 420. Now it's one length times the other.
 - **A hole closed (D14):** a tiny exact number to a huge power, as `0.5 ** 1000000000000`, worked out ten to that power just to
   round it away, and froze its host past its step budget: the build from before this job was still at it after 20 seconds. The
   fuzzer now changes exact numbers over and over.
-- **Spectral-norm (D264)** goes from 17.5 ms to 14.8 to 15.0, under the 16.1 of Luau 0.751 at `-O2`. Numbers written in a sum of
-  whole numbers are added up beforehand, `at offset j` stays "the position less one" and folds into the sums it's in, and a sum of
+- **Spectral-norm (D264)** goes from 17.5 ms to 14.7. In the published run it takes 15.5 ms where Luau 0.751 at `-O2` takes
+  16.9. Numbers written in a sum of whole numbers are added up beforehand, `at offset j` stays "the position less one" and folds into the sums it's in, and a sum of
   two registers a statement has worked out is read where it is. All three hold for any script, since a whole number never
   overflows (D243), and all are in the compiler: no new instruction. `bench/` runs `target/luau-0.751/luau -O2`, its hash checked.
 - **x86-64.** Dividing by a number written out is now a multiplication by its reciprocal (`Divisor`): on many such processors a
   division takes 40 to 95 cycles. What only a run there can show is in `bench/X86.md`.
 - **Loading.** What a plain script never runs in the reader, checker and compiler is marked `#[cold]`, so a first load brings in
   fewer pages of code. Which functions those are was recorded with a debugger, not guessed.
+  What a script keeps only for the debugger is in a box of its own, so making a script copies less.
 
-**Speed, before the job and after** (D251: least time of the runs, both builds turn about, 2026-12-25):
+**Speed, before the job and after** (D251, 2026-12-25: both builds turn about, 7 rounds, the "loading" rows 40). "Least" compares
+the quickest time of each, "middle" the middle one. Nothing is more than 5% slower by its middle time. The quickest first load in
+a new process jumps by up to 12% from run to run, which is why those rows go by the middle: 0.4 to 3.9% over four runs of 40.
 
-@@TABLE@@
+| Benchmark | Before | After | Least | Middle |
+|---|---|---|---|---|
+| fib.normal | 29.80 ms | 29.74 ms | −0.2% | −0.9% |
+| fib.purpose | 81.79 ms | 81.24 ms | −0.7% | −0.7% |
+| nbody.normal | 50.37 ms | 50.59 ms | +0.4% | +0.5% |
+| nbody.purpose | 46.95 ms | 46.26 ms | −1.5% | −0.4% |
+| spectral.normal | 17.47 ms | 14.72 ms | −15.7% | −15.7% |
+| spectral.purpose | 13.66 ms | 13.61 ms | −0.4% | −0.2% |
+| fannkuch.normal | 98.50 ms | 97.35 ms | −1.2% | −0.3% |
+| fannkuch.purpose | 75.31 ms | 75.03 ms | −0.4% | +1.6% |
+| wordcount.normal | 24.70 ms | 23.88 ms | −3.3% | −4.0% |
+| wordcount.purpose | 56.00 ms | 55.98 ms | 0.0% | −0.3% |
+| textbuild.normal | 318.38 µs | 317.46 µs | −0.3% | −1.8% |
+| textbuild.purpose | 275.46 µs | 275.25 µs | −0.1% | −0.8% |
+| trees.normal | 99.70 ms | 98.86 ms | −0.8% | +0.6% |
+| trees.purpose | 77.92 ms | 80.29 ms | +3.0% | −0.7% |
+| nbody.ceil | 46.52 ms | 46.27 ms | −0.5% | −0.6% |
+| factorial.normal | 1.32 ms | 1.33 ms | +0.6% | −0.3% |
+| idle.normal | 1.40 ms | 1.42 ms | +1.6% | +1.0% |
+| money.normal | 98.36 ms | 67.87 ms | −31.0% | −30.9% |
+| savings.normal | 66.28 ms | 53.59 ms | −19.1% | −19.6% |
+| money.binrat | 9.59 ms | 8.23 ms | −14.1% | −14.8% |
+| pandemic | 1060.46 ms | 1051.57 ms | −0.8% | −0.9% |
+| patrol, the same text again | 169 ns | 166 ns | −1.8% | −3.8% |
+| patrol, a text of its own | 4.74 µs | 4.95 µs | +4.6% | +3.7% |
+| patrol, a compiled file | 537 ns | 551 ns | +2.6% | −0.9% |
+| patrol, the same file again | 138 ns | 126 ns | −8.7% | −10.6% |
+| patrol, a signed file | 39.23 µs | 39.12 µs | −0.3% | −0.6% |
+| patrol, resuming | 19 ns | 19 ns | 0.0% | 0.0% |
+| patrol, a call | 41 ns | 41 ns | 0.0% | 0.0% |
+| a 10,000-line script | 5.56 ms | 5.57 ms | +0.1% | −0.3% |
+| a door call through C | 7 ns | 7 ns | +1.2% | +0.8% |
+| decimal add 6 | 35.43 ms | 35.63 ms | +0.6% | +0.2% |
+| decimal add 34 | 35.72 ms | 35.61 ms | −0.3% | −0.1% |
+| decimal multiply 6 | 18.60 ms | 19.19 ms | +3.2% | +2.5% |
+| decimal multiply 34 | 37.00 ms | 33.70 ms | −8.9% | −7.4% |
+| decimal divide 6 | 54.96 ms | 50.88 ms | −7.4% | −6.8% |
+| decimal divide 34 | 71.07 ms | 59.74 ms | −15.9% | −15.6% |
+| decimal power 6 | 76.87 ms | 63.31 ms | −17.6% | −16.4% |
+| decimal power 34 | 194.11 ms | 178.76 ms | −7.9% | −8.1% |
+| decimal show 6 | 37.25 ms | 36.41 ms | −2.3% | −0.8% |
+| decimal show 34 | 66.06 ms | 64.86 ms | −1.8% | −1.6% |
+| hugeint add 18 | 7.13 ms | 7.05 ms | −1.1% | +3.9% |
+| hugeint add 300 | 72.73 ms | 72.96 ms | +0.3% | +0.2% |
+| hugeint add 3000 | 76.80 ms | 76.74 ms | −0.1% | −0.1% |
+| hugeint multiply 18 | 69.26 ms | 69.01 ms | −0.4% | −1.2% |
+| hugeint multiply 300 | 83.11 ms | 82.17 ms | −1.1% | −1.2% |
+| hugeint multiply 3000 | 52.49 ms | 52.40 ms | −0.2% | +0.4% |
+| hugeint divide 18 | 119.34 ms | 114.64 ms | −3.9% | −4.6% |
+| hugeint divide 300 | 155.76 ms | 156.89 ms | +0.7% | +0.4% |
+| hugeint divide 3000 | 127.20 ms | 127.17 ms | 0.0% | +0.1% |
+| hugeint power 18 | 21.69 ms | 21.38 ms | −1.4% | −0.8% |
+| hugeint power 300 | 39.02 ms | 39.49 ms | +1.2% | −0.3% |
+| hugeint power 3000 | 20.64 ms | 20.64 ms | 0.0% | −0.1% |
+| hugeint show 18 | 134.62 ms | 134.90 ms | +0.2% | +0.6% |
+| hugeint show 300 | 120.42 ms | 120.72 ms | +0.2% | +0.1% |
+| hugeint show 3000 | 78.77 ms | 78.81 ms | 0.0% | 0.0% |
+| loading fib | 58.21 µs | 58.92 µs | +1.2% | +2.5% |
+| loading nbody | 242.29 µs | 245.71 µs | +1.4% | +2.0% |
+| loading spectral | 111.54 µs | 118.62 µs | +6.4% | +3.3% |
+| loading fannkuch | 117.88 µs | 119.58 µs | +1.4% | +1.1% |
+| loading wordcount | 75.62 µs | 78.58 µs | +3.9% | +2.5% |
+| loading textbuild | 51.83 µs | 58.21 µs | +12.3% | +3.4% |
+| loading trees | 97.17 µs | 96.75 µs | −0.4% | +0.8% |
 
-The `Decimal` and `Int` past 64 bits rows are one operation over and over on numbers of so many digits. "Loading" is each
-program's first load in a new process, most of which is the system bringing in pages of code, so its least time moves by a few
-percent from build to build, up or down, with where the code happens to land.
+The `decimal` and `hugeint` rows are one operation over and over on numbers of so many digits. "Loading" is each program's first
+load in a new process, most of which is the system bringing in pages of code. `interest.normal` is new, with no time before it:
+4.6 ms, where Python takes 11.
 
 ## What earlier jobs settled, where the decisions leave it open
 
