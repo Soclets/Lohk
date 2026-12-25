@@ -1,0 +1,12 @@
+loot = {
+    "Gem", // rare
+    // common
+    "Key", // opens the cave
+    "Coin" // last, with nothing after it
+}
+show_msg("{loot}")
+biggest = max(
+    3, // the first
+    7
+)
+show_msg("{biggest}")

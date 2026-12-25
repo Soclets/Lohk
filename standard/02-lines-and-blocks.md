@@ -80,6 +80,8 @@ other indentation is refused, with the corrected line as the fix (D106).
   none before it, as `by: 10` and `name: "Gob"` (D228).
 - **`//` comments to the end of the line,** with one space before it after code, as `x = 1 // hi`; `x = 1// hi` is
   refused, with the spaced line as the fix (D63, D91, Unio D74).
+- **A comment can follow code on any line,** inside an open bracket too, as `"Gem", // rare` in a list written over several
+  lines (D268).
 - **A comment on a line of its own is indented like the line after it,** inside an open bracket too (D63, D91, Unio
   D145).
 - **`///` is a doc comment** on the lines right before a declaration: a procedure, a `kinds` block, a record, a `one_of`, a

@@ -8341,3 +8341,27 @@ far = sqrt(dx * dx + dy * dy)
 
 **Tankun's words.** Tankun: "`px per secs per secs` What does that mean" Tankun: "Should we require `()`?" Asked "Take the rule
 like that, with `px per secs per secs`, `px ** 2` and `per secs`?", the owner chose: "Y. Make Friend pub."
+
+## D268. A comment can follow code on any line, open brackets or not
+
+2026-12-25.
+
+**Chosen.**
+
+> **A comment can follow code on any line, open brackets or not.**
+
+```
+loot = {
+    "Gem", // rare
+    "Key"
+}
+```
+
+D91 left this out: it allows a comment on a line of its own inside an open bracket, and one after code where none is open.
+
+**Weighed.** Nothing else was weighed. A comment always runs to the end of its line, so nothing after it can be misread, and lists
+are where a short note beside each item is wanted most.
+
+**Why this won.** One rule for every line, with no exception for brackets.
+
+**Tankun's words.** Asked "Allow it?", the owner chose: "Y"
