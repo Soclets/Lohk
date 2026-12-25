@@ -151,7 +151,10 @@ total = 2 secs + 500 ms                  // 2500 ms
 - **A unit is an amount, a span, unless it's marked a point,** with the narrowing `.point`, as `px.point` for a place
   on screen or `secs.point` for a moment. A point plus a span is a point, a point minus a point is a span, and two
   points added are refused (D121).
-- **Prefixes and showing a unit follow Cyborg's units** where Wax hasn't decided its own (D111).
+- **A unit can list the prefixes it takes,** as `prefixes {milli, kilo}`, and only those exist (D273): with `_::grams base`, that
+  makes `milligrams` and `kilograms`. Wax has six built in, made as a script's own are, with `group.prefix`: `micro`, `milli`,
+  `centi`, `kilo` (1,000), `mega` and `giga`. Wax's own units take none, so `kilopx` is refused.
+- **Showing a unit follows Cyborg's units** where Wax hasn't decided its own (D111).
 
 Wax's own unit groups are (D113):
 

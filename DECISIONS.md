@@ -8515,3 +8515,53 @@ hard limit is a mistake, and one past a clamp is fine.
 
 **Tankun's words.** Tankun: "Is this like error when out of limit? Or like another kind of err" Tankun: "Wait, isn't clamp supposed
 to be diff from `min` `max`?" Asked "Take it like that?", the owner chose: "Y"
+
+## D273. A unit lists the prefixes it takes, six are built in, and `group.prefix` makes more
+
+2026-12-25.
+
+**Chosen.**
+
+> **A prefix is a number with a name, made with `group.prefix`. A unit can list the prefixes it takes, and only those exist.**
+
+```
+// built into Wax. A script never writes this
+group.prefix metric
+    _::micro = exactly 0.000001
+    _::milli = exactly 0.001
+    _::centi = exactly 0.01
+    _::kilo = 1_000
+    _::mega = 1_000_000
+    _::giga = 1_000_000_000
+end
+
+group.unit weight
+    _::grams base
+        prefixes {milli, kilo}
+end
+
+bag = 3 kilograms + 200 grams
+```
+
+- **The prefix goes right in front of the unit's name,** as `kilograms`. One that isn't listed is refused, and so is one listed
+  that no `group.prefix` makes.
+- **Wax's own nine units list none** (D113), so `ms` stays the one for milliseconds, and `kilopx` doesn't exist.
+- **A unit can still be written by hand,** as `_::kilos = 1000 grams` (D123). Both for the same name is refused (D71).
+- **A script makes its own prefixes the same way,** as `_::dozen = 12`.
+
+This settles what D111 left to Cyborg's units about prefixes.
+
+**Weighed.**
+- No prefixes, as the design session argued: games hardly need one, and a writer or a reader would have more to learn. Nobody has
+  to write one, and since a unit lists its own, nobody meets a `kilopx`.
+- Prefixes on every unit, with nothing listed. `kilotiles` would exist.
+- Only the built-in six, since a prefix of a script's own could mean anything. So can any name in Wax, as a `heal` that hurts.
+- The costs: a third kind of `group`, and two ways to make the same unit.
+
+**Why this won.** It's there for whoever wants it, and costs nothing to whoever doesn't.
+
+**Tankun's words.** Tankun: "You aren't forced to use it, though." Tankun: ""You can skip writing it, but not reading it. Someone
+copies a script from Discord with 0.5 kilopx in it, and now they have to know." there should be a way to make the prefixs
+correct." Tankun: "So, how do you makw your own" Tankun: "`proc show_msg` that actually doesn't show anything is allowed, though."
+Asked "Take it all: the six built-in prefixes, `prefixes {…}` on a unit, and `group.prefix` for your own?", the owner chose:
+"Y"
