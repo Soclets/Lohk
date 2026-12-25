@@ -122,6 +122,9 @@ Two jobs are exceptions to this, written with no mark (D230):
 - **`( )` also groups maths,** as `(a + b) to ms`. A `(` straight after a name is a call; anywhere else it groups.
 - **Text fills in its braces,** as `"{goblin'hp} hp"`, with `\{` for a brace as it is (D75).
 
+**A comma means another one is coming, and no comma means that's the last** (D271). So a comma after the last item is refused,
+on one line or split over several, and one left out between two items is refused, with the comma as the fix.
+
 ## Files
 
 A script is one file ending in `.wax` (D25).

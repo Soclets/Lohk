@@ -8441,3 +8441,40 @@ closing several goes by the first one it closes.
 **Why this won.** Brackets inside brackets look like blocks inside blocks.
 
 **Tankun's words.** Asked "Take it?", the owner chose: "Y"
+
+## D271. A comma means another one is coming, so none follows the last item
+
+2026-12-25.
+
+**Chosen.**
+
+> **A comma means another one is coming. No comma means that's the last.**
+
+```
+loot = {
+    "Gem",
+    "Key"
+}
+
+// refused: another what?
+loot = {
+    "Gem",
+    "Key",
+}
+```
+
+- **It holds in every bracket,** on one line or split over several: lists, records, pairs, parameters and arguments.
+- **The editor adds a comma left out between two items** when the next line is typed. Without the editor, it's refused with the
+  comma as the fix.
+
+**Weighed.**
+- A comma allowed after the last item when the closing bracket has a line of its own, as Lua, Rust and Python have it, so that
+  adding or moving an item never touches the line above. It says something that isn't true, there would be two ways to write the
+  same list, and the editor can do the part it saves.
+- The same, required, with the editor adding it. Two rules, one for a split list and one for a single line.
+- The cost: people from Lua leave one there by habit, and are told to take it out.
+
+**Why this won.** One rule, and a comma always means the same thing.
+
+**Tankun's words.** Tankun: "The IDE helps" Tankun: "Why is it diff? Shouldn't no comma just mean end?" Asked "Keep it like that,
+with the editor adding the missing ones?", the owner chose: "Y"

@@ -3,7 +3,7 @@
 ## For Wax Ngin1 Claude's next prompt (from 2026-12-23), held by Tankun: "It should be a prompt, I think. Just not now, let's design more"
 
 All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, there's one more
-thing we found, and two things from before change. D254 to D270 are pushed, with tests where there's something to test:
+thing we found, and two things from before change. D254 to D271 are pushed, with tests where there's something to test:
 
 0. **Types go by their names again: D262.** `hp : Int`, `loot : List<Text>[len.max: 3]`, `proc is_alive(enemy : Enemy) ->
    Bool`, and `answer as Int`. The backticks go (D245, D247). Everything else from D235 to D253 stays, names without types
@@ -39,6 +39,9 @@ passed 220 words. Is big-number work counted in bytes, not one step per 64 units
 8. **A closing bracket on its own line lines up with its statement's start: D269.** `d269_closing_bracket_lines_up` is new.
 
 9. **Each bracket inside another is one level deeper: D270.** `d270_brackets_inside_brackets` is new.
+
+10. **No comma after the last item, as now: D271.** What's new is that the editor adds one left out between two items when the
+    next line is typed, and a comma after the last gets a message saying that a comma means another one is coming.
 
 **From Mult's Claude, 2026-12-25: Wax loses pandemic to Luau on an Intel Xeon** (2.80 GHz, a shared cloud VM, Wax at 2b5c27b,
 Luau 0.751 with `-O2`): least 4.15 s against 3.19 s over 46 runs each, with every day's answer right. The design session then

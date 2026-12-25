@@ -107,6 +107,7 @@ beyond plain English, as in `café`, are refused in any name for now (D93).
   left out (D194).
 - **Hovering over a name shows what it is and its type,** worked out or written, its whole first line, and its `///` note;
   a host's description carries its doors' notes as `///` lines (D195).
+- **The editor adds a comma left out between two items** when the line after it is typed (D271).
 - **Refusals show as you type,** each fix a click away, and spacing can't end up wrong: it's never flagged on the line
   being typed, and is put right when the line is left. Fixes that change meaning wait for a click (D196).
 - **The editor marks only refusals,** as errors, never warnings or tips; a name not used yet, or a `mut` not changed
