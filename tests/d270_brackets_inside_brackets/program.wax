@@ -1,0 +1,23 @@
+record Enemy
+    name : Text
+    hp : Int
+end
+
+proc show_all(names : List<Text>)
+    for_each name in names
+        show_msg(name)
+    end
+end
+
+enemies = {
+    Enemy{
+        name: "Gob",
+        hp: 30
+    },
+    Enemy{name: "Orc", hp: 50}
+}
+show_msg("{enemies}")
+show_all({
+    "Gem",
+    "Key"
+})

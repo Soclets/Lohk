@@ -69,11 +69,21 @@ end \\ proc on_hit
 Indentation is required: a body is indented one level deeper than its opening line (D9, D20). One level is 4 spaces,
 and anything else, a tab included, is refused, with the corrected line as the fix (D63, Unio D10).
 
-A statement's later lines, inside an open bracket, are indented one level deeper than its first line, 4 spaces; any
-other indentation is refused, with the corrected line as the fix (D106). A closing bracket on a line of its own lines up with
-the start of its statement instead, as `end` does (D269).
+**Lines inside a bracket go one level deeper than the line that opened it, and a closing bracket on its own line lines up with
+the line that opened it** (D270, D269, D106). Any other indentation is refused, with the corrected line as the fix:
 
-**Not decided:** how brackets inside brackets are indented, when both are split over lines.
+```
+enemies = {
+    Enemy{
+        name: "Gob",
+        hp: 30
+    },
+    Enemy{name: "Orc", hp: 50}
+}
+```
+
+Two brackets opened on one line make one level, as `show_all({` does. A line that starts by closing several goes by the first
+one it closes.
 
 ## Spacing and comments
 

@@ -1,0 +1,1 @@
+Lines inside a bracket go one level deeper than the line that opened it, and its closing bracket lines up with that line. D270, D269, D106.

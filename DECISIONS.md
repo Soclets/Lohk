@@ -3205,6 +3205,9 @@ spawn_enemy(kind: "goblin", x: 10, y: 20,
 **Tankun's words.** Asked "Should a statement's later lines be indented one level deeper than its first?", the owner
 chose: "yea"
 
+(Changed by D269 and D270: a closing bracket lines up with the line that opened it, and each bracket inside another is one
+level deeper.)
+
 ## D107. Ranged numbers, and `abs`, `min`, `max` and `clamp`
 
 2026-11-25.
@@ -8391,7 +8394,7 @@ loot = {
 This changes D106 for a closing bracket. Its rule for a statement's later lines took the closing one with it, which nobody
 chose.
 
-**Not decided.** How brackets inside brackets are indented, when both are split over lines.
+**Not decided.** How brackets inside brackets are indented, when both are split over lines. (Settled by D270.)
 
 **Weighed.**
 - The closing bracket indented with the items, as Wax had it. It hides where the statement ends, and nearly nobody writes it
@@ -8399,5 +8402,42 @@ chose.
 - The cost: one more thing in the layout rules.
 
 **Why this won.** A block and a list start and stop the same way.
+
+**Tankun's words.** Asked "Take it?", the owner chose: "Y"
+
+## D270. Lines inside a bracket go one level deeper than the line that opened it
+
+2026-12-25.
+
+**Chosen.**
+
+> **Lines inside a bracket go one level deeper than the line that opened it. If it closes on its own line, that lines up with
+> the line that opened it.**
+
+```
+enemies = {
+    Enemy{
+        name: "Gob",
+        hp: 30
+    },
+    Enemy{name: "Orc", hp: 50}
+}
+
+// two opened on one line: one level
+show_all({
+    "Gem",
+    "Key"
+})
+```
+
+With one bracket it's D106 and D269 as they were, since the line that opened it is the statement's first. A line that starts by
+closing several goes by the first one it closes.
+
+**Weighed.**
+- One level for the whole statement, as D106 reads. It was decided with a single bracket in mind, and it hides what's inside
+  what, in the lists games are full of.
+- The cost: deep nesting moves to the right quickly, which is a hint to name the inner part first.
+
+**Why this won.** Brackets inside brackets look like blocks inside blocks.
 
 **Tankun's words.** Asked "Take it?", the owner chose: "Y"
