@@ -1,13 +1,13 @@
 #!/bin/sh
-# Wax's commit-msg hook: git runs it with the file holding the commit's message, and it runs the proven commit
+# Lohk's commit-msg hook: git runs it with the file holding the commit's message, and it runs the proven commit
 # checker (tools/commit-check) on it with this repository's session names. A refusal stops the commit.
 # Turned on with: git config core.hooksPath .githooks
 # In another repository: copy this folder, list that repository's sessions in its session-names, and point it at the
-# checker built in Wax: git config commitcheck.program /Users/ts/Seal/tools/commit-check/bin/commit_check
+# checker built in Lohk: git config commitcheck.program /Users/ts/Seal/tools/commit-check/bin/commit_check
 top=$(git rev-parse --show-toplevel) || exit 1
 checker=$(git config commitcheck.program || echo "$top/tools/commit-check/bin/commit_check")
 if [ ! -x "$checker" ]; then
-  echo "commit refused: the commit checker isn't built at $checker; run tools/commit-check/build.sh in Wax." >&2
+  echo "commit refused: the commit checker isn't built at $checker; run tools/commit-check/build.sh in Lohk." >&2
   exit 1
 fi
 exec "$checker" "$1" "$top/.githooks/session-names"
