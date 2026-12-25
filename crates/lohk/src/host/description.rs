@@ -382,6 +382,12 @@ impl Description {
         for item in &tree.items {
             match item {
                 Item::Record(record) => {
+                    if let Some(default) = record.defaults.first() {
+                        return Err(Message::not_designed_yet(
+                            default.label.place,
+                            "a `defaults` line in a host's own record",
+                        ));
+                    }
                     declared.insert(record.name.text, Declared::Record(&record.fields));
                     description.lines.push((record.name.text.to_owned(), record.name.place.line));
                 }

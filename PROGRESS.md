@@ -21,7 +21,7 @@ units, D267 and D273 to D275; (4) scripts in several files, D276 to D278, D280, 
 D254, measured first; (6) spectral-norm under Luau 0.751 at `-O2` (D264), then all of `bench/run.sh`; (7) a look at x86. Then
 the extension packaged and one message to the design session.
 
-**Done:** step 1.
+**Done:** steps 1 and 2.
 
 **What was chosen where the decisions left it open:**
 
@@ -31,6 +31,10 @@ the extension packaged and one message to the design session.
 - A type still written in backticks, or with no ` : ` or `->`, is refused with the line written the new way as the fix
   (`syntax/backticks.rs`). So are `Float`, `HugeInt`, a type's unit after its limits, and every `.` and `'` that should be the
   other, all of one expression's at once.
+- `break name` counts as using the name, so a counter used only there isn't "never used", and one marked `unused` can't be
+  named. A handler's own cases see only the loops inside them.
+- `handles` lists `as Int` and the other conversions that can fail; `as.floor Int` and `as Text` can't, and are refused there.
+- A record's default can't need itself, as a `Node` whose default is a `Node` left to its defaults.
 - `_` behind a number's point stops as not designed yet, as D255 leaves it.
 
 ## The job of 2026-12-22: names, types and numbers (D235 to D253)

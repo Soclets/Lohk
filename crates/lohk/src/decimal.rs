@@ -980,6 +980,18 @@ pub enum NumberRef<'a> {
     HugeDecimal(&'a HugeDecimal),
 }
 
+impl Number {
+    /// The number, to read.
+    #[must_use]
+    pub fn as_ref(&self) -> NumberRef<'_> {
+        match self {
+            Number::Huge(value) => NumberRef::Huge(value),
+            Number::Decimal(value) => NumberRef::Decimal(*value),
+            Number::HugeDecimal(value) => NumberRef::HugeDecimal(value),
+        }
+    }
+}
+
 impl NumberRef<'_> {
     /// What it costs of the memory cap beyond the value itself.
     #[must_use]

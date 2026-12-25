@@ -140,6 +140,8 @@ pub struct Generator {
     depth: usize,
     in_procedure: Option<ProcedureInfo>,
     in_loop: bool,
+    /// The names each loop around here makes, for `break name` (D283).
+    loop_names: Vec<Vec<String>>,
     budget: usize,
     /// Whether the script has a handler group for its failing procedures (D110).
     handlers: bool,
@@ -164,6 +166,7 @@ impl Generator {
             depth: 0,
             in_procedure: None,
             in_loop: false,
+            loop_names: Vec::new(),
             budget: 0,
             handlers: false,
             coins: false,
@@ -424,6 +427,14 @@ impl Generator {
                         0 => format!("abs({a})"),
                         1 => format!("min({a}, {})", self.operand(Kind::Int, level - 1)),
                         2 => format!("max({a}, {})", self.operand(Kind::Int, level - 1)),
+                        // trace: D272. Now and then its ends come out the wrong way round, which is a failed check.
+                        3 if self.random.chance(1, 20) => {
+                            format!(
+                                "clamp({a}, low: {}, high: {})",
+                                self.operand(Kind::Int, 0),
+                                self.operand(Kind::Int, 0)
+                            )
+                        }
                         3 => format!("clamp({a}, low: {}, high: {})", self.random.below(5), 5 + self.random.below(20)),
                         _ => {
                             let base = if a.starts_with('-') { format!("({a})") } else { a };
@@ -691,12 +702,14 @@ impl Generator {
                 ),
             },
             Kind::Pack => {
-                format!(
-                    "Pack{{items: {}, tags: {}, stock: {}}}",
-                    self.value(Kind::IntList, 1),
-                    self.value(Kind::TextList, 1),
-                    self.value(Kind::Dict, 1)
-                )
+                // trace: D282. Each field has a default, so any of them can be left out.
+                let mut given = Vec::new();
+                for (field, kind) in [("items", Kind::IntList), ("tags", Kind::TextList), ("stock", Kind::Dict)] {
+                    if !self.random.chance(1, 4) {
+                        given.push(format!("{field}: {}", self.value(kind, 1)));
+                    }
+                }
+                format!("Pack{{{}}}", given.join(", "))
             }
             Kind::Crate => {
                 format!("Crate{{pack: {}, spot: {}}}", self.value(Kind::Pack, 1), self.value(Kind::Spot, 1))
@@ -769,6 +782,8 @@ impl Generator {
             5 => format!("tan({x} rads)"),
             6 => format!("({a} degs * {b}) to turns"),
             7 => format!("({x} secs / {y} secs)"),
+            // trace: D257. A number's type changes under its unit.
+            _ if self.random.chance(1, 2) => format!("(({x} secs as.trunc Int) as BinRat) to secs"),
             _ => format!("({x} rads) to degs"),
         }
     }
@@ -1571,6 +1586,7 @@ impl Generator {
             self.declare(name, *kind, false);
         }
         let was_in_loop = std::mem::replace(&mut self.in_loop, true);
+        self.loop_names.push(made.iter().map(|(name, _)| name.clone()).collect());
         for _ in 0..self.random.below(3) {
             self.statement();
         }
@@ -1581,10 +1597,19 @@ impl Generator {
             let condition = self.value(Kind::Bool, 1);
             self.line(&format!("if {condition}"));
             self.depth += 1;
-            self.line("break");
+            // trace: D283. Now and then it leaves a loop further out, by a name that loop makes.
+            let names: Vec<String> = self.loop_names.iter().flatten().cloned().collect();
+            match self.random.pick(&names).cloned() {
+                Some(name) if self.lohk() && self.random.chance(1, 2) => {
+                    self.line(&format!("break {name}"));
+                    self.mark_read(&name);
+                }
+                _ => self.line("break"),
+            }
             self.depth -= 1;
             self.end("if");
         }
+        self.loop_names.pop();
         self.depth -= 1;
         self.end(word);
     }
@@ -1739,7 +1764,7 @@ impl Generator {
     #[must_use]
     pub fn script(mut self) -> String {
         if self.lohk() {
-            self.out.push_str("requirement Powered\n    proc power(of : ?Self) -> Int\nend\n\nrecord Hero\n    meets {Powered}\n    name : Text\n    hp : Int\n\n    proc power(of_hero : Hero) -> Int\n        return of_hero'hp div.floor 2 + 1\n    end\n\n    proc renamed(of_hero : Hero, new_name : Text) -> Hero\n        return Hero{name: new_name, hp: of_hero'hp}\n    end\n\n    proc heal(mut of_hero : Hero, by : Int)\n        of_hero'hp <- _ + by\n    end\n\n    proc strain(mut of_hero : Hero, by : Int) ! {too_low}\n        of_hero'hp <- _ - by\n        if of_hero'hp < 0\n            fail too_low\n        end\n    end\nend\n\nrecord Spot\n    x : Int\n    y : BinRat\n\n    proc size(of_spot : Spot) -> Int\n        return of_spot'x\n    end\n\n    proc shift(mut of_spot : Spot, by : Int)\n        of_spot'x <- _ + by\n    end\nend\n\nrecord Pack\n    items : List<Int>\n    tags : List<Text>\n    stock : Dict<key: Text, value: Int>\nend\n\nrecord Crate\n    pack : Pack\n    spot : Spot\nend\n\none_of Tree\n    leaf\n    node{left : Tree, right : Tree}\n\n    proc size(of_tree : Tree) -> Int\n        match of_tree\n            case leaf\n                return 1\n            case node{left, right}\n                return 1 + (left |> size) + (right |> size);\n        end\n    end\nend\n\nproc tree_size(of : Tree) -> Int\n    match of\n        case leaf\n            return 1\n        case node{left, right}\n            return 1 + tree_size(left) + tree_size(right)\n    end\nend\n\none_of Event\n    idle\n    hurt{amount : Int}\n    healed{amount : Int, by : Text}\nend\n\n");
+            self.out.push_str("requirement Powered\n    proc power(of : ?Self) -> Int\nend\n\nrecord Hero\n    meets {Powered}\n    name : Text\n    hp : Int\n\n    proc power(of_hero : Hero) -> Int\n        return of_hero'hp div.floor 2 + 1\n    end\n\n    proc renamed(of_hero : Hero, new_name : Text) -> Hero\n        return Hero{name: new_name, hp: of_hero'hp}\n    end\n\n    proc heal(mut of_hero : Hero, by : Int)\n        of_hero'hp <- _ + by\n    end\n\n    proc strain(mut of_hero : Hero, by : Int) ! {too_low}\n        of_hero'hp <- _ - by\n        if of_hero'hp < 0\n            fail too_low\n        end\n    end\nend\n\nrecord Spot\n    x : Int\n    y : BinRat\n\n    proc size(of_spot : Spot) -> Int\n        return of_spot'x\n    end\n\n    proc shift(mut of_spot : Spot, by : Int)\n        of_spot'x <- _ + by\n    end\nend\n\nrecord Pack\n    defaults {items: {}, tags: {\"spare\"}, stock: {:}}\n    items : List<Int>\n    tags : List<Text>\n    stock : Dict<key: Text, value: Int>\nend\n\nrecord Crate\n    pack : Pack\n    spot : Spot\nend\n\none_of Tree\n    leaf\n    node{left : Tree, right : Tree}\n\n    proc size(of_tree : Tree) -> Int\n        match of_tree\n            case leaf\n                return 1\n            case node{left, right}\n                return 1 + (left |> size) + (right |> size);\n        end\n    end\nend\n\nproc tree_size(of : Tree) -> Int\n    match of\n        case leaf\n            return 1\n        case node{left, right}\n            return 1 + tree_size(left) + tree_size(right)\n    end\nend\n\none_of Event\n    idle\n    hurt{amount : Int}\n    healed{amount : Int, by : Text}\nend\n\n");
             // trace: D161. Generic procedures, one calling another, filled in with whatever their calls give.
             self.out.push_str("proc generic_pick<?Item: any.type>(items : List<?Item>, fallback : ?Item) -> ?Item\n    for_each item in items\n        return item\n    end\n    return fallback\nend\n\nproc generic_pair<?Item: any.type>(value : ?Item) -> List<?Item>\n    return {value, value}\nend\n\nproc generic_first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>\n    for_each item in items\n        return Maybe.some{value: item}\n    end\n    return Maybe.none\nend\n\nproc generic_pairs<?Item: any.type>(value : ?Item) -> List<List<?Item>>\n    return generic_pair(generic_pair(value))\nend\n\nproc generic_bigger<?Item: Number>(a : ?Item, b : ?Item) -> ?Item\n    if a > b\n        return a\n    else\n        return b\n    end\nend\n\nproc generic_power<?Thing: Powered>(thing : ?Thing) -> Int\n    return thing |> power\nend\n\nproc hero_swap(mut swap_a : Hero, mut swap_b : Hero)\n    old = swap_a'hp\n    swap_a'hp <- swap_b'hp\n    swap_b'hp <- old\nend\n\nrecord Holder<?T: any.type>\n    held : ?T\n\n    proc get(holder : Holder<?T>) -> ?T\n        return holder'held\n    end\nend\n\nproc unit_max<?U: any.unit>(a : BinRat[unit: ?U], b : BinRat[unit: ?U]) -> BinRat[unit: ?U]\n    if a > b\n        return a\n    else\n        return b\n    end\nend\n\n");
         }

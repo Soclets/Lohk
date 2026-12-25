@@ -7,8 +7,8 @@ use super::lexer::{Gap, Keyword, Line, Symbol, Token, TokenKind, lex};
 use super::spare::SpareLists;
 use super::tree::{
     Assign, BinaryOperator, Block, CaseDeclaration, Conversion, DefaultDeclaration, DescribedDoor, DescriptionTree,
-    Entry, Expression, ExpressionKind, Fallback, FieldDeclaration, Handler, HandlerGroup, HandlerUse, Item, Kinds,
-    LabelDeclaration, Marker, MatchCase, OneOfDeclaration, OtherwiseCase, Parameter, PositionKind, Procedure,
+    Entry, Expression, ExpressionKind, Fallback, FieldDeclaration, Handler, HandlerGroup, HandlerUse, Handles, Item,
+    Kinds, LabelDeclaration, Marker, MatchCase, OneOfDeclaration, OtherwiseCase, Parameter, PositionKind, Procedure,
     RecordDeclaration, RequirementDeclaration, Script, Settings, SlideStep, Statement, StatementKind, TypeExpression,
     TypeParameter, UnaryOperator, UnitGroup, UnitMember, UnitName, UnitWritten, Word,
 };
@@ -1175,22 +1175,29 @@ impl<'a> Parser<'a> {
             self.expect_symbol(Symbol::CloseCurly)?;
             self.end_line()?;
             if self.in_body(opener)? && self.first_keyword() == Some(Keyword::Defaults) {
-                self.advance();
-                self.open_list("`defaults`")?;
-                loop {
-                    let label = self.expect_name("a label")?;
-                    self.value_colon()?;
-                    let value = self.full_expression()?;
-                    defaults.push(DefaultDeclaration { label, value });
-                    if !self.another(Symbol::CloseCurly)? {
-                        break;
-                    }
-                }
-                self.expect_symbol(Symbol::CloseCurly)?;
-                self.end_line()?;
+                defaults = self.defaults("a label")?;
             }
         }
         Ok((labels, labels_any_order, defaults))
+    }
+
+    /// trace: D42, D282. A `defaults { … }` line: a value for each label or field that can be left out.
+    fn defaults(&mut self, what: &str) -> Result<Vec<DefaultDeclaration<'a>>, Message> {
+        self.expect_keyword(Keyword::Defaults)?;
+        self.open_list("`defaults`")?;
+        let mut defaults = Vec::new();
+        loop {
+            let label = self.expect_name(what)?;
+            self.value_colon()?;
+            let value = self.full_expression()?;
+            defaults.push(DefaultDeclaration { label, value });
+            if !self.another(Symbol::CloseCurly)? {
+                break;
+            }
+        }
+        self.expect_symbol(Symbol::CloseCurly)?;
+        self.end_line()?;
+        Ok(defaults)
     }
 
     /// `group.handler name`: an optional `handles { … }` line, then its members, each `::name` with its parameters
@@ -1216,11 +1223,19 @@ impl<'a> Parser<'a> {
             self.advance();
             self.open_list("`handles`")?;
             loop {
-                // trace: D129, D259.
-                if self.at_keyword(Keyword::Be) || self.at_keyword(Keyword::As) {
-                    return Err(Message::not_designed_yet(self.here(), "how `handles { … }` lists a conversion"));
-                }
-                handles.push(self.path()?);
+                // trace: D129, D259. A conversion is listed as it's used, as `as Int`.
+                handles.push(if self.at_keyword(Keyword::As) {
+                    let at = self.advance_place();
+                    let way = if self.at_symbol(Symbol::Dot) {
+                        self.advance();
+                        Some(self.conversion_way(at)?)
+                    } else {
+                        None
+                    };
+                    Handles::Conversion { way, target: self.type_expression()? }
+                } else {
+                    Handles::Call(self.path()?)
+                });
                 if !self.another(Symbol::CloseCurly)? {
                     break;
                 }
@@ -1482,7 +1497,25 @@ impl<'a> Parser<'a> {
         let mut fields = Vec::new();
         let mut methods = Vec::new();
         let meets = self.meets(&opener)?;
+        // trace: D282. After `meets`, the values of the fields that can be left out.
+        let defaults = if self.in_body(&opener)? && self.first_keyword() == Some(Keyword::Defaults) {
+            self.defaults("a field's name")?
+        } else {
+            Vec::new()
+        };
         while self.in_body(&opener)? {
+            let first = self.first_keyword() == Some(Keyword::Defaults)
+                || matches!(self.peek_kind(), Some(TokenKind::Name("meets")))
+                    && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::OpenCurly)));
+            if first {
+                return Err(Message::refused(
+                    self.line_place(),
+                    "a record starts with its `meets` and `defaults` lines",
+                )
+                .with_why(
+                    "`meets { … }` comes first where a record has both, then `defaults { … }`, then its fields.",
+                ));
+            }
             // trace: D164. A method is a `proc` inside its record, after the fields.
             if self.first_keyword() == Some(Keyword::Proc) {
                 methods.push(self.procedure(false)?);
@@ -1495,7 +1528,7 @@ impl<'a> Parser<'a> {
             self.end_line()?;
         }
         self.end_of(&opener)?;
-        Ok(RecordDeclaration { name, type_parameters, fields, methods, meets })
+        Ok(RecordDeclaration { name, type_parameters, defaults, fields, methods, meets })
     }
 
     /// trace: D35, D36
@@ -1518,6 +1551,9 @@ impl<'a> Parser<'a> {
             }
             if !methods.is_empty() {
                 return Err(self.after_methods("a case", "a `one_of`'s cases"));
+            }
+            if self.first_keyword() == Some(Keyword::Defaults) {
+                return Err(Message::not_designed_yet(self.line_place(), "a `defaults` line for what a case carries"));
             }
             let case_name = self.expect_name("a case's name")?;
             let mut fields = Vec::new();
@@ -1871,8 +1907,10 @@ impl<'a> Parser<'a> {
             Some(Keyword::Match) => return self.match_statement(),
             Some(Keyword::Break) => {
                 self.advance();
+                // trace: D283. `break name` leaves the loop that makes that name.
+                let name = if self.peek().is_some() { Some(self.expect_name("a loop's name")?) } else { None };
                 self.end_line()?;
-                return Ok(Statement { kind: StatementKind::Break, place });
+                return Ok(Statement { kind: StatementKind::Break(name), place });
             }
             Some(Keyword::Return) => {
                 self.advance();

@@ -57,6 +57,18 @@ pub(super) fn constant(amount: crate::big::Big, type_id: TypeId, place: Place) -
     Expression { kind: ExpressionKind::Number(number), type_id, place }
 }
 
+/// trace: D272. Whether two numbers written out are the wrong way round, the first above the second.
+pub(super) fn written_above(low: &Expression, high: &Expression) -> bool {
+    match (&low.kind, &high.kind) {
+        (ExpressionKind::Int(low), ExpressionKind::Int(high)) => low > high,
+        (ExpressionKind::BinRat(low), ExpressionKind::BinRat(high)) => low > high,
+        (ExpressionKind::Number(low), ExpressionKind::Number(high)) => {
+            crate::vm::show::compare_numbers(low.as_ref(), high.as_ref()) == Some(std::cmp::Ordering::Greater)
+        }
+        _ => false,
+    }
+}
+
 /// Whether an expression is a number written out with its unit, or one with a `-` in front (D119, D244).
 pub(super) fn is_measured_literal(expression: &syntax::Expression) -> bool {
     match &expression.kind {
@@ -283,8 +295,21 @@ impl<'a> Checker<'a> {
         if to == ERROR || matches!(checked.kind, ExpressionKind::Error) {
             return refused;
         }
-        if self.program.types.limits(to).is_some() || self.program.types.measured(to).is_some() {
-            self.not_designed(target.place, "`as` into a type with a unit or a limit");
+        // trace: D257. `as` changes the type of number, and nothing else about it.
+        if let Some((path, _)) = target.settings.first() {
+            let place = path.first().map_or(target.place, |word| word.place);
+            let (what, why) = if self.program.types.measured(to).is_some() {
+                (
+                    "`as` leaves a value's unit alone, so no unit goes after it",
+                    "`as` changes the type of number, `to` takes a unit off, as `left to secs`, and multiplying puts one on, as `count * 1 secs`.",
+                )
+            } else {
+                (
+                    "`as` changes only the type, so no limit goes after it",
+                    "a limit goes on the name the value is given, as `hp[min: 0] = answer as Int ?? 0`.",
+                )
+            };
+            self.refuse_why(place, what, why);
             return refused;
         }
         self.converted_to(checked, way.map(|way| (way.text, way.place)), to, place).unwrap_or(refused)
@@ -303,6 +328,14 @@ impl<'a> Checker<'a> {
         if self.program.types.has_parameter(value.type_id) {
             self.refuse_on_parameter(value.type_id, value.place, "`as`");
             return None;
+        }
+        // trace: D257. A number's unit stays as it is; only the number it counts changes.
+        if let Some((base, unit)) = self.program.types.measured(value.type_id)
+            && !matches!(self.number_type(to), None | Some(NumberType::Text))
+        {
+            let plain = Expression { type_id: base, ..value };
+            let converted = self.converted_to(plain, way, to, place)?;
+            return Some(Expression { type_id: self.measured_type(to, unit), ..converted });
         }
         let rounding = way.and_then(|(way, _)| match way {
             "floor" => Some(Rounding::Floor),
@@ -404,16 +437,16 @@ impl<'a> Checker<'a> {
                 };
                 Some(self.number_conversion(value, NumberType::BinRat, NumberType::Decimal, how, place))
             }
-            (Some(from), Some(target @ (NumberType::Int | NumberType::Decimal)))
-            | (Some(from @ (NumberType::Decimal | NumberType::HugeDecimal)), Some(target @ NumberType::BinRat)) => {
-                Some(self.number_conversion(value, from, target, NumberHow::Exact, place))
-            }
+            // trace: D258. Text is read as any kind of number.
+            (Some(from), Some(target @ (NumberType::Int | NumberType::Decimal | NumberType::HugeDecimal)))
+            | (
+                Some(from @ (NumberType::Text | NumberType::Decimal | NumberType::HugeDecimal)),
+                Some(target @ NumberType::BinRat),
+            ) => Some(self.number_conversion(value, from, target, NumberHow::Exact, place)),
             _ => {
                 // trace: D101
                 let (found, wanted) = (self.found(value.place, value.type_id), self.describe(to));
-                let why = if self.program.types.measured(value.type_id).is_some() {
-                    "a value with a unit gives its plain number when it's measured in one, as `(moved to px)`, and that can be turned into another type."
-                } else if to == BOOL {
+                let why = if to == BOOL {
                     "only text reading `\"true\"` or `\"false\"` turns into true or false; a number is compared, as `n not_eq 0`."
                 } else {
                     "`as` turns any value into text, text into a number or into true or false, and a number into another type of number; other values are built as they're written."

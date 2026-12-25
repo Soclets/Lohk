@@ -100,13 +100,19 @@ struct WrongMaking {
     variable: VariableId,
 }
 
+/// The names a loop's line makes: its counter or item, and the one after `at` (D283).
+type LoopNames<'a> = [Option<&'a str>; 2];
+
 #[derive(Default)]
 struct Context<'a> {
     procedure: Option<ProcedureId>,
     scopes: Vec<Names<'a, VariableId>>,
     /// Emptied scope tables, for the next scope to use (D140).
     spare_scopes: Vec<Names<'a, VariableId>>,
-    loop_depth: u32,
+    /// The loops around what's being checked, innermost last, each with the names its line makes (D283).
+    loops: Vec<LoopNames<'a>>,
+    /// How many of `loops` are around the call a handler's cases are used at, whose names those cases don't see.
+    loops_outside: usize,
     /// The names being gone through by a `for_each`, which can't change inside it (Unio D173).
     iterating: Vec<VariableId>,
     /// Whether a `return` with a value, or one without, has been seen.
@@ -120,7 +126,8 @@ impl<'a> Context<'a> {
     fn emptied(mut self) -> Self {
         self.procedure = None;
         self.scopes.clear();
-        self.loop_depth = 0;
+        self.loops.clear();
+        self.loops_outside = 0;
         self.iterating.clear();
         self.returned_value = None;
         self.use_types.clear();
@@ -169,6 +176,10 @@ pub(crate) struct Checker<'a> {
     script: &'a syntax::Script<'a>,
     /// Each door's types in the script's terms, worked out the first time the door is used.
     messages: Vec<Message>,
+    /// Each record's `defaults` line, by the record's name (D282).
+    record_defaults: HashMap<&'a str, &'a [syntax::DefaultDeclaration<'a>]>,
+    /// The defaults being worked out, each a record's name and a field, so one that needs itself is found.
+    defaults_open: Vec<(&'a str, &'a str)>,
     /// The `.` and `'` already refused for being the other one, each refused once (D263).
     marks_refused: Vec<Place>,
     program: Program,
@@ -277,6 +288,8 @@ pub fn inspect(
         handlers_in_use: Vec::new(),
         script,
         messages: Vec::new(),
+        record_defaults: HashMap::new(),
+        defaults_open: Vec::new(),
         marks_refused: Vec::new(),
         program: Program {
             types: types::TypeTable::new(),
@@ -431,6 +444,7 @@ impl<'a> Checker<'a> {
         self.declare_globals(script);
         self.declare_unit_groups(script);
         self.declare_types(script);
+        self.declare_record_defaults(script);
         self.declare_requirements(script);
         self.declare_procedures(script);
         self.declare_handler_groups(script);
@@ -662,6 +676,65 @@ impl<'a> Checker<'a> {
             parameters_of.insert((one_of, index), parameters);
         }
         parameters_of
+    }
+
+    /// trace: D282. Each record's `defaults` line: plain values, by a procedure's rules (D42, D104), each for a field of the
+    /// record. They're checked here once, and worked out again where a record is made without them, so each made has its own.
+    fn declare_record_defaults(&mut self, script: &'a syntax::Script<'a>) {
+        for item in &script.items {
+            let syntax::Item::Record(record) = item else { continue };
+            if record.defaults.is_empty() {
+                continue;
+            }
+            let name = record.name.text;
+            let Some(&index) = self.record_names.get(name) else { continue };
+            self.record_defaults.insert(name, &record.defaults);
+            let known = self.program.types.records.get(index as usize).cloned();
+            let Some(known) = known else { continue };
+            for (position, default) in record.defaults.iter().enumerate() {
+                let field = default.label.text;
+                if record.defaults.iter().take(position).any(|earlier| earlier.label.text == field) {
+                    self.refuse(default.label.place, format!("`{field}` has two defaults"));
+                    continue;
+                }
+                let Some((_, field_type)) = known.fields.iter().find(|(known, _)| known == field) else {
+                    self.refuse(default.label.place, format!("`{field}` isn't one of `{name}`'s fields"));
+                    continue;
+                };
+                self.field_default(name, field, *field_type, None);
+            }
+        }
+    }
+
+    /// trace: D282. What a record's field takes where it's left out, at `place` when the record is made there; nothing where
+    /// it has no default.
+    fn field_default(
+        &mut self,
+        record: &'a str,
+        field: &'a str,
+        wanted: TypeId,
+        place: Option<Place>,
+    ) -> Option<Expression> {
+        let defaults: &'a [syntax::DefaultDeclaration<'a>] = self.record_defaults.get(record).copied()?;
+        let default = defaults.iter().find(|default| default.label.text == field)?;
+        if self.defaults_open.contains(&(record, field)) {
+            self.refuse_why(
+                default.value.place,
+                format!("the default of `{record}`'s `{field}` needs itself, so it would never end"),
+                "a default that makes the same record gives that field in it.",
+            );
+            return Some(Self::error(default.value.place));
+        }
+        self.defaults_open.push((record, field));
+        let value = self.plain_value(&default.value, wanted);
+        self.defaults_open.pop();
+        let Some(mut value) = value else { return Some(Self::error(default.value.place)) };
+        if place.is_none() {
+            self.expect(&value, wanted, &format!("`{field}`"));
+        }
+        value = self.land(value, wanted);
+        value.place = place.unwrap_or(value.place);
+        Some(value)
     }
 
     fn declare_fields(&mut self, declarations: &[syntax::FieldDeclaration<'a>]) -> Vec<(String, TypeId)> {
@@ -2277,6 +2350,28 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// trace: D283. How many loops out from the innermost is the one that makes `name`, for a `break name`, which counts
+    /// as using the name.
+    fn loop_making(&mut self, name: &syntax::Word<'a>) -> Option<u32> {
+        let loops = self.context.loops.get(self.context.loops_outside..).unwrap_or(&[]);
+        if name.text == crate::syntax::lexer::CURSOR {
+            let names = loops.iter().rev().flatten().flatten().map(|name| (*name).to_owned()).collect();
+            self.cursor_loops(names);
+            return None;
+        }
+        let Some(out) = loops.iter().rev().position(|names| names.contains(&Some(name.text))) else {
+            self.refuse_why(
+                name.place,
+                format!("no loop around this `break` makes `{}`", name.text),
+                "`break name` leaves the loop whose first line makes that name, a `for` or a `for_each`; a plain `break` leaves the loop it's in.",
+            );
+            return None;
+        };
+        // Naming the loop uses its name, as reading it does.
+        self.name(name.text, name.place);
+        u32::try_from(out).ok()
+    }
+
     /// How a statement can leave the block it's in, when it can: always, or by some way through an `if` or a
     /// `match`.
     fn leaving(statement: &Statement) -> Option<Leaving> {
@@ -2302,7 +2397,7 @@ impl<'a> Checker<'a> {
     fn can_leave(block: &[Statement], loops: u32) -> bool {
         block.iter().any(|statement| match &statement.kind {
             StatementKind::Return(_) | StatementKind::Fail(_) => true,
-            StatementKind::Break => loops == 0,
+            StatementKind::Break(out) => *out >= loops,
             StatementKind::If { branches, otherwise } => {
                 branches.iter().any(|(_, block)| Self::can_leave(block, loops))
                     || otherwise.as_ref().is_some_and(|block| Self::can_leave(block, loops))
@@ -2318,7 +2413,7 @@ impl<'a> Checker<'a> {
     /// Whether a statement always leaves its block, by `return`, `break` or `fail`.
     fn leaves(statement: &Statement) -> bool {
         match &statement.kind {
-            StatementKind::Return(_) | StatementKind::Break | StatementKind::Fail(_) => true,
+            StatementKind::Return(_) | StatementKind::Break(_) | StatementKind::Fail(_) => true,
             StatementKind::If { branches, otherwise: Some(otherwise) } => {
                 branches.iter().all(|(_, block)| Self::block_leaves(block)) && Self::block_leaves(otherwise)
             }
@@ -2407,9 +2502,9 @@ impl<'a> Checker<'a> {
             syntax::StatementKind::While { condition, body } => {
                 self.refuse_bin_rat_equality(condition);
                 let condition = self.condition(condition, "while");
-                self.context.loop_depth += 1;
+                self.context.loops.push([None, None]);
                 let body = self.block(body);
-                self.context.loop_depth -= 1;
+                self.context.loops.pop();
                 StatementKind::While { condition, body }
             }
             syntax::StatementKind::ForEach { item, item_unused, position, position_unused, source, body } => {
@@ -2419,8 +2514,9 @@ impl<'a> Checker<'a> {
                 self.for_counting(counter, *counter_unused, (from, end, *inclusive, step.as_ref()), body)
             }
             syntax::StatementKind::Match { subject, cases } => self.match_statement(subject, cases),
-            syntax::StatementKind::Break => {
-                if self.context.loop_depth == 0 {
+            syntax::StatementKind::Break(Some(name)) => StatementKind::Break(self.loop_making(name)?),
+            syntax::StatementKind::Break(None) => {
+                if self.context.loops.is_empty() {
                     // trace: Unio D32
                     self.refuse_why(
                         place,
@@ -2429,7 +2525,7 @@ impl<'a> Checker<'a> {
                     );
                     return None;
                 }
-                StatementKind::Break
+                StatementKind::Break(0)
             }
             syntax::StatementKind::Return(value) => self.return_statement(value.as_ref(), place)?,
             syntax::StatementKind::Fail(name) => {
@@ -3464,9 +3560,9 @@ impl<'a> Checker<'a> {
                 let id = self.make_local(word, INT, VariableKind::LoopPosition);
                 self.mark_unused(id, true);
             }
-            self.context.loop_depth += 1;
+            self.context.loops.push([Some(item.text), position.map(|(_, word)| word.text)]);
             let body = self.block(body);
-            self.context.loop_depth -= 1;
+            self.context.loops.pop();
             let scope = self.context.scopes.pop().unwrap_or_default();
             self.check_unused(&scope);
             self.context.keep_scope(scope);
@@ -3535,9 +3631,9 @@ impl<'a> Checker<'a> {
         if let Some(root) = root {
             self.context.iterating.push(root);
         }
-        self.context.loop_depth += 1;
+        self.context.loops.push([Some(item.text), position.map(|(_, word)| word.text)]);
         let body = self.block(body);
-        self.context.loop_depth -= 1;
+        self.context.loops.pop();
         if root.is_some() {
             self.context.iterating.pop();
         }
@@ -3645,9 +3741,9 @@ impl<'a> Checker<'a> {
         self.context.open_scope();
         let counter_id = self.make_local(counter, INT, VariableKind::LoopCounter);
         self.mark_unused(counter_id, counter_unused);
-        self.context.loop_depth += 1;
+        self.context.loops.push([Some(counter.text), None]);
         let body = self.block(body);
-        self.context.loop_depth -= 1;
+        self.context.loops.pop();
         let scope = self.context.scopes.pop().unwrap_or_default();
         self.check_unused(&scope);
         self.context.keep_scope(scope);
@@ -4003,7 +4099,7 @@ fn statement_can_fail(statement: &syntax::Statement) -> bool {
             expression_can_fail(subject) || cases.iter().any(|case| block_can_fail(&case.body))
         }
         syntax::StatementKind::Return(value) => value.as_ref().is_some_and(expression_can_fail),
-        syntax::StatementKind::Break => false,
+        syntax::StatementKind::Break(_) => false,
     }
 }
 

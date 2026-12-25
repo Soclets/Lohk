@@ -117,7 +117,7 @@ fn statement(visit: &mut dyn Visit, statement_: &mut Statement) {
                 block(visit, &mut arm.body);
             }
         }
-        StatementKind::Break | StatementKind::Return(None) | StatementKind::Fail(_) => {}
+        StatementKind::Break(_) | StatementKind::Return(None) | StatementKind::Fail(_) => {}
     }
 }
 

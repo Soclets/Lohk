@@ -501,19 +501,15 @@ impl<'a> Checker<'a> {
                 }
             }
         };
-        // trace: D107. A `clamp` whose edges are written the wrong way round has no answer anyone decided.
+        // trace: D272. A `clamp` whose ends are written out the wrong way round is refused before it runs.
         if function == Function::Clamp
             && let [_, low, high] = checked.as_slice()
+            && super::numbers::written_above(low, high)
         {
-            let crossed = match (&low.kind, &high.kind) {
-                (ExpressionKind::Int(low), ExpressionKind::Int(high)) => low > high,
-                (ExpressionKind::BinRat(low), ExpressionKind::BinRat(high)) => low > high,
-                _ => false,
-            };
-            if crossed {
-                self.not_designed(place, "a `clamp` whose `low:` is more than its `high:`");
-                return Self::error(place);
-            }
+            let text = |checker: &Self, value: &Expression| checker.written_at(value.place).unwrap_or_default();
+            let (low, high) = (text(self, low), text(self, high));
+            self.refuse_why(place, crate::vm::numbers::crossed_clamp(&low, &high), crate::vm::numbers::CROSSED);
+            return Self::error(place);
         }
         Expression { kind: ExpressionKind::Maths { function, arguments: checked, unit }, type_id, place }
     }

@@ -564,7 +564,6 @@ fn maths_function(function: u8, arguments: &[u64], pc: usize) -> Result<u64, Sto
             Err(check_failed("the result is too big, or isn't a real number", text, BIN_RAT_RANGE, pc))
         }
     };
-    let crossed = || (Stop::NotDesigned("a `clamp` whose `low:` is more than its `high:`".to_owned()), pc);
     match function {
         1 => bin_rats(bin_rat(0).abs()),
         // Two equal `BinRat`s, as 0.0 and -0.0, give the first, so the answer is the same everywhere (D50).
@@ -573,7 +572,8 @@ fn maths_function(function: u8, arguments: &[u64], pc: usize) -> Result<u64, Sto
         7 => {
             let (value, low, high) = (bin_rat(0), bin_rat(1), bin_rat(2));
             if low > high {
-                return Err(crossed());
+                let texts = [value, low, high].map(bin_rat_to_text);
+                return Err((super::numbers::crossed_stop(&texts), pc));
             }
             bin_rats(if value < low {
                 low

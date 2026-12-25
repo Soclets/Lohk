@@ -135,6 +135,13 @@ fn suggest(place: &CursorPlace, analysis: &Analysis, doorset: &Doorset) -> Vec<S
             callables(analysis, doorset, None, true, &mut suggestions);
         }
         CursorKind::Words(words) => keywords(words, &mut suggestions),
+        CursorKind::Loops(names) => {
+            for name in names {
+                let mut suggestion = Suggestion::new(name, lsp::VARIABLE, "leaves the loop that makes it");
+                suggestion.fits = true;
+                suggestions.push(suggestion);
+            }
+        }
         CursorKind::Members(members) | CursorKind::BracesMembers(members) => {
             for member in members {
                 suggestions.push(member_suggestion(member, analysis));

@@ -11,18 +11,22 @@ use crate::syntax::tree as syntax;
 const JUMP_MARK: &str = "a handler that can `return`, `break` or `fail` leaves the code around the call, so it's marked `^` where it's used, as `?? _::^give_up`; one that can't takes no `^`.";
 
 /// Whether a block can leave the code around it by `return` or `fail`, or by a `break` out of a loop around it
-/// (D129). `loops` counts the loops entered inside it, whose `break`s stay inside.
-fn can_jump(block: &[syntax::Statement], loops: u32) -> bool {
+/// (D129, D283). `loops` has the names each loop entered inside it makes, whose `break`s stay inside.
+fn can_jump(block: &[syntax::Statement], loops: &[super::LoopNames]) -> bool {
+    let inside = |body: &[syntax::Statement], names: super::LoopNames| can_jump(body, &[loops, &[names]].concat());
     block.iter().any(|statement| match &statement.kind {
         syntax::StatementKind::Return(_) | syntax::StatementKind::Fail(_) => true,
-        syntax::StatementKind::Break => loops == 0,
+        syntax::StatementKind::Break(None) => loops.is_empty(),
+        syntax::StatementKind::Break(Some(name)) => !loops.iter().any(|names| names.contains(&Some(name.text))),
         syntax::StatementKind::If { branches, otherwise } => {
             branches.iter().any(|(_, body)| can_jump(body, loops))
                 || otherwise.as_ref().is_some_and(|body| can_jump(body, loops))
         }
-        syntax::StatementKind::While { body, .. }
-        | syntax::StatementKind::ForEach { body, .. }
-        | syntax::StatementKind::For { body, .. } => can_jump(body, loops + 1),
+        syntax::StatementKind::While { body, .. } => inside(body, [None, None]),
+        syntax::StatementKind::ForEach { body, item, position, .. } => {
+            inside(body, [Some(item.text), position.as_ref().map(|(_, word)| word.text)])
+        }
+        syntax::StatementKind::For { body, counter, .. } => inside(body, [Some(counter.text), None]),
         syntax::StatementKind::Match { cases, .. } => cases.iter().any(|case| can_jump(&case.body, loops)),
         syntax::StatementKind::Name { value, .. }
         | syntax::StatementKind::Expression(value)
@@ -32,7 +36,7 @@ fn can_jump(block: &[syntax::Statement], loops: u32) -> bool {
 }
 
 /// Whether an `otherwise` block inside an expression can leave the code around it.
-fn expression_can_jump(expression: &syntax::Expression, loops: u32) -> bool {
+fn expression_can_jump(expression: &syntax::Expression, loops: &[super::LoopNames]) -> bool {
     match &expression.kind {
         syntax::ExpressionKind::Otherwise { call, cases, .. } => {
             expression_can_jump(call, loops) || cases.iter().any(|case| can_jump(&case.body, loops))
@@ -86,10 +90,16 @@ impl<'a> Checker<'a> {
                 }
             }
             for path in &group.handles {
+                let path = match path {
+                    syntax::Handles::Call(path) => path,
+                    syntax::Handles::Conversion { way, target } => {
+                        self.check_handled_conversion(way.as_ref(), target, name.text);
+                        continue;
+                    }
+                };
                 let full = path.iter().map(|word| word.text).collect::<Vec<_>>().join(".");
                 let place = path.first().map_or(group.place, |word| word.place);
-                // trace: D129. `handles` names any procedure that can fail: the script's, or a door. How it lists a
-                // conversion isn't decided, and the parser stops there (D247).
+                // trace: D129. `handles` names any procedure that can fail: the script's, or a door.
                 let can_fail = if let Some(&procedure) = self.procedure_names.get(full.as_str()) {
                     self.program.procedure(procedure).is_some_and(|procedure| procedure.can_fail)
                 } else if let Some(door) = self.doors.iter().find(|door| door.name == full) {
@@ -113,6 +123,48 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// trace: D259. A conversion on a `handles` line: `as` and a type that turning a value into can fail.
+    fn check_handled_conversion(
+        &mut self,
+        way: Option<&syntax::Word<'a>>,
+        target: &syntax::TypeExpression<'a>,
+        group: &str,
+    ) {
+        let to = self.written_type(target);
+        if to == ERROR {
+            return;
+        }
+        let written = syntax::Handles::Conversion { way: way.cloned(), target: target.clone() }.text();
+        let can_fail = way.is_none()
+            && matches!(
+                to,
+                super::types::INT
+                    | super::types::BIN_RAT
+                    | super::types::DECIMAL
+                    | super::types::HUGE_DECIMAL
+                    | super::types::BOOL
+            );
+        if !can_fail {
+            self.refuse_why(
+                target.place,
+                format!("`{written}` can't fail, so `{group}` has nothing to handle for it"),
+                "`handles { … }` lists what can fail, as `load_level` and `as Int`, whose failures the group's handlers deal with.",
+            );
+        }
+    }
+
+    /// How a conversion that can fail is listed in `handles`, as `as Int`; its unit has nothing to do with it (D257).
+    fn handled_as(&self, conversion: super::tree::Conversion, to: TypeId) -> Option<String> {
+        use super::tree::Conversion;
+        let fails = match conversion {
+            Conversion::TextToInt | Conversion::TextToBool => true,
+            Conversion::Number(number) => number.failure().is_some(),
+            _ => false,
+        };
+        let types = &self.program.types;
+        fails.then(|| format!("as {}", types.written(types.measured(to).map_or(to, |(base, _)| base))))
+    }
+
     /// A handler's cases, checked where it's used as if written at the call, each after lines that make its
     /// parameters from its arguments (D98, D110, Unio D40, D42, D44).
     #[allow(clippy::too_many_lines)] // finding the handler, its mark, its arguments and its cases, in order
@@ -128,6 +180,8 @@ impl<'a> Checker<'a> {
                 self.program.procedure(*procedure).map(|found| found.name.clone())
             }
             ExpressionKind::DoorCall { door, .. } => self.doors.get(*door as usize).map(|door| door.name.clone()),
+            // trace: D259. A conversion is handled by the groups listing `as` and its type.
+            ExpressionKind::Convert { conversion, .. } => self.handled_as(*conversion, call.type_id),
             _ => None,
         };
         let member = using.name.text;
@@ -147,12 +201,7 @@ impl<'a> Checker<'a> {
                 .values()
                 .copied()
                 .filter(|group| {
-                    called.as_ref().is_some_and(|called| {
-                        group
-                            .handles
-                            .iter()
-                            .any(|path| path.iter().map(|word| word.text).collect::<Vec<_>>().join(".") == *called)
-                    })
+                    called.as_ref().is_some_and(|called| group.handles.iter().any(|listed| listed.text() == *called))
                 })
                 .collect();
             handling.sort_by(|first, second| first.name.text.cmp(second.name.text));
@@ -174,7 +223,7 @@ impl<'a> Checker<'a> {
                     self.refuse_why(
                         using.place,
                         what,
-                        "a short `_::name` reaches into the groups whose `handles [ … ]` line names the procedure just called; `group::name` works anywhere.",
+                        "a short `_::name` reaches into the groups whose `handles { … }` line lists what was just called or converted; `group::name` works anywhere.",
                     );
                     return None;
                 }
@@ -199,7 +248,7 @@ impl<'a> Checker<'a> {
             );
             return None;
         };
-        let jumps = handler.cases.iter().any(|case| can_jump(&case.body, 0));
+        let jumps = handler.cases.iter().any(|case| can_jump(&case.body, &[]));
         if jumps != using.jumps {
             // trace: Unio D42
             let what = if jumps {
@@ -285,6 +334,7 @@ impl<'a> Checker<'a> {
         }
         // The cases see the handler's own parameters, and the top level's names as a procedure's body does.
         self.handlers_in_use.push(key);
+        let loops_outside = std::mem::replace(&mut self.context.loops_outside, self.context.loops.len());
         let saved = std::mem::take(&mut self.context.scopes);
         let around: Vec<super::names::Names<'a, super::tree::VariableId>> =
             if self.context.procedure.is_none() { saved.first().cloned().into_iter().collect() } else { Vec::new() };
@@ -341,6 +391,7 @@ impl<'a> Checker<'a> {
         }
         self.context.scopes = saved;
         self.handlers_in_use.pop();
+        self.context.loops_outside = loops_outside;
         for (parameter, was_read) in handler.parameters.iter().zip(read) {
             if !was_read && !parameter.unused {
                 // trace: D61

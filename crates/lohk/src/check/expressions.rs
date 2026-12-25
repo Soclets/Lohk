@@ -547,7 +547,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn name(&mut self, name: &str, place: Place) -> Expression {
+    pub(super) fn name(&mut self, name: &str, place: Place) -> Expression {
         if let Some(id) = self.lookup(name, place) {
             let marked_unused = self.variable(id).is_some_and(|variable| variable.marked_unused);
             if marked_unused {
@@ -1056,6 +1056,22 @@ impl<'a> Checker<'a> {
             let value = self.land(value, field_type);
             built.push((index_number, value));
         }
+        // trace: D282. A field left out takes its default, a value of its own for each record made.
+        if case.is_none()
+            && let Some((&record, _)) = self.record_defaults.get_key_value(type_name)
+        {
+            for (index, (field, field_type)) in fields.iter().enumerate() {
+                let index = u32::try_from(index).unwrap_or(0);
+                if built.iter().any(|(given, _)| *given == index) {
+                    continue;
+                }
+                let defaults = self.record_defaults.get(record).copied().unwrap_or(&[]);
+                let Some(known) = defaults.iter().find(|default| default.label.text == field) else { continue };
+                if let Some(value) = self.field_default(record, known.label.text, *field_type, Some(place)) {
+                    built.push((index, value));
+                }
+            }
+        }
         let missing: Vec<String> = fields
             .iter()
             .enumerate()
@@ -1067,7 +1083,7 @@ impl<'a> Checker<'a> {
             self.refuse_why(
                 place,
                 format!("`{what}` is built without {}", missing.join(", ")),
-                "a record is built naming every field; one left out is refused.",
+                "a record is built naming every field, but for those its `defaults` line gives a value.",
             );
             return Self::error(place);
         }

@@ -255,7 +255,8 @@ impl Translator<'_> {
                 self.body(body)?;
                 self.line("end for");
             }
-            StatementKind::Break => self.line("break;"),
+            StatementKind::Break(0) => self.line("break;"),
+            StatementKind::Break(_) => return not_shared("a `break` that names its loop"),
             StatementKind::Return(None) => self.line("return;"),
             StatementKind::Return(Some(value)) => {
                 let text = format!("return {};", self.value(value)?);

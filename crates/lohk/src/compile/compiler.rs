@@ -960,7 +960,7 @@ impl<'p> Compiler<'p> {
         self.flush_views();
         // A block that ends by leaving has already freed what it holds on its way out.
         if block.last().is_some_and(|last| {
-            matches!(last.kind, StatementKind::Return(_) | StatementKind::Break | StatementKind::Fail(_))
+            matches!(last.kind, StatementKind::Return(_) | StatementKind::Break(_) | StatementKind::Fail(_))
         }) {
             self.function.held.truncate(held_mark);
         } else {
@@ -2022,15 +2022,17 @@ impl<'p> Compiler<'p> {
                 let here = self.here();
                 self.patch_all(&ends, here);
             }
-            StatementKind::Break => {
-                let Some(mark) = self.function.loops.last().map(|inner| inner.held_mark) else {
+            StatementKind::Break(out) => {
+                // trace: D283. The loop left, counted out from the one the `break` is in.
+                let left = self.function.loops.len().checked_sub(1 + *out as usize);
+                let Some(mark) = left.and_then(|left| self.function.loops.get(left)).map(|left| left.held_mark) else {
                     self.internal("a `break` outside a loop");
                     return;
                 };
                 self.release_on_exit(mark, None);
                 let jump = self.emit(Instruction::Jump { offset: 0 });
-                if let Some(inner) = self.function.loops.last_mut() {
-                    inner.breaks.push(jump);
+                if let Some(left) = left.and_then(|left| self.function.loops.get_mut(left)) {
+                    left.breaks.push(jump);
                 }
                 return;
             }
@@ -4045,7 +4047,7 @@ fn block_uses(block: &[Statement], variable: VariableId) -> bool {
             uses(subject) || arms.iter().any(|arm| block_uses(&arm.body, variable))
         }
         StatementKind::Return(value) => value.as_ref().is_some_and(uses),
-        StatementKind::Break | StatementKind::Fail(_) => false,
+        StatementKind::Break(_) | StatementKind::Fail(_) => false,
     })
 }
 

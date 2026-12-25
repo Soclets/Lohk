@@ -466,6 +466,19 @@ fn two(operation: u8, left: NumberRef<'_>, right: NumberRef<'_>, room: usize) ->
     }))
 }
 
+/// trace: D272. What's wrong with a `clamp` whose ends are the wrong way round, as it's written.
+pub(crate) fn crossed_clamp(low: &str, high: &str) -> String {
+    format!("`clamp` can't fit anything between `low: {low}` and `high: {high}`")
+}
+
+/// Why a `clamp` needs its ends in order (D272).
+pub(crate) const CROSSED: &str = "`low:` has to be at most `high:`, so that some number fits.";
+
+/// trace: D272. The failed check of a `clamp` with its ends the wrong way round, given its three numbers.
+pub(super) fn crossed_stop([value, low, high]: &[String; 3]) -> Stop {
+    failed(&crossed_clamp(low, high), format!("`clamp({value}, low: {low}, high: {high})`"), CROSSED)
+}
+
 /// `clamp` and `lerp` (D107, D114, D127).
 fn three(operation: u8, first: NumberRef<'_>, second: NumberRef<'_>, third: NumberRef<'_>) -> Result<Answer, Stop> {
     if operation == op::LERP {
@@ -479,7 +492,7 @@ fn three(operation: u8, first: NumberRef<'_>, second: NumberRef<'_>, third: Numb
         compare_numbers(a, b).ok_or_else(|| internal("numbers of different types"))
     };
     if order(second, third)? == Ordering::Greater {
-        return Err(Stop::NotDesigned("a `clamp` whose `low:` is more than its `high:`".to_owned()));
+        return Err(crossed_stop(&[first, second, third].map(number_text)));
     }
     let clamped = if order(first, second)? == Ordering::Less {
         second
@@ -723,7 +736,7 @@ pub fn whole_function(function: u8, arguments: &[u64], heap: &mut Heap) -> Resul
         2 | 4 => first,
         _ => {
             if order(second, third) == Ordering::Greater {
-                return Err(Stop::NotDesigned("a `clamp` whose `low:` is more than its `high:`".to_owned()));
+                return Err(crossed_stop(&[first, second, third].map(|slot| heap.whole_big(slot).to_decimal())));
             }
             if order(first, second) == Ordering::Less {
                 second

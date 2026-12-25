@@ -969,6 +969,126 @@ fn d268_to_d271_lists_over_several_lines() {
     assert_eq!(fix_of("proc a(b : Int c : Int)\nend\n"), "proc a(b : Int, c : Int)");
 }
 
+// trace: D257, D258. `as` leaves a unit alone, and text can be read as any kind of number.
+#[test]
+fn d257_d258_as_changes_the_type_of_number_and_nothing_else() {
+    assert_eq!(
+        shows(
+            "a = 90.0 px per secs as.floor Int\nb = exactly 2.50 secs as BinRat ?? 0.0 secs\nc = 2 secs as Text\nd = ~0.1 secs as.shown Decimal\nshow_msg(\"{a} {b} {c} {d}\")\n"
+        ),
+        ["90 px per secs 2.5 secs 2 secs 0.1 secs"]
+    );
+    let unit = refusal("a = 5 as BinRat[unit: secs]\nshow_msg(\"{a}\")\n");
+    assert!(unit.contains("leaves a value's unit alone") && unit.contains("`count * 1 secs`"), "{unit}");
+    let limit = refusal("a = \"5\" as Int[min: 0] ?? 0\nshow_msg(\"{a}\")\n");
+    assert!(limit.contains("no limit goes after it") && limit.contains("`hp[min: 0] = answer as Int ?? 0`"), "{limit}");
+    assert!(refusal("a = 2.5 secs as Int\nshow_msg(\"{a}\")\n").contains("nothing says how it becomes a whole one"));
+    let read = "for_each t in {\"5\", \"-0.75\", \" 0.1 \", \"fast\", \"1_000\", \"\", \"12345678901234567890.5\"}\n    n = t as BinRat ?? 9.0\n    show_msg(\"{n}\")\nend\n";
+    assert_eq!(shows(read), ["5.0", "-0.75", "~0.1", "9.0", "9.0", "9.0", "~12345678901234567000.0"]);
+    let huge = format!(
+        "n = \"1{}\" as BinRat otherwise\n    case not_a_number\n        instead 1.0\nend\nshow_msg(\"{{n}}\")\n",
+        "0".repeat(400)
+    );
+    assert_eq!(shows(&huge), ["1.0"]);
+}
+
+// trace: D259. `handles` lists a conversion as `as` with its type.
+#[test]
+fn d259_a_handler_group_lists_a_conversion() {
+    let group = |handles: &str, line: &str| {
+        format!(
+            "group.handler bad\n    handles {{{handles}}}\n    _::zero\n        case not_a_number\n            instead 0.0\n    end\nend\n{line}\nshow_msg(\"{{n}}\")\n"
+        )
+    };
+    assert_eq!(shows(&group("as BinRat", "n = \"x\" as BinRat ?? _::zero")), ["0.0"]);
+    let other = refusal(&group("as Decimal", "n = \"x\" as BinRat ?? _::zero"));
+    assert!(other.contains("no handler group handles `as BinRat`"), "{other}");
+    let never = refusal(&group("as BinRat, as Text", "n = \"x\" as BinRat ?? _::zero"));
+    assert!(never.contains("`as Text` can't fail, so `bad` has nothing to handle for it"), "{never}");
+    let rounded = refusal(&group("as BinRat, as.floor Int", "n = \"x\" as BinRat ?? _::zero"));
+    assert!(rounded.contains("`as.floor Int` can't fail"), "{rounded}");
+}
+
+// trace: D272. `clamp` stops only when `low:` is above `high:`, and one written so is refused.
+#[test]
+fn d272_a_clamp_needs_its_ends_in_order() {
+    let what = "`clamp` can't fit anything between `low: 0` and `high: -5`";
+    let late = refusal(
+        "mut most <- 5\nmost <- _ - 10\nshow_msg(\"{clamp(50, low: 0, high: most)}\")\n"
+            .replace(
+                "show_msg(\"{clamp(50, low: 0, high: most)}\")",
+                "x = clamp(50, low: 0, high: most)\nshow_msg(\"{x}\")",
+            )
+            .as_str(),
+    );
+    assert!(
+        late.contains(what) && late.contains("`low:` has to be at most `high:`") && late.contains("check failed"),
+        "{late}"
+    );
+    let written = refusal("x = clamp(50, low: 0, high: -5)\nshow_msg(\"{x}\")\n");
+    assert!(written.contains(what) && written.starts_with("refused"), "{written}");
+    let exact = refusal(
+        "mut most <- exactly 0.5\nmost <- _ - 1\nx = clamp(exactly 5, low: 0, high: most)\nshow_msg(\"{x}\")\n",
+    );
+    assert!(exact.contains("between `low: 0` and `high: -0.5`"), "{exact}");
+    assert!(refusal("x = clamp(1.0 secs, low: 2.0 secs, high: 1.5 secs)\nshow_msg(\"{x}\")\n").starts_with("refused"));
+    let point = refusal("mut most <- 0.5\nmost <- _ - 1.0\nx = clamp(5.0, low: 0.0, high: most)\nshow_msg(\"{x}\")\n");
+    assert!(point.contains("between `low: 0.0` and `high: -0.5`"), "{point}");
+    let big =
+        refusal("mut most <- 10 ** 30\nmost <- _ - 1\nx = clamp(5, low: 10 ** 30, high: most)\nshow_msg(\"{x}\")\n");
+    assert!(big.contains("`high: 999999999999999999999999999999`"), "{big}");
+}
+
+// trace: D282. A record's `defaults` line gives the fields that can be left out, each record made having its own.
+#[test]
+fn d282_a_record_can_leave_out_what_has_a_default() {
+    let bag = "best = 7\nrecord Bag<?Item: any.type>\n    defaults {items: {}, size: best}\n    items : List<?Item>\n    size : Int[min: 0]\n    name : Text\nend\n";
+    assert_eq!(
+        shows(&format!(
+            "{bag}mut a <- Bag{{name: \"a\"}}\na'items |> add(1)\nmut b <- Bag{{name: \"b\", size: 2}}\nb'items |> add(\"x\")\nshow_msg(\"{{a}} {{b}}\")\n"
+        )),
+        ["Bag{items: {1}, size: 7, name: \"a\"} Bag{items: {\"x\"}, size: 2, name: \"b\"}"]
+    );
+    let without = refusal(&format!("{bag}unused a = Bag{{size: 1}}\n"));
+    assert!(without.contains("`Bag` is built without `name`"), "{without}");
+    let record = |defaults: &str| {
+        format!(
+            "record A\n    defaults {{{defaults}}}\n    n : Int[min: 0]\n    next : Maybe<A>\nend\nunused a = A{{n: 1, next: Maybe.none}}\n"
+        )
+    };
+    assert!(refusal(&record("m: 1")).contains("`m` isn't one of `A`'s fields"));
+    assert!(refusal(&record("n: 1, n: 2")).contains("`n` has two defaults"));
+    assert!(refusal(&record("n: 1 + 1")).contains("never a calculation or a call"));
+    assert!(refusal(&record("n: \"a\"")).contains("`n`"));
+    assert!(refusal(&record("n: -1")).contains("below"));
+    let endless = refusal(&record("next: Maybe.some{value: A{n: 2}}"));
+    assert!(endless.contains("needs itself, so it would never end"), "{endless}");
+    let late = refusal("record A\n    n : Int\n    defaults {n: 1}\nend\n");
+    assert!(late.contains("starts with its `meets` and `defaults` lines"), "{late}");
+}
+
+// trace: D283. `break name` leaves the loop that makes that name, freeing what every loop on the way holds.
+#[test]
+fn d283_a_break_can_name_its_loop() {
+    let nested = "mut seen <- 0\nfor y from 1 to 100\n    row = {\"row {y}\"}\n    for_each text at pos p in row\n        while true\n            seen <- _ + 1\n            kept = \"{text} {p}\"\n            if y eq 3\n                show_msg(kept)\n                break y\n            elif y eq 2\n                break text\n            else\n                break p\n            end\n        end\n        show_msg(\"never\")\n    end\nend\nshow_msg(\"{seen}\")\n";
+    assert_eq!(shows(nested), ["row 3 1", "3"]);
+    let (fast, plain) = both_ways(nested, 10_000);
+    assert_eq!(fast, plain);
+    let unknown = refusal("for y from 1 to 2\n    show_msg(\"{y}\")\n    break x\nend\n");
+    assert!(unknown.contains("no loop around this `break` makes `x`"), "{unknown}");
+    assert!(refusal("y = 1\nwhile y < 2\n    break y\nend\n").contains("makes `y`"));
+    assert!(
+        refusal("for unused y from 1 to 2\n    while true\n        break y\n    end\nend\n")
+            .contains("marked `unused`")
+    );
+    // Naming the loop uses its name.
+    assert_eq!(shows("for y from 1 to 2\n    while true\n        break y\n    end\nend\nshow_msg(\"out\")\n"), ["out"]);
+    let handler = "group.handler gone\n    _::out\n        case not_an_int\n            for_each z in {1}\n                break z\n            end\n            instead 4\n    end\n    _::far\n        case not_an_int\n            break y\n    end\nend\nfor y from 1 to 2\n    n = \"x\" as Int ?? gone::out\n    show_msg(\"{n} {y}\")\nend\n";
+    assert_eq!(shows(handler), ["4 1", "4 2"]);
+    let outside = refusal(&handler.replace("?? gone::out", "?? gone::^far"));
+    assert!(outside.contains("no loop around this `break` makes `y`"), "{outside}");
+}
+
 // trace: D284. A name has English letters only, for good, and text can be in any language.
 #[test]
 fn d284_names_have_english_letters() {
@@ -994,7 +1114,6 @@ fn d248_as_turns_one_type_into_another() {
     assert!(refusal("x = 3 as.floor Int\nshow_msg(\"{x}\")\n").contains("`as.floor` doesn't fit here"));
     assert!(refusal("x = 3 as Int\nshow_msg(\"{x}\")\n").contains("so `as` does nothing"));
     assert!(refusal("x = 3 as.up Int\nshow_msg(\"{x}\")\n").contains("there's no `as.up`"));
-    assert!(refusal("x = 2.5 secs as.floor Int\nshow_msg(\"{x}\")\n").contains("doesn't fit here"));
     let measured = refusal("t = 2 secs\nx = t to ms as Text\nshow_msg(x)\n");
     assert!(measured.contains("x = (t to ms) as Text"), "{measured}");
 }

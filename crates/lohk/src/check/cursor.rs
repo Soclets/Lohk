@@ -47,6 +47,8 @@ pub enum CursorKind {
     Value { labels: Vec<String> },
     /// The start of a line: these words, the names in reach, and the procedures, doors and built-ins.
     LineStart { words: Vec<&'static str> },
+    /// After `break`: the names of the loops around it, innermost first (D283).
+    Loops(Vec<String>),
     /// Only these words, as a block's closers on a line at its depth (D20, D37).
     Words(Vec<&'static str>),
     /// After a value's `'`: its fields and facts (D233, D263).
@@ -140,7 +142,7 @@ impl<'a> Checker<'a> {
             None => words.extend(["proc", "record", "one_of", "kinds", "group", "requirement"]),
             Some(_) => words.extend(["return", "fail"]),
         }
-        if self.context.loop_depth > 0 {
+        if !self.context.loops.is_empty() {
             words.push("break");
         }
         // trace: D157. Inside an `otherwise`'s case, `instead` gives a value in the failed call's place.
@@ -148,6 +150,11 @@ impl<'a> Checker<'a> {
             words.push("instead");
         }
         self.note_cursor(CursorKind::LineStart { words }, None);
+    }
+
+    /// The cursor after `break`.
+    pub(super) fn cursor_loops(&mut self, names: Vec<String>) {
+        self.note_cursor(CursorKind::Loops(names), None);
     }
 
     /// The cursor where a type goes.

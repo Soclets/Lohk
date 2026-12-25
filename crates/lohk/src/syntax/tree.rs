@@ -96,10 +96,31 @@ pub struct UnitWritten<'a> {
 #[derive(Clone, Debug)]
 pub struct HandlerGroup<'a> {
     pub name: Word<'a>,
-    /// The procedures and doors it's for, by their full names (D110).
-    pub handles: Vec<Vec<Word<'a>>>,
+    /// What it's for, each listed the way it's used, without the values (D110, D259).
+    pub handles: Vec<Handles<'a>>,
     pub members: Vec<Handler<'a>>,
     pub place: Place,
+}
+
+/// One thing a handler group is for (D259): a procedure or door by its full name, or a conversion as `as Int`.
+#[derive(Clone, Debug)]
+pub enum Handles<'a> {
+    Call(Vec<Word<'a>>),
+    Conversion { way: Option<Word<'a>>, target: TypeExpression<'a> },
+}
+
+impl Handles<'_> {
+    /// How it's listed: `spawn.boss`, or `as Int`.
+    #[must_use]
+    pub fn text(&self) -> String {
+        match self {
+            Handles::Call(path) => path.iter().map(|word| word.text).collect::<Vec<_>>().join("."),
+            Handles::Conversion { way, target } => {
+                let way = way.as_ref().map_or_else(String::new, |way| format!(".{}", way.text));
+                format!("as{way} {}", target.name.text)
+            }
+        }
+    }
 }
 
 /// `::name[parameters]` in a handler group, and its cases (D97, D110, Unio D42, D44).
@@ -197,7 +218,7 @@ pub struct LabelDeclaration<'a> {
     pub label: Word<'a>,
 }
 
-/// `label: value` on a `defaults` line (D42).
+/// `label: value` on a procedure's `defaults` line (D42), or `field: value` on a record's (D282).
 #[derive(Clone, Debug)]
 pub struct DefaultDeclaration<'a> {
     pub label: Word<'a>,
@@ -218,6 +239,8 @@ pub struct RecordDeclaration<'a> {
     pub name: Word<'a>,
     /// trace: D222. Its type parameters, in `< >` after its name, when it's generic.
     pub type_parameters: Vec<TypeParameter<'a>>,
+    /// The values its fields take where they're left out, on its `defaults` line (D282).
+    pub defaults: Vec<DefaultDeclaration<'a>>,
     pub fields: Vec<FieldDeclaration<'a>>,
     /// Its methods, each a procedure whose first parameter is a value of the record (D164).
     pub methods: Vec<Procedure<'a>>,
@@ -343,7 +366,8 @@ pub enum StatementKind<'a> {
         subject: Expression<'a>,
         cases: Vec<MatchCase<'a>>,
     },
-    Break,
+    /// `break`, or `break name`, leaving the loop that makes that name (D283).
+    Break(Option<Word<'a>>),
     Return(Option<Expression<'a>>),
     Fail(Word<'a>),
     /// `instead value`, ending an `otherwise` case (Unio D40).

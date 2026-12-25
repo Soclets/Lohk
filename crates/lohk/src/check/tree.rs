@@ -229,7 +229,8 @@ pub enum StatementKind {
         subject: Expression,
         arms: Vec<MatchArm>,
     },
-    Break,
+    /// Leaves a loop: the one it's in for 0, the one around that for 1, and so on (D283).
+    Break(u32),
     Return(Option<Expression>),
     Fail(FailureId),
     /// `instead value`: the value an `otherwise` case carries on with (Unio D40).

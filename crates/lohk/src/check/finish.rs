@@ -150,7 +150,7 @@ fn walk_block<V: Visitor + ?Sized>(block: &[Statement], visitor: &mut V) {
                     walk_block(&arm.body, visitor);
                 }
             }
-            StatementKind::Return(None) | StatementKind::Break | StatementKind::Fail(_) => {}
+            StatementKind::Return(None) | StatementKind::Break(_) | StatementKind::Fail(_) => {}
         }
     }
 }
