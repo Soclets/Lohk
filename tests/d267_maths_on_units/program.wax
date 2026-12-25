@@ -1,0 +1,14 @@
+gravity = 900.0 px per secs per secs
+dt = 0.5 secs
+mut fall <- 0.0 px per secs
+fall <- _ + gravity * dt
+show_msg("{fall}")
+dx = 30.0 px
+dy = 40.0 px
+square = dx * dx + dy * dy
+far = sqrt(square)
+show_msg("{square} {far}")
+rate = 1.0 / dt
+show_msg("{rate}")
+speeding_up = fall / dt
+show_msg("{speeding_up}")

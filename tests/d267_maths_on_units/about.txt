@@ -1,0 +1,1 @@
+Maths on numbers does the same maths on their units, with per repeated, ** 2 and a per with nothing in front. D267, D120, D246.

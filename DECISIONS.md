@@ -7569,7 +7569,7 @@ wait_left = 90.0 frames / fps
 - **The same holds for any unit with no fixed size,** as `tiles` (D113). A generic that never measures in a named unit
   still takes them.
 
-**Not decided.** Units with no written form, as `px * px`.
+**Not decided.** Units with no written form, as `px * px`. (Settled by D267.)
 
 **Weighed.**
 - Taking 60 frames a second when nothing says. A script would be wrong on every computer that runs at another rate, and
@@ -8296,3 +8296,48 @@ almost everyone calls a `record`, though. First, let's see, is IEEE's definition
 call it?" Tankun: "Wait, so is Binary Rational the same thing? Even if it doesn't exist" Tankun: "BinRat?" Tankun: "It's like
 one more char than Float" Asked "So the name holds up for how people really write these numbers. Take `BinRat`?", the owner
 chose: "Take it"
+
+## D267. Maths on numbers does the same maths on their units
+
+2026-12-25.
+
+**Chosen.**
+
+> **Maths on numbers does the same maths on their units.**
+
+```
+gravity = 900.0 px per secs per secs
+mut fall <- 0.0 px per secs
+
+// (px per secs per secs) * secs = px per secs
+fall <- _ + gravity * dt
+
+// px * px is px ** 2, and its square root is px again
+far = sqrt(dx * dx + dy * dy)
+```
+
+| Unit | Written |
+|---|---|
+| speeding up | `px per secs per secs` |
+| area | `px ** 2` |
+| times per second | `per secs` |
+
+- **`per` is read left to right, as `/` is, with no brackets** (Unio D72).
+- **There's one way to write each:** `px per secs ** 2` is refused, with `px per secs per secs` as the fix, since it could be
+  read as the whole speed squared.
+- **They're written the same in a value, a type and a message.**
+- **`sqrt` takes a unit that's a power of two of another,** and gives that other one. On any other unit it's refused.
+
+**Not decided.** Two different units multiplied, as `px * secs`, when nothing cancels. Maths on points beyond a span (D121).
+
+**Weighed.**
+- Refusing what has no written form, as Wax did until now. A game with units had no gravity and couldn't measure a distance.
+- Brackets, as `(px per secs) per secs`. Dividing already has an order, the other reading would mean nothing, and `( )` has
+  never stood inside a unit.
+- The cost: a message can show `px ** 2` to someone who's never seen it.
+
+**Why this won.** The units follow the numbers, so there's nothing new to learn but how two of them look, and forgetting the
+`sqrt` in a distance is refused before the game runs.
+
+**Tankun's words.** Tankun: "`px per secs per secs` What does that mean" Tankun: "Should we require `()`?" Asked "Take the rule
+like that, with `px per secs per secs`, `px ** 2` and `per secs`?", the owner chose: "Y. Make Friend pub."

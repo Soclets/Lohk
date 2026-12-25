@@ -137,6 +137,12 @@ total = 2 secs + 500 ms                  // 2500 ms
   fit (D113, D120).
 - **Where a unit is expected, a plain number is refused,** with the unit added as the fix, so a door taking a time
   can't be given a bare `2` (D111).
+- **Maths on numbers does the same maths on their units** (D267): `gravity * dt` is a speed with `gravity` as
+  `900.0 px per secs per secs`, `dx * dx` is in `px ** 2`, and `sqrt` of that is in `px`. Units that cancel out leave a plain
+  number (D246).
+- **`per` can be repeated,** read left to right, with no brackets: `px per secs per secs`. A repeated unit in front is a
+  power, `px ** 2`, and one with nothing in front is `per secs`. `px per secs ** 2` is refused, with `px per secs per secs`
+  as the fix (D267).
 - **Units have short names,** as `secs` and `ms`, since their group says what they measure (D111).
 - **`to` measures a value in a unit,** giving the plain number it reads as there: `total to secs` is `2.5` and
   `total to ms` is `2500` for `total` of `2500 ms` (D148, replacing D122's `in`, which stays the loop's).
