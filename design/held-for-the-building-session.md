@@ -3,7 +3,7 @@
 ## For Wax Ngin1 Claude's next prompt (from 2026-12-23), held by Tankun: "It should be a prompt, I think. Just not now, let's design more"
 
 All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, there's one more
-thing we found, and two things from before change. D254 to D274 are pushed, with tests where there's something to test:
+thing we found, and two things from before change. D254 to D275 are pushed, with tests where there's something to test:
 
 0. **Types go by their names again: D262.** `hp : Int`, `loot : List<Text>[len.max: 3]`, `proc is_alive(enemy : Enemy) ->
    Bool`, and `answer as Int`. The backticks go (D245, D247). Everything else from D235 to D253 stays, names without types
@@ -30,9 +30,8 @@ to follow D254.
 One question: multiplying a whole number by 105 in a loop ran out of a million steps before 2,000 rounds, though it never
 passed 220 words. Is big-number work counted in bytes, not one step per 64 units?
 
-6. **Maths on units: D267.** `px per secs per secs`, `px ** 2` and `per secs`, in values, types and messages, and `sqrt` of a
-   `px ** 2` is in `px`. `d267_maths_on_units` is new. Two different units multiplied, as `px * secs`, still stop as not
-   designed.
+6. **Maths on units: D267 and D275.** `px per secs per secs`, `px times px`, `newtons times metres` and `per secs`, in values, types
+   and messages, and `sqrt` of a `px times px` is in `px`. `4.0 px ** 2` with no brackets is refused. `d267_maths_on_units` is new.
 
 7. **A comment after code inside an open bracket is allowed: D268.** `d268_comment_after_code_in_brackets` is new.
 

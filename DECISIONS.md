@@ -8345,6 +8345,8 @@ far = sqrt(dx * dx + dy * dy)
 **Tankun's words.** Tankun: "`px per secs per secs` What does that mean" Tankun: "Should we require `()`?" Asked "Take the rule
 like that, with `px per secs per secs`, `px ** 2` and `per secs`?", the owner chose: "Y. Make Friend pub."
 
+(Changed by D275: an area is `px times px`, since `4.0 px ** 2` could be 4 square pixels or 4 pixels squared.)
+
 ## D268. A comment can follow code on any line, open brackets or not
 
 2026-12-25.
@@ -8619,3 +8621,41 @@ for, by its whole name.
 someone needs a unit literally called miliwatts? So, we need both" Tankun: "Isn't that KiB and not KB for binary?" Asked "So:
 unit lines where the name says the number, nine built-in prefixes, `group.prefix` for your own, and no list. Take it?", the owner
 chose: "Y"
+
+## D275. In a unit, `per` divides and `times` multiplies
+
+2026-12-25.
+
+**Chosen.**
+
+> **In a unit, `per` divides and `times` multiplies.**
+
+```
+// 4 square pixels
+area = 4.0 px times px
+
+// 4 pixels, squared: 16.0 px times px
+area = (4.0 px) ** 2
+
+// two different units
+work = 3.0 newtons times metres
+gravity = 900.0 px per secs per secs
+```
+
+- **Symbols are always maths on values, and words are always units.** So neither can be taken for the other.
+- **`4.0 px ** 2` with no brackets is refused,** showing both ways to write it, since it can be read as either.
+- **Both words repeat,** left to right, with no brackets (D267).
+
+This replaces D267's `px ** 2`, and settles what D267 left open, two different units multiplied.
+
+**Not decided.** Which order a message shows several units in, as `newtons times metres` or `metres times newtons`.
+
+**Weighed.**
+- `px ** 2` and `px * secs`. A line would have two meanings: `4.0 px ** 2` is 4 square pixels or 16, and in `3.0 px * secs`, `secs`
+  can be a name (D112). The design session missed it in D267.
+- "Square pixels", as people say it. It only covers a unit times itself.
+- The cost: `px times px` is less familiar. It's hardly ever written, and shows up mostly in a message about a forgotten `sqrt`.
+
+**Why this won.** Dividing units already used a word, `per`, and never had this trouble.
+
+**Tankun's words.** Asked "Take `times`, in place of `px ** 2`?", the owner chose: "Y"
