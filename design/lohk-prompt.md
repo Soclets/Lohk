@@ -1,7 +1,7 @@
 # Prompt for Wax Ngin1 Claude's next job: Lohk, D254 to D285
 
-Paste the block below into the existing "Wax Ngin1 Claude" session, on Claude Opus 5.6 at `medium` effort, as last time; go up
-to `high` only if the work falls short. Written by the design session on 2026-12-25. It follows Anthropic's "Prompting Claude
+Paste the block below into the existing "Wax Ngin1 Claude" session, on Claude Opus 5.6 at `high` effort, as
+it has always run (Tankun, 2026-12-25), though the guide has `medium` as the place to start. Written by the design session on 2026-12-25. It follows Anthropic's "Prompting Claude
 Opus 5.6", the "Prompting Claude Opus 5.5" and "Prompting Claude Opus 5" guides it points to, and the general "Prompting best
 practices". All four were read in full on 2026-12-22 and 2026-12-25 with no compaction since, and downloaded again on
 2026-12-25, when nothing in them had changed. It follows `design/wax-types-prompt.md` (built by 5c68214), and carries everything
