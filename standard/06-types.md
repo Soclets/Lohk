@@ -1,8 +1,5 @@
 # 6. Types
 
-**Changing, once measured:** past 34 digits a `Decimal` rounds only behind the point, never in front, and `HugeDecimal` goes,
-if no benchmark gets more than 5% slower (D254, D251). Until then this chapter holds.
-
 Lohk's types are Unio's, with Unio's rules for them (D16), except that Unio's `Whole` is called `Int` in Lohk (D187) and its
 `Float` `BinRat` (D266). Unio's standard, chapter 7, has them in full; read its
 examples in Lohk's syntax (README).
@@ -41,8 +38,7 @@ max_hp = 30
 | Type | What it holds | At the doors, in Rust |
 |---|---|---|
 | `Int` | an integer of any size, negatives included, limited only by the script's memory cap: 64 bits while it fits, and as many as it needs when it doesn't, which a script can't tell apart (D187, D243, D14) | `i64`, and one too big for that is a failed check |
-| `Decimal` | an IEEE 754 decimal128 number: 34 decimal digits, exact for numbers written with that many, rounding past them (D116) | the building session's choice |
-| `HugeDecimal` | a decimal number of any size, exact (D116) | the building session's choice |
+| `Decimal` | an exact number, counting in tens: an IEEE 754 decimal128 number up to 34 digits, and past them it keeps every digit in front of the point and rounds only behind it (D116, D254) | the building session's choice |
 | `BinRat` | a binary rational: a fraction whose bottom number is a power of two, stored as an IEEE 754 binary64 number, with `~` on inexact literals and Unio's rules for showing, rounding and comparing (Unio D155, D157, D175 to D184) | `f64` |
 | `Bool` | `true` or `false` | `bool` |
 | `Text` | text | `String` |
@@ -61,17 +57,18 @@ max_hp = 30
   `~4.99` where close is enough, or `exactly 4.99` where it must be exact, which makes a `Decimal` (D240).
 - **`Int` and `BinRat` don't mix quietly:** `(lives as BinRat) * speed` (Unio D162, D247), with a unit or without, so
   `wait(2 secs)` is refused where `wait` takes `0.0 secs`, with `wait(2.0 secs)` as the fix (D227).
-- **A `Decimal` counts in tens,** so `0.1` is exactly 0.1. It holds 34 digits; past them it rounds, nearest with ties
-  to even, and `/` rounds the same way. It never shows `~`, since what it shows is always exactly what it holds (D124).
-  It keeps its trailing zeros as IEEE decimal128 does, so `1.50 + 1.50` shows `3.00`; `eq` compares amounts, so
-  `3.00 eq 3.0` (D125). A `HugeDecimal` never rounds on `+`, `-` or
-  `*`, and its `/` gives the exact answer or stops, as `/` on an `Int` does (D116, Unio D70, D155).
-- **Where it always fits, a number becomes the bigger type by itself:** an `Int` into a `Decimal` or `HugeDecimal`,
-  and a `Decimal` into a `HugeDecimal`. Every other way is written with `as` and
-  can fail (D247), and a `BinRat` mixes quietly with none of them (D116).
+- **A `Decimal` counts in tens,** so `0.1` is exactly 0.1. It never shows `~`, since what it shows is always exactly what it
+  holds (D124). It keeps its trailing zeros as IEEE decimal128 does, so `1.50 + 1.50` shows `3.00`; `eq` compares amounts,
+  so `3.00 eq 3.0` (D125).
+- **Maths on a `Decimal` stays exact up to 34 digits. Past that, it rounds behind the point, never in front** (D254), nearest
+  with ties to even, and `/` rounds the same way. So a number in the billions of billions still counts every `+ 1`, and
+  one longer than 34 digits in front of its point keeps nothing behind it. It grows as an `Int` does, limited only by the
+  script's memory cap.
+- **Where it always fits, a number becomes the bigger type by itself:** an `Int` into a `Decimal`, exactly, whatever its size
+  (D115, D254). Every other way is written with `as` and can fail (D247), and a `BinRat` mixes quietly with neither (D116).
 - **`exactly` in front of a written number makes it a `Decimal`,** exactly as written: `mut gold <- exactly 4.99`. It
   goes only in front of a number written out; one already in a name is turned into a `Decimal` with `as Decimal` (D240, D247).
-- **A number written with a point is a `Decimal` or `HugeDecimal` where one is wanted,** exactly as written, the other
+- **A number written with a point is a `Decimal` where one is wanted,** exactly as written, the other
   side of an operator included, so `gold + 0.5` and `gold > 0.5` just work with `gold` a `Decimal` (D116,
   D119).
 - **Text counts graphemes by default,** what a person sees as one character: `'len` counts them, and `[pos:]`,
@@ -421,21 +418,19 @@ cost = answer as Decimal ?? exactly 0.0
 - **Text read as `Bool` gives `true` for `"true"` and `false` for `"false"`,** and fails with `not_a_bool` on any
   other text (D101).
 - **Any value can be turned into text,** shown as it's written (D100).
-- **The new number types take these operations** (D127):
+- **A `Decimal` takes these operations** (D127), each rounding as D254 says:
 
-  | | `Decimal` | `HugeDecimal` |
-  |---|---|---|
-  | `+`, `-`, `*`, comparisons | yes | yes, exact |
-  | `/` | rounds to 34 digits | exact or stops |
-  | `div.floor`, `div.trunc`, `rem` | a whole-valued `Decimal` and what's left | the same, exact |
-  | `**` | whole powers, rounding past 34 digits | whole powers, exact |
-  | `abs`, `min`, `max`, `clamp` | yes | yes |
-  | `sqrt` | correctly rounded | exact or stops |
-  | `lerp` | yes | no |
-  | the angle built-ins | no | no |
+  | | `Decimal` |
+  |---|---|
+  | `+`, `-`, `*`, `/`, comparisons | yes |
+  | `div.floor`, `div.trunc`, `rem` | a whole-valued `Decimal` and what's left |
+  | `**` | whole powers |
+  | `abs`, `min`, `max`, `clamp`, `lerp` | yes |
+  | `sqrt` | correctly rounded |
+  | the angle built-ins | no |
 
-- **Between the number types,** `as` converts every way that isn't automatic (D126): into a `Decimal` from a `HugeDecimal`, rounding to 34 digits; and into a
-  `BinRat` from a decimal, to the nearest `BinRat`.
+- **Between the number types,** `as` converts every way that isn't automatic (D126), as into a `BinRat` from a `Decimal`, to the
+  nearest `BinRat`.
 - **A number written with a point says how it's turned into a whole number,** after a dot (D248, Unio D178), and a bare
   `2.75 as Int` is refused, with a message listing them:
 

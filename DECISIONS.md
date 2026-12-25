@@ -7867,6 +7867,8 @@ up only digits behind the point, on numbers so big that nobody misses them.
 **Tankun's words.** Tankun: "Why not keep?" "No, like promotion" "Wait, didn't you just say it wasn't exact?" "What abt
 absurd game money?" Asked "Take it?", the owner chose: "Y"
 
+(Measured 2026-12-25: it passes D251's bar, so it holds and `HugeDecimal` is gone. The numbers are in `PROGRESS.md`.)
+
 ## D255. A number can be spelled with `_` between groups of three digits
 
 2026-12-23.
