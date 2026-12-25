@@ -1,0 +1,16 @@
+record Enemy
+    defaults {speed: 1.0, loot: {}, is_boss: false}
+    name : Text
+    hp : Int
+    speed : BinRat
+    loot : List<Text>
+    is_boss : Bool
+end
+
+mut goblin <- Enemy{name: "Gob", hp: 30}
+goblin'loot |> add("Gem")
+orc = Enemy{name: "Orc", hp: 50, speed: 0.5}
+dragon = Enemy{name: "Smaug", hp: 500, is_boss: true}
+show_msg("{goblin'name} {goblin'speed} {goblin'loot} {goblin'is_boss}")
+show_msg("{orc'name} {orc'speed} {orc'loot} {orc'is_boss}")
+show_msg("{dragon'name} {dragon'speed} {dragon'loot} {dragon'is_boss}")

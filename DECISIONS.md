@@ -8905,3 +8905,40 @@ uses {
 **Why this won.** No new mark, and the line looks like the folders do.
 
 **Tankun's words.** Asked "Take it?", the owner chose: "Y"
+
+## D282. A record can start with `defaults {…}`, for fields that can be left out
+
+2026-12-25.
+
+**Chosen.**
+
+> **A record can start with `defaults {…}`, and any field in it can be left out when you make one.**
+
+```
+record Enemy
+    defaults {speed: 1.0, loot: {}, is_boss: false}
+    name : Text
+    hp : Int
+    speed : BinRat
+    loot : List<Text>
+    is_boss : Bool
+end
+
+goblin = Enemy{name: "Gob", hp: 30}
+dragon = Enemy{name: "Smaug", hp: 500, is_boss: true}
+```
+
+- **A field that isn't in it still has to be given,** and leaving one out is refused.
+- **A default is a plain value,** by D42's and D104's rules for a procedure's. Each record made gets a value of its own, a list
+  included (D15).
+- **After `meets {…}`,** where a record has both (D167).
+
+**Not decided.** Defaults for what a `one_of`'s case carries.
+
+**Weighed.**
+- `speed : BinRat = 1.0` on the field's own line. Shorter, but `=` says what something is for good (D237), and a field can change.
+- The cost: a field with a default is named twice, there and with its type.
+
+**Why this won.** It's the word a procedure already has, written the same way and doing the same thing.
+
+**Tankun's words.** Asked "Take it?", the owner chose: "Y"

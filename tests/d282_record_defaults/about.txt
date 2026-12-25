@@ -1,0 +1,1 @@
+A record can start with defaults, and a field in it can be left out when one is made, each getting its own value. D282, D42, D104.

@@ -226,6 +226,8 @@ goblin'hp <- goblin'hp - 5
 
 - **`record Name` declares a record,** its fields one per line, each with its type, closed by `end` (D20, D27).
 - **It's built with `{ }`, naming every field (D228);** a field left out is refused (D27).
+- **A record can start with `defaults {…}`,** as `defaults {speed: 1.0, is_boss: false}`, and any field in it can be left out when one
+  is made (D282). Each is a plain value, as a procedure's defaults are (D42, D104), and it comes after `meets {…}` where there's one.
 - **A field is read with `'`,** as `goblin'hp`, goblin's hp (D263), and changed only through a `mut` name. A record is a value: `b = a` gives `b`
   its own copy (D15, D27).
 - **A change can reach through any depth of fields and positions** of a `mut` name, as `bodies[pos: 1]'vx <- 2.0`, with
@@ -276,7 +278,7 @@ alive = goblin |> is_alive
   out from its fields, and where nothing does, as in `lost = Result.failed{reason: "lost"}`, it takes them from its first use (D222, D161,
   D219, D239).
 
-**Not decided:** defaults for fields; methods on types a script didn't declare.
+**Not decided:** methods on types a script didn't declare; defaults for what a case carries.
 
 ## Dictionaries
 
