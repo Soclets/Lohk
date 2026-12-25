@@ -151,4 +151,7 @@ sword = make_item("Sword")
   when both use the same file (D49).
 - **Only the file that made a name can change it** (D277). The others see it as it is now, and call its procedures to change it.
 
-**Not decided:** what a file lets others take out; when a used file's top level runs; files using each other; folders.
+- **Everything a file makes at its top level can be taken out, unless it says `priv`** in front, as `priv proc random_hp -> Int` and
+  `priv mut made_so_far <- 0`. Only its own file can use a `priv` one, and the game can't call it either (D278).
+
+**Not decided:** when a used file's top level runs; files using each other; folders.

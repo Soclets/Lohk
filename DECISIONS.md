@@ -8690,7 +8690,7 @@ end
   refuses `uses`, and a name it doesn't have stops the script from loading.
 - **`::` stays for groups only.**
 
-**Not decided.** Whether a script chooses what others can take out. Names that change. When a used script's top level runs, and
+**Not decided.** Whether a script chooses what others can take out. (Settled by D278.) Names that change. When a used script's top level runs, and
 whether two scripts using it share it. Scripts that use each other. Folders. (Names that change and sharing are
 settled by D277.)
 
@@ -8762,3 +8762,45 @@ see the same top-level name.
 **Tankun's words.** Tankun: "Doesn't Wax not allow sharing?" Tankun: "Wait, what's Wax's memory model" Asked "So: **a script and
 everything it uses are one script, written in several files, and only the file that made a name can change it.** Take it?", the
 owner chose: "Y"
+
+## D278. Everything at a file's top level can be taken out, unless it says `priv`
+
+2026-12-25.
+
+**Chosen.**
+
+> **Everything a file makes at its top level can be taken out, unless it says `priv`.**
+
+```
+// anyone can take this
+proc make_goblin -> Enemy
+    return Enemy{name: "Gob", hp: random_hp()}
+end
+
+// only this file can use these
+priv proc random_hp -> Int
+    return rand(from: 20, to: 40)
+end
+
+priv mut made_so_far <- 0
+```
+
+- **It goes in front of anything made at the top level:** a name, a `proc`, a `kinds` block, a `record`, a `one_of` or a `group`. Inside
+  a block it's refused, since nothing there can be taken out anyway.
+- **A `priv` procedure can't be called by the game either.**
+- **Taking one out is refused:** "`random_hp` is `priv` in `enemies`, so only that file can use it".
+- **What's taken out still has to be asked for,** on the `uses` line (D276), and only its own file can change it (D277).
+
+**Weighed.**
+- `pub` on what others can take out, as Rust has it. Most things in a mod's files are for the mod's other files, so it would be on
+  nearly every line, and forgetting it is the first thing anyone would run into.
+- No way to hide anything, as the design session first had it. Someone whose kit is used by others has to be able to say what may
+  still change.
+- `local`, Lua's word. It says where a name lives, and everything at the top level lives in the same place. Lua's writers put it in
+  front of every name by habit, which would quietly hide a whole file.
+- The cost: one more keyword.
+
+**Why this won.** The common thing needs no word, and the rare one says so.
+
+**Tankun's words.** Tankun: "So, pub by default?" Tankun: "So, how to mark one that's not pub? `priv`?" Tankun: "Luau calls it
+`local`, right? What's more accurate" Asked "Take `priv`?", the owner chose: "Y"
