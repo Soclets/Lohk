@@ -1,9 +1,9 @@
 # Held for the building session
 
-## Ready to send to Wax Ngin1 Claude (2026-12-23), held by Tankun: "save, not yet. Let me see Friend snippet"
+## For Wax Ngin1 Claude's next prompt (from 2026-12-23), held by Tankun: "It should be a prompt, I think. Just not now, let's design more"
 
 All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, there's one more
-thing we found, and two things from before change. D254 to D264 are pushed, with tests where there's something to test:
+thing we found, and two things from before change. D254 to D265 are pushed, with tests where there's something to test:
 
 0. **Types go by their names again: D262.** `hp : Int`, `loot : List<Text>[len.max: 3]`, `proc is_alive(enemy : Enemy) ->
    Bool`, and `answer as Int`. The backticks go (D245, D247). Everything else from D235 to D253 stays, names without types

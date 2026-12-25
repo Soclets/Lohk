@@ -32,8 +32,8 @@ max_hp = 30
 - **A type with more than one blank to fill in labels each one,** as `Dict<key: Text, value: Int>`; one with a single
   blank, as `List<Text>`, doesn't (D31).
 - **A type's limits follow it in `[ ]`,** as `Int[min: 0]` (D107).
-
-**Not decided:** how a number's unit is written in a type. Until it is, it's `Float[unit: secs]`, as D111 has it.
+- **A number's unit is a label in the same `[ ]`,** as `Float[unit: px per secs]`, before any limit, as `Float[unit: secs, min: 0]`
+  (D111, D265).
 
 ## The types
 

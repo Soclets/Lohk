@@ -8130,7 +8130,8 @@ whole = 2.75 as.floor Int
 
 This undoes D245, and D247 but for `as`.
 
-**Not decided.** How a number's unit is written in a type. Until it is, it's `Float[unit: secs]`, as before D245 (D111).
+**Not decided.** How a number's unit is written in a type. Until it is, it's `Float[unit: secs]`, as before D245 (D111). (Settled
+by D265, which keeps it.)
 
 **Weighed.**
 - The plainest value in backticks, as `` hp `0` `` (D247). It names no types, but has to be explained before it can be read,
@@ -8219,3 +8220,31 @@ by running Wax against Luau at `-O2` on another machine.
 
 **Tankun's words.** Tankun: "Why not download?" Tankun: "Welp, sherlock. If it loses against this Luau, we definitely can't make it
 lose forever. Down" Asked "Take that?", the owner chose: "Y"
+
+## D265. In a type, a number's unit stays in brackets, as `Float[unit: secs]`
+
+2026-12-25.
+
+**Chosen.** D111's form, now that types go by their names again (D262):
+
+```
+record Bullet
+    speed : Float[unit: px per secs]
+end
+
+proc wait_for(time_left : Float[unit: secs])
+proc cooldown<?U: time>(left : Float[unit: ?U], dt : Float[unit: ?U]) -> Float[unit: ?U]
+
+// with a limit, one pair of brackets, unit first
+proc fade(time_left : Float[unit: secs, min: 0])
+```
+
+**Weighed.**
+- `Float secs`, as the value is written, `2.0 secs` (D112). Shorter, but two bare words after a `:` look odd, and nothing says
+  that the second is a unit.
+- The cost is length, most of all in a generic over units, which a game's maker writes more than a modder does.
+
+**Why this won.** The label says what `secs` is, and `[ ]` keeps its rule with no exceptions (D228).
+
+**Tankun's words.** Tankun: "By summoning, I meant `::` paths" Tankun: "It looks weird, tbh" Asked "Keep it like that?", the
+owner chose: "Y"
