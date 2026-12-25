@@ -15,6 +15,9 @@
 - A script can be in several files (D276 to D281): `uses {enemies{make_goblin}}` on its first line takes things out of
   others. The dropdown on that line has the files and folders, then what a file makes, and going to a definition, finding
   every use and renaming reach every file. A mistake in a file that's used is marked in it and on the `uses` lines.
+- An exact number can have limits, as `gold[min: 0] = exactly 4.99` (D256), and never rounds in front of its point (D254), so
+  `HugeDecimal` is gone.
+- Going to a definition, hovering and renaming work on a method after `|>`, as `gob |> heal()`.
 - A record can start with `defaults {…}` (D282), and `break name` leaves the loop that makes that name (D283): the dropdown
   after `break` has the loops around it.
 

@@ -29,7 +29,7 @@ the extension packaged and one message to the design session.
 - A comment on a line of its own right before a closing bracket is indented like the items, one level deeper than the bracket,
   as one before `end` is.
 - A type still written in backticks, or with no ` : ` or `->`, is refused with the line written the new way as the fix
-  (`syntax/backticks.rs`). So are `Float`, `HugeInt`, a type's unit after its limits, and every `.` and `'` that should be the
+  (`syntax/backticks.rs`). So are `Float`, `HugeInt`, `HugeDecimal`, a type's unit after its limits, and every `.` and `'` that should be the
   other, all of one expression's at once.
 - `break name` counts as using the name, so a counter used only there isn't "never used", and one marked `unused` can't be
   named. A handler's own cases see only the loops inside them.
@@ -71,8 +71,9 @@ the extension packaged and one message to the design session.
 - **Work on big numbers is counted right (D14).** A step is 64 units, and a unit is a 32-bit piece gone through. Multiplying and
   dividing counted the square of both lengths together, so a 420-piece number times a 1-piece one paid for 177,000 units where
   the work is 420. Now it's one length times the other.
-- **A hole closed:** a tiny exact number to a huge power, as `0.5 ** 1000000000000`, asked its host for more memory than any
-  machine has, which ended the host. It was there before this job. The fuzzer now changes exact numbers over and over.
+- **A hole closed (D14):** a tiny exact number to a huge power, as `0.5 ** 1000000000000`, worked out ten to that power just to
+  round it away, and froze its host past its step budget: the build from before this job was still at it after 20 seconds. The
+  fuzzer now changes exact numbers over and over.
 - **Spectral-norm (D264)** goes from 17.5 ms to 14.8 to 15.0, under the 16.1 of Luau 0.751 at `-O2`. Numbers written in a sum of
   whole numbers are added up beforehand, `at offset j` stays "the position less one" and folds into the sums it's in, and a sum of
   two registers a statement has worked out is read where it is. All three hold for any script, since a whole number never
@@ -82,236 +83,206 @@ the extension packaged and one message to the design session.
 - **Loading.** What a plain script never runs in the reader, checker and compiler is marked `#[cold]`, so a first load brings in
   fewer pages of code. Which functions those are was recorded with a debugger, not guessed.
 
-## The job of 2026-12-22: names, types and numbers (D235 to D253)
+**Speed, before the job and after** (D251: least time of the runs, both builds turn about, 2026-12-25):
 
-- **Names (D237, D239).** `=` makes a name for good, `<-` makes and changes a `mut` one, and only limits are written, right
-  after the name. An empty `{}`, `{:}` or `Maybe.none` takes what it holds from its first use, whose line a later mismatch
-  points back at (`TypeTable::waiting`). A `mut` name made with `=` gets one fix, picked once every change is known: `<-` if
-  it's ever changed, no `mut` if it never is.
-- **Types (D245, D247).** The parser reads a plainest value into the type names the checker always had, so the checker
-  changed little. Mistakes in one type are refused once, with the whole type put right as the fix.
-- **`as` (D248 to D250),** with `be.` refused and its `as` form as the fix.
-- **Units (D240, D244, D246).** Units on exact numbers, and units cancelling. Bare `frames` or `tiles` that would need a
-  fixed size are refused at the outermost call.
-- **Messages (D235, D236, D241, D242).** One place says what a type is called: `TypeTable::describe`, and `host/value.rs`'s
-  `plain` for the host's values.
-- **D243 is in: one whole number, of any size.** A script runs in the same loop as before, with the same 64-bit slots and the
-  same overflow check, until a result doesn't fit. That instruction is then run again in a second copy of the loop
-  (`run_in::<true>`), whose slots can also say where a bigger number is kept. How it's built is at the top of
-  `vm/whole.rs`. A script goes back to the first loop once it holds no big number. **Two ways tried and dropped:** checking
-  every instruction's own result for a big number, in one loop, made `spectral` 6 to 12% slower; and before `run_in` took
-  `task` as its last value, `fib` took 15% more cycles, because a call read two neighbouring values on the host's stack at
-  once, right after one was written.
-- **D252:** `kinds` in place of `fam`, and "kind" kept for that in messages.
+@@TABLE@@
 
-**What was chosen where the decisions left it open:**
+The `Decimal` and `Int` past 64 bits rows are one operation over and over on numbers of so many digits. "Loading" is each
+program's first load in a new process, most of which is the system bringing in pages of code, so its least time moves by a few
+percent from build to build, up or down, with where the code happens to land.
 
+## What earlier jobs settled, where the decisions leave it open
+
+- An empty `{}`, `{:}` or `Maybe.none` takes what it holds from its first use, whose line a later mismatch points back at
+  (`TypeTable::waiting`). A `mut` name made with `=` gets one fix, picked once every change is known.
 - `exactly` is a keyword. `be` stays one, so the old form gets its fix.
-- Limits on what a list holds stand inside its backticks, as `` `{0[min: 0]}` ``, and the list's own after them.
-- `as` next to `to`, and two `as` in a row, need brackets too. Maths after an `as` has one fix, since only one placing makes
-  sense; maths before it shows both ways, with no fix (D249).
-- A value with a unit is measured before `as` turns it into another type, as `(moved to px) as.floor`.
-- `to` on an exact number gives an exact number, dividing as its own `/` does. One unit turns into another by itself only
-  where the factor ends in tens. A number written beside an exact one with a unit is exact too, as `price + 0.01 dollars`.
-- `div` and `rem` work on whole and exact numbers with units, and rates cancel with rates.
-- A message shows code that has backticks on lines of its own, under its sentence.
-- **For D243:** an exact number turns into a whole one without failing, since any size fits, so `` price as.floor `0` `` takes
-  no `??`; a whole number longer than an exact number's 34 digits is rounded to 34 when it becomes one, as exact maths is; one
-  past a `Float`'s range fails its check when it's turned into one; limits may be any size; numbers nothing uses count against
-  the memory cap until they're let go, at most an eighth of the room left at a time.
-
-**Speed, before the job and after** (least time of the runs, both builds turn about, 2026-12-22):
-
-| Benchmark | Before | After | Change | Benchmark | Before | After | Change |
-|---|---|---|---|---|---|---|---|
-| fib.normal | 31.70 ms | 29.91 ms | -5.6% | `Decimal`, add 34 | 62.60 ms | 35.52 ms | -43.3% |
-| fib.purpose | 86.47 ms | 82.90 ms | -4.1% | `Decimal`, multiply 6 | 30.57 ms | 18.34 ms | -40.0% |
-| nbody.normal | 51.72 ms | 51.24 ms | -0.9% | `Decimal`, multiply 34 | 52.78 ms | 36.85 ms | -30.2% |
-| nbody.purpose | 49.20 ms | 46.22 ms | -6.1% | `Decimal`, divide 6 | 71.63 ms | 55.41 ms | -22.6% |
-| spectral.normal | 17.59 ms | 17.99 ms | +2.3% | `Decimal`, divide 34 | 85.48 ms | 71.34 ms | -16.5% |
-| spectral.purpose | 14.01 ms | 13.67 ms | -2.5% | `Decimal`, power 6 | 87.33 ms | 77.53 ms | -11.2% |
-| fannkuch.normal | 96.56 ms | 98.04 ms | +1.5% | `Decimal`, power 34 | 206.02 ms | 193.37 ms | -6.1% |
-| fannkuch.purpose | 75.92 ms | 76.08 ms | +0.2% | `Decimal`, show 6 | 37.12 ms | 36.96 ms | -0.4% |
-| wordcount.normal | 24.38 ms | 24.88 ms | +2.1% | `Decimal`, show 34 | 67.20 ms | 66.25 ms | -1.4% |
-| wordcount.purpose | 56.43 ms | 56.60 ms | +0.3% | `Int` past 64 bits, add 18 | 86.40 ms | 6.60 ms | -92.4% |
-| textbuild.normal | 333.0 µs | 321.0 µs | -3.6% | `Int` past 64 bits, add 300 | 94.10 ms | 73.56 ms | -21.8% |
-| textbuild.purpose | 287.9 µs | 275.5 µs | -4.3% | `Int` past 64 bits, add 3000 | 88.91 ms | 77.43 ms | -12.9% |
-| trees.normal | 102.11 ms | 101.39 ms | -0.7% | `Int` past 64 bits, multiply 18 | 88.60 ms | 69.05 ms | -22.1% |
-| trees.purpose | 79.38 ms | 80.76 ms | +1.7% | `Int` past 64 bits, multiply 300 | 82.98 ms | 83.18 ms | +0.2% |
-| nbody.ceil | 46.52 ms | 47.10 ms | +1.2% | `Int` past 64 bits, multiply 3000 | 53.09 ms | 53.01 ms | -0.1% |
-| factorial.normal | 1.31 ms | 1.33 ms | +1.0% | `Int` past 64 bits, divide 18 | 129.72 ms | 119.16 ms | -8.1% |
-| idle.normal | 1.36 ms | 1.40 ms | +3.0% | `Int` past 64 bits, divide 300 | 158.14 ms | 156.27 ms | -1.2% |
-| money.normal | 118.11 ms | 98.67 ms | -16.5% | `Int` past 64 bits, divide 3000 | 128.44 ms | 128.45 ms | +0.0% |
-| savings.normal | 66.82 ms | 65.41 ms | -2.1% | `Int` past 64 bits, power 18 | 115.17 ms | 21.66 ms | -81.2% |
-| money.float | 9.75 ms | 9.55 ms | -2.0% | `Int` past 64 bits, power 300 | 40.29 ms | 39.21 ms | -2.7% |
-| pandemic | 1063.19 ms | 1063.78 ms | +0.1% | `Int` past 64 bits, power 3000 | 20.93 ms | 21.01 ms | +0.4% |
-| patrol load | 168 ns | 168 ns | +0.0% | `Int` past 64 bits, show 18 | 134.94 ms | 135.54 ms | +0.4% |
-| patrol load_fresh | 4.8 µs | 4.8 µs | +0.0% | `Int` past 64 bits, show 300 | 137.69 ms | 120.94 ms | -12.2% |
-| patrol load_compiled | 525 ns | 527 ns | +0.4% | `Int` past 64 bits, show 3000 | 80.12 ms | 79.68 ms | -0.6% |
-| patrol load_same_file | 133 ns | 133 ns | +0.0% | loading fib | 66.7 µs | 66.7 µs | -0.0% |
-| patrol load_signed | 39.6 µs | 39.4 µs | -0.5% | loading nbody | 258.8 µs | 263.9 µs | +2.0% |
-| patrol resume | 22 ns | 19 ns | -13.6% | loading spectral | 123.8 µs | 125.9 µs | +1.6% |
-| patrol call | 42 ns | 41 ns | -2.4% | loading fannkuch | 129.0 µs | 127.9 µs | -0.8% |
-| a 10,000-line script | 5.72 ms | 5.53 ms | -3.4% | loading wordcount | 82.2 µs | 83.3 µs | +1.3% |
-| a door call door_call | 9 ns | 7 ns | -13.4% | loading textbuild | 60.2 µs | 59.3 µs | -1.4% |
-| `Decimal`, add 6 | 61.67 ms | 35.37 ms | -42.6% | loading trees | 103.5 µs | 106.3 µs | +2.7% |
-
-The `Decimal` and `Int` past 64 bits rows are one operation over and over on numbers of so many digits. "Loading" is each program's own.
-What moved most: exact maths goes straight to the arithmetic, and an 18-digit whole number needs nothing kept.
+- `as` next to `to`, and two `as` in a row, need brackets. Maths after an `as` has one fix, since only one placing makes sense;
+  maths before it shows both ways, with no fix (D249).
+- `to` on an exact number gives an exact number, dividing as its own `/` does. One unit turns into another by itself only where
+  the factor ends in tens. A number written beside an exact one with a unit is exact too, as `price + 0.01 dollars`.
+- An exact number turns into a whole one without failing, since any size fits. A whole number past a `BinRat`'s range fails its
+  check when it's turned into one. Numbers nothing uses count against the memory cap until they're let go, at most an eighth of
+  the room left at a time.
+- A message shows code of more than one line on lines of its own, under its sentence.
 
 ## How it's built
 
-Packages: `crates/wax` (the library), `crates/wax-derive` (`#[derive(Wax)]`), `crates/wax-command` (the `wax` command),
-`crates/wax-c` (the C API, the only one with `unsafe`), `crates/wax-language-server`, `crates/wax-to-unio` (the translator),
-`crates/wax-check-all` (the one command), `fuzz/`, `bench/`, `editors/vscode/`, and `tools/commit-check` (the SPARK commit
+Packages: `crates/lohk` (the library), `crates/lohk-derive` (`#[derive(Lohk)]`), `crates/lohk-command` (the `lohk` command),
+`crates/lohk-c` (the C API, the only one with `unsafe`), `crates/lohk-language-server`, `crates/lohk-to-unio` (the translator),
+`crates/lohk-check-all` (the one command), `fuzz/`, `bench/`, `editors/vscode/`, and `tools/commit-check` (the SPARK commit
 checker).
 
-Inside the library: `syntax/` (lexer, parser, tree), `check/` (types, names, failures, the checked tree; `cursor.rs` is what
-the editor's suggestions ask), `compile/` (8-byte instructions, the compiler, `.waxc` files; run `make_instruction_file.py`
-after changing `Instruction`), `vm/` (the heap, `Dict`s, the run loop, numbers), `host/` (`Doors`, `Script`, `.d.wax` files),
-`debug.rs` (the debugger), `big.rs`, `decimal.rs` and `maths.rs` (numbers of any size and correctly rounded maths, written
-here since every candidate crate uses `unsafe`).
+Inside the library: `syntax/` (lexer, parser, tree; `backticks.rs` reads the old types, for their fixes), `check/` (types, names,
+failures, the checked tree; `files.rs` for scripts in several, `units.rs` for units' maths; `cursor.rs` is what the editor's
+suggestions ask), `compile/` (8-byte instructions, the compiler, `.lohkc` files; run `make_instruction_file.py` after changing
+`Instruction`), `vm/` (the heap, `Dict`s, the run loop, numbers), `host/` (`Doors`, `Script`, `files.rs`, `.d.lohk` files),
+`debug.rs` (the debugger), `big.rs`, `decimal.rs`, `wide.rs` and `maths.rs` (numbers of any size and correctly rounded maths,
+written here since every candidate crate uses `unsafe`).
 
 What the VM's speed rests on:
 
 - Registers are bare 64-bit slots and instructions are typed, so nothing checks a type while running (D46).
+- **Whole numbers of any size (D243).** A script runs in one loop, with 64-bit slots and an overflow check, until a result doesn't
+  fit. That instruction is run again in a second copy of the loop (`run_in::<true>`), whose slots can also say where a bigger
+  number is kept (`vm/whole.rs`). A script goes back to the first loop once it holds no big number. Tried and dropped: checking
+  every instruction's own result for a big number in one loop, which made `spectral` 6 to 12% slower.
 - The heap is a list of values reached by handles, with counted holders, copied only when changed while shared (D15). Kept
   whole numbers past 64 bits aren't counted: unused ones are found by looking through every slot (`Machine::widen`).
 - Compare-and-jump, maths with a constant, maths and a call or a return, a field of a list's record, joining text, and two or
-  three float operations are each one instruction, checked as they would be apart. A list item's number fields, and a `mut`
-  record's, are kept in registers through a run of plain statements. The fuzzer compiles every script a second, plain way,
-  and the two must agree.
+  three `BinRat` operations are each one instruction, checked as they would be apart. A list item's number fields, and a `mut`
+  record's, are kept in registers through a run of plain statements. A small procedure that only gives back a value is written
+  out where it's called. The fuzzer compiles every script a second, plain way, and the two must agree.
 - **The run loop is sensitive to its own layout.** Rare or big work goes in functions outside it. When `fib` moves with no
   change to its instructions, compare cycles (`/usr/bin/time -l`) and look for a value read right after its neighbour is
   written on the host's stack.
-- A step is one jump taken or one call, plus one per 64 units of bulk work (D14). Memory is counted in Wax's own sizes (D50).
+- **Loading is sensitive to where its code is.** `#[cold]` marks what no benchmark's load runs. `TypeTable::resolve` is asked of
+  every type, so it has a quick way out; and a checked expression is 80 bytes, which a new kind mustn't grow.
+- A step is one jump taken or one call, plus one per 64 units of bulk work (D14): an item copied, a byte joined, or a 32-bit piece
+  of a big number gone through. Memory is counted in Lohk's own sizes (D50).
 
 ## Benchmarks
 
-`bench/RESULTS.md` has every number and goal. Judged Normal against Normal (D58), every goal is met: faster than Luau's and
-LuaJIT's interpreters on every program (LuaJIT's loading is for reference, D150), than V8 `--jitless` on `fib` and n-body and
-within twice on word count and text building, than Python on whole and exact numbers; a compiled file loads within twice
-LuaJIT's bytecode's time (D171, D176); 10,000 lines load in about 6 ms of 100. `fib(32)` against LuaJIT's interpreter is the
-closest.
-
-**Not run:** `interest.normal`, `money.huge` and `bignum.hugedecimal`, which hold a `HugeDecimal`, whose type nothing says how to
-write. They're kept in the old syntax, and their rows say so.
+`bench/RESULTS.md` has every number and goal, Luau being 0.751 at `-O2` (D264). Judged Normal against Normal (D58), every goal is
+met: faster than Luau's and LuaJIT's interpreters on every program (LuaJIT's loading is for reference, D150), than V8
+`--jitless` on `fib` and n-body and within twice on word count and text building, than Python on whole and exact numbers; a
+compiled file loads within twice LuaJIT's bytecode's time (D171, D176); 10,000 lines load in about 6 ms of 100.
 
 ## The extension
 
 `sh editors/vscode/package.sh all` builds a `.vsix` for Apple and Intel Macs, Windows and Linux. The Intel Mac programs run here
-under Rosetta; the Windows and Linux ones are built and linked here and were never run. Installing one into Tankun's VS Code
-needs their yes. The tours are in `editors/vscode/try/`; `tour.wax` holds Tankun's own trials, in the old syntax, and isn't
-committed.
+under Rosetta; the Windows and Linux ones are built and linked here and were never run. 0.6.0 is packaged and ready, and isn't
+installed: installing one into Tankun's VS Code needs their yes, and so does publishing anything under the new name. The tours are
+in `editors/vscode/try/`; `tour.wax` holds Tankun's own trials, in the old syntax, and isn't committed.
 
 ## Not designed yet: every stop left in the code
 
-- how a `HugeDecimal` is written as a type, and turning a number into one with `as`
-- how a group's `handles { … }` lists a conversion, as `be.Int` did, and so any handler reached by a conversion's name
-- limits on an exact number, and `as` into a type with a unit or a limit
+- `_` in the digits behind a number's point (D255)
+- maths on a point beyond adding or taking away an amount, and a point multiplied or divided by a unit
 - an exact number measured in a unit whose size isn't exact, as `rads`
-- maths whose answer's unit has no written form, as `px * px`, and maths on points beyond adding or taking away a span
 - a named unit filling in a generic type, as `Timer<secs>`
-- a `clamp` whose `low:` is more than its `high:`
+- a `defaults` line for what a case carries
 - a `Dict` key that isn't text, a whole number, or true or false
 - a `mut` parameter in a handler, and a handler used inside its own cases
-- a comment after code inside an open bracket, a `///` before a name made inside a block, and a `\r` that doesn't end a line
+- a `///` before a name made inside a block, and a `\r` that doesn't end a line
 
 ## Not built yet
 
 - A host calling a generic procedure with types no call in the script fills it in with (D226).
 - More than one part of one variable lent to a call (D225).
-- A limit on a name whose type only a later line settles, and a `.field`, `??` or `match` on one before it's settled (D239).
+- A limit on a name whose type only a later line settles, and a `'field`, `??` or `match` on one before it's settled (D239).
 - Giving a paused name a whole number past 64 bits in the debugger, whose new values cross as a host's do (D204).
-- A `defaults` line on a door in a `.d.wax` (D210), and a host's call leaving out a parameter whose default is past 64 bits.
+- A `defaults` line on a door or a host's record in a `.d.lohk` (D210, D282), and a host's call leaving out a parameter whose
+  default is past 64 bits.
 - Bounds that keep the host safe: 10,000 sets of types for one generic procedure, 65,000 top-level names, registers or
-  constants, blocks 48 deep, values 160 deep in one statement, and values 256 deep crossing to a host.
+  constants, blocks 48 deep, values 160 deep in one statement, values 256 deep crossing to a host, a unit of more than 8 units,
+  a script in more than 1,000 files, and a plain value 64 top-level names deep.
 
 ## What Ralph can't compare
 
 Ralph has no floats, lists, `for_each` or dividing yet, so the comparison covers whole-number maths, true and false, text,
-comparisons, `if`, `while`, `for`, procedures and comments. Where a whole number passes 64 bits, Unio's program stops and Wax's
-goes on (D243): those scripts are counted apart, once what Ralph showed up to there is the same.
+comparisons, `if`, `while`, `for`, procedures and comments, in one file. Where a whole number passes 64 bits, Unio's program
+stops and Lohk's goes on (D243): those scripts are counted apart, once what Ralph showed up to there is the same.
 
 ## Draft wordings of this job
 
-No decision gives these. `{…}` is filled in; code a line under its sentence stands on lines of its own.
+No decision gives these. `{…}` is filled in; what follows a dash is the `why`. Earlier jobs' are in this file's history.
 
-**What a value is called** (D241, D242, D243): a whole number, like `5` (`Int`, any size); a number written with a point, like
-`1.0` (`Float`, IEEE 754 binary64); an exact number, like `exactly 4.99` (`Decimal`, IEEE 754 decimal128); an exact number of
-any size (`HugeDecimal`); text in quotes, like `"hi"` (`Text`, Unicode 17 in UTF-8); true or false (`Bool`); a list, like
-`{1, 2, 3}` (`List`), or "a list of at most 3"; an array of exactly 4, like … (`Array`); pairs, like `{"sword": 1}` (`Dict`); a
-`Maybe`, like `Maybe.some{value: 5}`; with a unit, "a number written with a point with a unit, like `1.0 secs`"; an `Enemy`.
-A value in the script itself: `"five"` is text in quotes (`Text`, …), but `amount` takes a whole number, like `5` (…).
+**What a value is called:** a whole number, like `5` (`Int`, any size); a number written with a point, like `1.0` (`BinRat`, IEEE
+754 binary64); an exact number, like `exactly 4.99` (`Decimal`, IEEE 754 decimal128), which D254 makes less than the whole truth;
+text in quotes, like `"hi"` (`Text`, Unicode 17 in UTF-8); true or false (`Bool`); a list, like `{1, 2, 3}` (`List`).
 
-**Names**
-- there's no variable `{name}` to change — `name <- value` changes a mutable variable. A new one is made with `=`, as
-  `{name} = {value}`.
-- a name that never changes is made with `=` (fix) — `=` says what a name is, for good, and `<-` puts a value into one that can
-  change, made with `mut`.
-- a name made with `mut` takes its value with `<-` (fix) / a change is written with `<-` (fix)
-- `<-` puts a value into a name, and nothing is changed here — `<` compares, with a space on each side; `<-`, written together,
-  puts a value into a name.
-- a name never has its type written (fix) — Wax works a name's type out from its value before the script runs, and checks it
-  just as strictly; only a limit is written, right after the name, as `mut hp[min: 0] <- 30`.
-- an empty `{}`, or a `Maybe.none`, takes what it holds from its first use, and nothing in the script says it.
-- because, pointing back at the first use: line {n} settled that, using it first
-- a unit isn't a limit — a name's unit comes from its value, as `left = 2.0 secs`, and only its limits go in `[ ]` after it.
+**Types by name (D262, D265, D266, D254)**
+- a type is written by its name, not in backticks (fix) — a type goes by its name, after ` : ` for what a name holds and `->` for
+  what comes out, as `proc find(name : Text) -> Int`.
+- a type has a ` : ` in front of it (fix) / a procedure's result is written after `->` (fix) — a type stands after ` : ` for what a
+  name holds, and after `->` for what comes out, as `proc heal(hp : Int, by : Int) -> Int`.
+- a type's unit goes before its limits (fix) — the unit comes first in a number type's `[ ]`, as `BinRat[unit: secs, min: 0]`.
+- `{name}` is written with what it holds in `< >`, as `{example}` — a type with more than one thing to fill in labels each one, and
+  a type with only one doesn't.
+- the type of a number written with a point is called `BinRat` (fix, from `Float`) — `BinRat` is short for binary rational: a
+  fraction whose bottom number is a power of two, as 1/2 and 3/4.
+- an exact number is any size in front of its point, so there's no `HugeDecimal` (fix) — an exact number (`Decimal`) keeps 34
+  digits, and past that grows in front of its point, so they share one type.
 
-**Types**
-- a type is written as its plainest value, not by its name, `{name}` (fix) — a type is written as its plainest value, in
-  backticks: 0, 0.0, exactly 0.0, "" or false, `{ }` round what a list or pairs hold, as in / proc find(name `""`, ages `{"": 0}`) `0`
-- only the plainest value stands for a type, and this is `{value}` (fix), and the same for text, true or false, and exact numbers
-- a type made only of names has no backticks (fix) / a type with a value in it goes in backticks (fix) / a type's backticks go
-  round all of it (fix) — only a type that could be taken for a value goes in backticks; a type's own name can't be
-- a type has no `:` in front of it (fix) — a type stands right after the name that holds it
-- a procedure's result is written right after its `( )`, with no `->` (fix) — a type after a name is what it holds, and a type
-  after `( )` is what comes out
-- a type's limits go after its backticks (fix) / a type's unit goes after its number (fix) — a type's unit goes inside its
-  backticks, and its limits after them
-- a list's type shows one item, and pairs' one pair — every item of a list is of one type, so its type shows it once
-- this type doesn't say what it holds — a list's type has the plainest value of its items in it, and pairs' one pair
-- a whole number is any size, so there's no `HugeInt` (fix) — every whole number (`Int`) can be any size, so they share one type
-- this backtick is never closed — a type is written between two backticks, on one line.
-- `{type}` has no limits, so it has no `[ ]` / a list has no limit `{limit}` / a list has one limit, and this is a second
+**`'` and `.` (D263)**
+- a part of a value is read with `'`, not `.` (fix) / `'` reads a part of a value, and what's before it here isn't one (fix) —
+  `goblin'hp` is a part of `goblin`; `.` only makes something more exact, as `spawn.boss` is a `spawn`.
+- this `'` has no value before it — `'` reads a part of a value, as `goblin'hp`; text goes in double quotes, as `"hi"`.
 
-**`as`**
-- a value is turned into another type with `as` (fix, from `be.`) — `a as b` gives `a` in the form `b`, with the way after a dot
-  where there's more than one, as in / guess = answer as `0` ?? 0 / whole = speed as.floor `0`
-- {value} is {type}, and nothing says how it becomes a whole one — `as.floor` goes down, `as.ceil` up, `as.trunc` cuts the end
-  off, `as.nearest` takes the nearest, halves away from zero, and `as.nearest.even` halves to the even one
-- {value} is {type}, and nothing says which exact number it becomes — `as.shown` takes the number it shows, so `~0.1` gives exactly
-  `0.1`, and `as.nearest` the exact number nearest to what it holds
-- maths next to `as` needs brackets — `as` has no place in maths' order, so nothing says which goes first. It's one of / (both ways)
-- two `as` in a row need brackets (fix) / `to` measures a value turned into another type with `as`, without brackets (fix)
-- {value} is {type} already, so `as` does nothing — it gives back the same value, so the `as` can go.
-- `as.{way}` doesn't fit here: {value}, turned into {type} / {value}, and there's no turning that into {type}
-- `{operator}` has a whole number on one side and a number written with a point on the other — a whole number (`Int`) and one written with a point
-  (`Float`) don't mix quietly: write the point, as `2.0`, or turn the whole number into one, as in / speed * (lives as `0.0`)
+**Layout (D255, D268 to D271)**
+- `_` splits a number into groups of three digits (fix) — the groups are counted leftwards from the number's end or its point, as
+  `1_000_000`, so every number is split one way.
+- a comma is missing here, between two of what's listed (fix) / this comma comes after the last one (fix) — a comma means another
+  one is coming, and no comma means that's the last.
+- lines inside a bracket go one level, 4 spaces, deeper than the line that opened it (fix) / a closing bracket on its own line lines
+  up with the line that opened it, as `end` does (fix)
+- this line carries on a statement, so it's indented {n} spaces, one level deeper than the statement's first line (fix)
+- a comment on its own line is indented like the line after it, or one level in before `end`, `elif`, `else` or a closing bracket
+  (fix)
 
-**Numbers and units**
-- `{n}` can't be stored exactly (D241's own words), and `{n}` is stored exactly, so it takes no `~`
-- a number is written with `exactly` or `~`, never both / a `-` goes in front of `exactly` (fix) / `exactly` goes only in front of a
-  number written out — a value already in a name is turned into an exact number with `as`.
-- a number beside an exact one is exact as it's written, so it takes no `~`
-- a frame has no fixed length, so {who} can't turn it into {unit} — it depends on the frame rate. Divide by it first, as in
-  `90.0 frames / fps`, with `fps` such as `60.0 frames per secs`.
-- `tiles` have no fixed size, so {who} can't turn `tiles` into `px` — how many of one is in the other is up to the script. Multiply
-  by it first, as in `3.0 tiles * rate`, with `rate` such as `16.0 px per tiles`.
-- `{unit}` in `{unit}` isn't always exact / isn't always a whole number
+**`as`, `handles`, `clamp`, `defaults` and `break` (D257 to D259, D272, D282, D283)**
+- `as` leaves a value's unit alone, so no unit goes after it — `as` changes the type of number, `to` takes a unit off, as `left to
+  secs`, and multiplying puts one on, as `count * 1 secs`.
+- `as` changes only the type, so no limit goes after it — a limit goes on the name the value is given, as `hp[min: 0] = answer as
+  Int ?? 0`.
+- `{written}` can't fail, so `{group}` has nothing to handle for it — `handles { … }` lists what can fail, as `load_level` and `as
+  Int`, whose failures the group's handlers deal with.
+- `clamp` can't fit anything between `low: {low}` and `high: {high}` — `low:` has to be at most `high:`, so that some number fits.
+- a record starts with its `meets` and `defaults` lines — `meets { … }` comes first where a record has both, then `defaults { … }`,
+  then its fields.
+- `{field}` has two defaults / `{field}` isn't one of `{name}`'s fields
+- the default of `{name}`'s `{field}` needs itself, so it would never end — a default that makes the same record gives that field in
+  it.
+- no loop around this `break` makes `{name}` — `break name` leaves the loop whose first line makes that name, a `for` or a
+  `for_each`; a plain `break` leaves the loop it's in.
 
-**While a script runs**
-- this whole number is too big to go to the host — a host's whole numbers go from -9223372036854775808 up to
-  9223372036854775807; a script's own can be any size.
-- the result is too big, or isn't a real number — a number written with a point (`Float`, …) goes up to about 10 to the 308, and is
-  never infinite or "not a number".
-- the result is too big for an exact number — an exact number (`Decimal`, …) keeps 34 digits, up to almost 10 to the 6145.
+**Units (D267, D273 to D275)**
+- `sqrt` can't take a value in `{unit}`, which isn't a unit multiplied by itself — the root of an area, as `4.0 px times px`, is a
+  length, `2.0 px`; a value measured in its unit with `to` is a plain number, which has a plain root.
+- `{unit}` is multiplied and divided by here, so it cancels out — a unit is written with what's left of it, as `px` and not `px
+  times secs per secs`.
+- `{measured} ** {power}` could raise the unit or the whole number — symbols are maths on values, and a unit is written with words.
+  It's one of / (both ways)
+- a value with a unit is raised to a whole number written out — the answer's unit goes by the power, as `px` to the power of 2 is
+  `px times px`, so it has to be known before the script runs.
+- only one unit by itself is a point / this is in `{unit}`, but a unit to be filled in here is one unit by itself
+- the prefix `{name}` is made twice, or is one of Lohk's own — each prefix is made once; `micro`, `milli`, `centi`, `kilo`, `mega`,
+  `giga`, `kibi`, `mebi` and `gibi` are Lohk's own.
+- nothing says how many `{name}` is — a unit says how many of an earlier one it is, as `_::dollars = 100 cents`, unless its name
+  does, with a prefix in front of an earlier unit, as `_::kilograms` after `_::grams base`.
+- a unit's or a prefix's size is a number written out / can't be 0 — a unit is so many of an earlier one, as `_::dollars = 100
+  cents`, and a prefix a number, as `_::dozen = 12`.
 
-**`kinds`** (D252)
-- a word and its kinds are declared with `kinds`, not `fam` (fix) — `kinds` holds a word and its kinds, reached with `.`; `group`
-  holds a named set, reached with `::`.
-- a `kinds.proc` block holds only procedures / in `kinds.proc`, a procedure is written without `proc` (fix) — `kinds.proc` holds a
-  word and its kinds, each a procedure, as `spawn` and `spawn.boss`.
-- handlers live in a `group.handler`, not in `kinds`
+**Scripts in several files (D276 to D281)**
+- this game hands over no other files, so nothing can be used — the game decides what each name on a `uses` line gives, and this one
+  opens no way to other files.
+- the game has no file `{path}` — names on a `uses` line count from the top folder, the one with the script the game loads, and a
+  file in a folder goes in the folder's `{ }`, as `mobs{goblin{Goblin}}`.
+- the file `{path}` can't be read: {why} — a script runs only with every file it uses.
+- `{name}` is a file and a folder here, so nothing says which is meant — a file and a folder never have the same name, as
+  `mobs.lohk` beside `mobs/`.
+- `player` uses `enemies`, which uses `player` again / `{name}` uses itself — a file runs after the files it uses, so one of them has
+  to come first.
+- nothing says what's taken out of `{name}` / a file's names and a folder's files aren't in one `{ }` — a file on a `uses` line has
+  what's taken out of it in `{ }`, as `items{make_sword}`, and a folder its files, as `mobs{goblin{Goblin}}`.
+- `uses` goes on a script's first line — the files a script uses run before it, so they're listed before anything else, all in one
+  `uses { … }`.
+- `{file}` makes nothing named `{name}` — a file's `{ }` on a `uses` line lists what's taken out of it, by the names its top level
+  makes.
+- `{name}` is `priv` in `{file}`, so only that file can use it — `priv` keeps something in the file that makes it.
+- `{name}` is already taken out of `{file}` / `{name}` is made in this file too — two of the same name are told apart by giving one
+  another name with `as`, as `items{make as make_item}`.
+- `{name}` belongs to `{file}`, so only that file can change it / `{name}` is `{file}`'s `{its name}`, so only that file can change it
+  — a file sees what it takes out of another as it is now, and changes it by calling a procedure of the file that made it.
+- `{name}` is a type, so its name here starts with a capital too / `{name}` isn't a type, so its name here has no capital either — a
+  capital always means a type.
+- `priv` goes in front of something made here, and this line makes nothing — `priv` keeps a name, a procedure, a type or a group in
+  its own file, as `priv mut made <- 0`.
+- `priv` goes only in front of what's made at the top level — nothing made inside a block can be taken out of its file anyway.
+- in an editor, on the `uses` line: `{file}` is refused, so nothing that uses it runs — `{file}.lohk`, line {n}: {its refusal}
+- in a message, a line of another file: line {n} of `{file}.lohk` makes it
 
-**The debugger:** nothing in the script says what `{name}` holds, so there's nothing it could be given
+**Exact numbers (D254, D256)**
+- `{digits}` has more digits than an exact number keeps — an exact number (`Decimal`, IEEE 754 decimal128) keeps 34 digits, and past
+  that only the ones in front of its point.
+- this number's limit has to be an exact number, written out — a number's limits are known while loading, and are of its own type.

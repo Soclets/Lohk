@@ -1,0 +1,18 @@
+uses {
+    scores{total},
+    enemies{Enemy, fight},
+    mobs{goblin{make as make_goblin}, orc{make as make_orc}}
+}
+
+// Hover over a name taken out of another file, or go to its definition: it opens the file that makes it.
+// Put the cursor in the `{ }` above and type: the dropdown has the files, then what each one makes.
+mut party <- {make_goblin(), make_orc()}
+party |> add(Enemy{name: "Rat", hp: 5})
+
+for_each enemy at pos i in party
+    show_msg("{i}: {enemy'name}, {enemy'hp} hp")
+    fight(enemy)
+end
+
+// Only `scores` can change `total`, but every file sees what it is now.
+show_msg("score: {total}")

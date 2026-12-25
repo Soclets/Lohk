@@ -1,0 +1,8 @@
+// What only this file can see: nothing else can take it out.
+priv points_each = 10
+
+mut total <- 0
+
+proc won
+    total <- _ + points_each
+end

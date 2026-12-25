@@ -1,0 +1,12 @@
+uses {scores{won}}
+
+/// Something to fight.
+record Enemy
+    name : Text
+    hp : Int[min.clamp: 0]
+end
+
+proc fight(enemy : Enemy)
+    show_msg("you beat the {enemy'name}")
+    won()
+end

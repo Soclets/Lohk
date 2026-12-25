@@ -1635,7 +1635,7 @@ impl Generator {
         let other = self.value(Kind::Int, 0);
         let sum = |random: &mut Random| {
             let mut sum = random.pick(&[position, other.as_str(), "7"]).copied().unwrap_or("1").to_owned();
-            for _ in 0..1 + random.below(4) {
+            for _ in 0..=random.below(4) {
                 let sign = if random.chance(2, 3) { "+" } else { "-" };
                 let next = random
                     .pick(&[position, position, other.as_str(), "1", "2", "9223372036854775807", "40000"])

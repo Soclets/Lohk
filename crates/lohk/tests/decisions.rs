@@ -272,8 +272,8 @@ fn d243_sums_are_the_same_however_theyre_worked_out() {
     assert_eq!(shows(script), answer);
 }
 
-// trace: D14, D127. A tiny number to a huge power is nothing, found with next to no work: it once asked its host for more
-// memory than any machine has.
+// trace: D14, D127. A tiny number to a huge power is nothing, found with next to no work: it once froze its host, working out
+// ten to that power to round it away.
 #[test]
 fn d127_a_power_too_small_to_hold_is_zero() {
     let script =

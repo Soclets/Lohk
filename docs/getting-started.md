@@ -50,5 +50,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+A script can take things out of other files, on its first line:
+
+```
+uses {enemies{make_goblin}, mobs{orc{shout}}}
+```
+
+Lohk opens no file itself (D11), so the host says where they come from. For a game whose scripts are files in a folder, that's
+one line, before loading:
+
+```rust
+doors.open_folder("scripts")?;
+```
+
+Here `enemies` is `scripts/enemies.lohk` and `orc` is `scripts/mobs/orc.lohk`. A host that keeps its scripts some other way
+gives each one's text itself, with `doors.open_files`. A script built into a `.lohkc` file holds every file it uses.
+
 A fuller example, a small game host with records, failures and a door that pauses, is in
 [crates/lohk/tests/host.rs](../crates/lohk/tests/host.rs).

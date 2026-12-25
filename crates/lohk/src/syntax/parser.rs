@@ -944,12 +944,12 @@ impl<'a> Parser<'a> {
         if is_type(name) == is_type(&alias) || self.cursor {
             return Ok(alias);
         }
-        let (what, spelling) = if is_type(name) { ("a type", "a capital") } else { ("not a type", "no capital") };
-        Err(Message::refused(
-            alias.place,
-            format!("`{}` is {what}, so its name here starts with {spelling} too", name.text),
-        )
-        .with_why("a capital always means a type."))
+        let what = if is_type(name) {
+            format!("`{}` is a type, so its name here starts with a capital too", name.text)
+        } else {
+            format!("`{}` isn't a type, so its name here has no capital either", name.text)
+        };
+        Err(Message::refused(alias.place, what).with_why("a capital always means a type."))
     }
 
     /// trace: D278. `priv` in front of something the top level makes, read past, so the line reads as if it weren't there.

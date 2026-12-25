@@ -1,0 +1,6 @@
+// Names count from the top folder, the one with `main.lohk`, in every file.
+uses {enemies{Enemy}}
+
+proc make -> Enemy
+    return Enemy{name: "Goblin", hp: 30}
+end

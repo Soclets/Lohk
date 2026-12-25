@@ -1,0 +1,5 @@
+uses {enemies{Enemy}}
+
+proc make -> Enemy
+    return Enemy{name: "Orc", hp: 50}
+end
