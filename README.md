@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/lohk.png" width="320" alt="A dark stone world with a corner cut out, glowing from red at its crust to white at its core">
+  <img src="docs/images/lohk.png" width="320" alt="A living world: blue seas, a green continent and white clouds, with a thin layer of air around it">
 </p>
 
 # Lohk

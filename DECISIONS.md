@@ -9031,3 +9031,36 @@ Claude draw the same idea, and it came out nothing like it.
 **Tankun's words.** Tankun: "Let me see the Earth's core, in thermal, layers" Tankun: "The colors are way too not serious. Make it like
 less generic, and more "real", yk" Tankun: "It's great. But before I approve it, let me go test something real quick." Then, with the
 other Claude's picture, Tankun: "Another Claude made that. So, yeah. The logos aren't gonna clash so easily, Thart's the logo"
+
+(Replaced by D286: the logo is the world whole and alive, with no cut.)
+
+## D286. The logo is the world, whole and alive
+
+2026-12-25. It replaces D285's dark stone world.
+
+**Chosen.** Lohk's logo is a whole, living planet on no background: blue seas that turn turquoise near the shores, one big green
+continent with dry land and snowy mountains, white clouds, and a thin blue layer of air around it. It's
+[`docs/images/lohk.png`](docs/images/lohk.png), at the top of the README.
+
+- **It's what the name means** (D279): the world. Its land is made up, not the Earth's.
+- **Nothing is cut open, and nothing stands on it:** no layers, no core and no trees.
+- **The large master and the script that renders it** are in the website's repository, in `logo/lohk/`. The dark stone world and the
+  drafts between the two are in `logo/drafts/lohk/`.
+- **The website still keeps the wax seal** until it's redesigned, as D285 says.
+
+**Not decided.** A flat version in one or two colours, for tiny icons and print. Which licence covers the logo.
+
+**Weighed.**
+- D285's dark stone world, cut open to its glowing core. Tankun wanted it more alive and more friendly.
+- Trees growing out of the core. They looked stuck on.
+- The living world cut open, with small trees on the land outside. Tankun took out both the trees and the core.
+- The living world cut open, without trees. The design session recommended this one, because a plain blue and green globe looks like
+  many others, and at 16 pixels nothing about it says Lohk. The cut is what set it apart.
+
+**Why this won.** It's the calmest and friendliest of them, it says "the world" at a glance, and Tankun preferred it whole, knowing it's
+a more common picture.
+
+**Tankun's words.** Tankun: "Oh, also, before you continue, please make it like more alive, more lively, more friendly." Tankun: "Remove
+the trees in the core, please. Just in the core. It looks like some motherfucker pasted that shit in." Tankun: "And also, please make the
+globe less pixelated and less plasticky." Tankun: "Remove trees and core." Tankun: "That's it." Then, asked "So the whole planet, exactly
+as it is, is the logo?", the owner chose: "Y"
