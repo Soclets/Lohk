@@ -1,0 +1,37 @@
+group.unit weight
+    _::grams base
+    _::milligrams
+    _::kilograms
+    _::stones = 6350 grams
+    _::kilostones
+end
+
+group.unit data
+    _::bytes base
+    _::kilobytes
+    _::kibibytes
+end
+
+group.prefix mine
+    _::dozen = 12
+end
+
+group.unit amount
+    _::items base
+    _::dozenitems
+end
+
+bag = 3 kilograms + 200 grams
+dust = 5 grams
+fine = dust to milligrams
+wall = 2 kilostones
+heavy = wall to stones
+show_msg("{bag} {fine} {heavy}")
+metric = 1 kilobytes
+binary = 1 kibibytes
+metric_bytes = metric to bytes
+binary_bytes = binary to bytes
+show_msg("{metric_bytes} {binary_bytes}")
+eggs = 2 dozenitems
+all_eggs = eggs to items
+show_msg("{all_eggs}")

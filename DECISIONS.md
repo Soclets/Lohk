@@ -8565,3 +8565,57 @@ copies a script from Discord with 0.5 kilopx in it, and now they have to know." 
 correct." Tankun: "So, how do you makw your own" Tankun: "`proc show_msg` that actually doesn't show anything is allowed, though."
 Asked "Take it all: the six built-in prefixes, `prefixes {…}` on a unit, and `group.prefix` for your own?", the owner chose:
 "Y"
+
+(Changed by D274: `prefixes {…}` goes. A unit is written on a line of its own, `_::kilograms`, and its name says the number.)
+
+## D274. A unit named with a prefix needs no number, and nine prefixes are built in
+
+2026-12-25.
+
+**Chosen.**
+
+> **A unit named with a prefix in front of an earlier unit needs no number. If you write a number, that's the number.**
+
+```
+group.unit weight
+    _::grams base
+
+    // "kilo" means 1000, so that's 1000 grams
+    _::kilograms
+
+    // the name can't say it, so the line does
+    _::pounds = 453.5 grams
+end
+```
+
+| Metric | | Binary | |
+|---|---|---|---|
+| `micro` | a millionth | `kibi` | 1,024 |
+| `milli` | a thousandth | `mebi` | 1,048,576 |
+| `centi` | a hundredth | `gibi` | 1,073,741,824 |
+| `kilo` | 1,000 | | |
+| `mega` | 1,000,000 | | |
+| `giga` | 1,000,000,000 | | |
+
+- **Any unit can have one,** the base or not, as `kilocalories` beside `kilojoules`.
+- **A line with no number whose name isn't a prefix and an earlier unit is refused,** for not saying how many, as now.
+- **`group.prefix` stays** (D273), and a script's own prefixes work the same way. A prefix's or a unit's size can be an exact
+  number, as `exactly 0.001`.
+- **`prefixes {…}` goes** (D273).
+
+**Weighed.**
+- `prefixes {…}` deeper under the unit's line. Nothing else in Wax goes deeper without an `end`.
+- The same at the end of the unit's line. It reads as part of the maths before it, and Tankun found it weird.
+- The same as the group's first line, for the base unit. Shorter with many prefixes, but a second unit in the group gets none, and
+  no line ever says `kilowatts`. It can be added later without breaking a script.
+- Refusing a number that disagrees with the prefix, as `_::kilobytes = 1024 bytes`. Someone may need a unit whose name only looks
+  like it has a prefix. The cost is that a wrong number goes through.
+- Six prefixes, without the binary ones. 1,024 bytes would have been written `kilobytes`, which officially is 1,000.
+
+**Why this won.** The name already says the number, so it isn't written twice, and every unit that exists can be seen, and searched
+for, by its whole name.
+
+**Tankun's words.** Tankun: "Would you ever need a non-base prefix?" Tankun: "I love units, though. Tbh, lol" Tankun: "What if we
+someone needs a unit literally called miliwatts? So, we need both" Tankun: "Isn't that KiB and not KB for binary?" Asked "So:
+unit lines where the name says the number, nine built-in prefixes, `group.prefix` for your own, and no list. Take it?", the owner
+chose: "Y"
