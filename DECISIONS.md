@@ -8694,7 +8694,7 @@ end
 
 **Not decided.** Whether a script chooses what others can take out. (Settled by D278.) Names that change. When a used script's top level runs, and
 whether two scripts using it share it. Scripts that use each other. Folders. (Names that change and sharing are
-settled by D277.)
+settled by D277., and the order and files that use each other by D280.)
 
 **Weighed.**
 - An ordinary door, as Tankun first asked. A door is called while the script runs, and records and procedures have to be known
@@ -8837,3 +8837,38 @@ Decisions before this one keep the name Wax, or Seal, as written at the time.
 **Tankun's words.** On registering `lohk.dev`, typed with a Thai keyboard: a wish to rename it to that, lol, with Mult's Claude to
 explain the name. Mult's Claude said it was Wax, and not Friend. Tankun: "Same repo just rename?" Asked "Rename it to **Lohk**, like
 that?", the owner chose: "Y"
+
+## D280. A file runs after the files it uses, and each one runs once
+
+2026-12-25.
+
+**Chosen.**
+
+> **A file runs after the files it uses, and each one runs once.**
+
+```
+// scores.lohk
+mut total <- 0
+
+// main.lohk: scores runs first
+uses {scores{total}}
+show_msg("starting at {total}")
+```
+
+- **The files on a `uses` line run in the order they're listed,** each after what it uses itself, and one that has already run
+  doesn't run again.
+- **Files that use each other are refused before anything runs,** through others too, with the circle shown:
+
+```
+ what:    `player` uses `enemies`, which uses `player` again
+ why:     a file runs after the files it uses, so one of them has to come first.
+```
+
+**Weighed.**
+- Letting files use each other, as Lua's `require` can be made to. One of the two finds the other half finished, and which one depends
+  on what ran first.
+- The cost: what two files both need sometimes has to go in a third.
+
+**Why this won.** Whatever a file takes out is ready when it's used.
+
+**Tankun's words.** Asked "Take it?", the owner chose: "Y"

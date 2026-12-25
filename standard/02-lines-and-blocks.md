@@ -154,4 +154,7 @@ sword = make_item("Sword")
 - **Everything a file makes at its top level can be taken out, unless it says `priv`** in front, as `priv proc random_hp -> Int` and
   `priv mut made_so_far <- 0`. Only its own file can use a `priv` one, and the game can't call it either (D278).
 
-**Not decided:** when a used file's top level runs; files using each other; folders.
+- **A file runs after the files it uses, and each one runs once** (D280). Files that use each other, straight or through others, are
+  refused before anything runs, with the circle shown.
+
+**Not decided:** folders.
