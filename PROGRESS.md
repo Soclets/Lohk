@@ -29,8 +29,8 @@ the extension packaged and one message to the design session.
 - A comment on a line of its own right before a closing bracket is indented like the items, one level deeper than the bracket,
   as one before `end` is.
 - A type still written in backticks, or with no ` : ` or `->`, is refused with the line written the new way as the fix
-  (`syntax/backticks.rs`). So are `Float`, `HugeInt`, `HugeDecimal`, a type's unit after its limits, and every `.` and `'` that should be the
-  other, all of one expression's at once.
+  (`syntax/backticks.rs`). So are `Float`, `HugeInt`, `HugeDecimal`, a type's unit after its limits, and every `.` and `'`
+  that should be the other, all of one expression's at once.
 - `break name` counts as using the name, so a counter used only there isn't "never used", and one marked `unused` can't be
   named. A handler's own cases see only the loops inside them.
 - `handles` lists `as Int` and the other conversions that can fail; `as.floor Int` and `as Text` can't, and are refused there.
@@ -79,9 +79,10 @@ the extension packaged and one message to the design session.
   round it away, and froze its host past its step budget: the build from before this job was still at it after 20 seconds. The
   fuzzer now changes exact numbers over and over.
 - **Spectral-norm (D264)** goes from 17.5 ms to 14.7. In the published run it takes 15.5 ms where Luau 0.751 at `-O2` takes
-  16.9. Numbers written in a sum of whole numbers are added up beforehand, `at offset j` stays "the position less one" and folds into the sums it's in, and a sum of
-  two registers a statement has worked out is read where it is. All three hold for any script, since a whole number never
-  overflows (D243), and all are in the compiler: no new instruction. `bench/` runs `target/luau-0.751/luau -O2`, its hash checked.
+  16.9. Numbers written in a sum of whole numbers are added up beforehand, `at offset j` stays "the position less one" and
+  folds into the sums it's in, and a sum of two registers a statement has worked out is read where it is. All three hold for
+  any script, since a whole number never overflows (D243), and all are in the compiler: no new instruction. `bench/` runs
+  `target/luau-0.751/luau -O2`, its hash checked.
 - **x86-64.** Dividing by a number written out is now a multiplication by its reciprocal (`Divisor`): on many such processors a
   division takes 40 to 95 cycles. What only a run there can show is in `bench/X86.md`.
 - **Loading.** What a plain script never runs in the reader, checker and compiler is marked `#[cold]`, so a first load brings in
@@ -331,8 +332,8 @@ text in quotes, like `"hi"` (`Text`, Unicode 17 in UTF-8); true or false (`Bool`
 - the file `{path}` can't be read: {why} — a script runs only with every file it uses.
 - `{name}` is a file and a folder here, so nothing says which is meant — a file and a folder never have the same name, as
   `mobs.lohk` beside `mobs/`.
-- `player` uses `enemies`, which uses `player` again / `{name}` uses itself — a file runs after the files it uses, so one of them has
-  to come first.
+- `player` uses `enemies`, which uses `player` again / `{name}` uses itself — a file runs after the files it uses, so one of
+  them has to come first.
 - nothing says what's taken out of `{name}` / a file's names and a folder's files aren't in one `{ }` — a file on a `uses` line has
   what's taken out of it in `{ }`, as `items{make_sword}`, and a folder its files, as `mobs{goblin{Goblin}}`.
 - `uses` goes on a script's first line — the files a script uses run before it, so they're listed before anything else, all in one
@@ -342,8 +343,9 @@ text in quotes, like `"hi"` (`Text`, Unicode 17 in UTF-8); true or false (`Bool`
 - `{name}` is `priv` in `{file}`, so only that file can use it — `priv` keeps something in the file that makes it.
 - `{name}` is already taken out of `{file}` / `{name}` is made in this file too — two of the same name are told apart by giving one
   another name with `as`, as `items{make as make_item}`.
-- `{name}` belongs to `{file}`, so only that file can change it / `{name}` is `{file}`'s `{its name}`, so only that file can change it
-  — a file sees what it takes out of another as it is now, and changes it by calling a procedure of the file that made it.
+- `{name}` belongs to `{file}`, so only that file can change it / `{name}` is `{file}`'s `{its name}`, so only that file can
+  change it — a file sees what it takes out of another as it is now, and changes it by calling a procedure of the file that
+  made it.
 - `{name}` is a type, so its name here starts with a capital too / `{name}` isn't a type, so its name here has no capital either — a
   capital always means a type.
 - `priv` goes in front of something made here, and this line makes nothing — `priv` keeps a name, a procedure, a type or a group in
