@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/lohk.png" width="320" alt="A dark stone world with a corner cut out, glowing from red at its crust to white at its core">
+</p>
+
 # Lohk
 
 **Lohk** (say "loke", one syllable) is the Thai word for the world, โลก. Lua is Portuguese for the moon.
