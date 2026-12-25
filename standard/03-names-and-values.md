@@ -90,7 +90,7 @@ enemies[pos: i]'hp <- _ - 1
 A name is lowercase English letters `a` to `z`, digits, and `_` between words, starting with a letter: `player2`,
 `hp_max`, `get_service`. No capitals, and `_` never at the start or end, nor two in a row (D24, Unio D99). Types are
 capitalised, as `Int` and `List`, so a capital always means a type (D24). A type's name has no `_`, and letters
-beyond plain English, as in `café`, are refused in any name for now (D93).
+beyond plain English, as in `café`, are refused in any name (D93, D284).
 
 - **There's no `$`** (D7).
 - **A name can't be a keyword:** `mut if <- 3` is refused (D7).
