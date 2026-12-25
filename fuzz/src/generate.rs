@@ -769,6 +769,18 @@ impl Generator {
             };
         }
         let (x, y) = (self.bin_rat_literal(), self.bin_rat_literal());
+        // trace: D267, D275. Units multiplied, divided, raised and rooted with their numbers.
+        if self.random.chance(1, 3) {
+            return match self.random.below(6) {
+                0 => format!("({x} px per secs per secs * {a}.5 ms * {b}.5 mins) to px"),
+                1 => format!("(({x} px) ** 2 + {y} px times px) to px times px"),
+                2 => format!("sqrt({a}.0 px * {a}.0 px + {b}.25 px times px) to px"),
+                3 => format!("(1.0 / ({b}.5 secs)) to per mins"),
+                4 if self.coins => format!("({x} stacks per secs * {y} ms / {b}.5 bits)"),
+                4 => format!("({x} px times secs / {b}.5 ms) to px"),
+                _ => format!("({x} px per secs / {b}.5 ms * {y} mins) to px per secs"),
+            };
+        }
         match self.random.below(9) {
             0 => format!("({x} secs - {y} ms) to secs"),
             1 => format!("({x} px per secs * {y} secs) to px"),

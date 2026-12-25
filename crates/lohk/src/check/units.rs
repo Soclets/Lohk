@@ -1,5 +1,5 @@
 //! Units: optional, part of a number's type, written bare after a number, converting by themselves where nothing is
-//! lost, and worked out through `*` and `/` (D111 to D113, D120 to D123).
+//! lost, and worked out by the same maths as their numbers (D111 to D113, D120 to D123, D267, D273 to D275).
 //!
 //! A value with a unit is a bare number in that unit when the script runs; every conversion is worked out here and
 //! becomes a multiplication by an exact integer, or a scaling rounded once.
@@ -7,7 +7,8 @@
 use super::Checker;
 use super::tree::{Conversion, Expression, ExpressionKind};
 use super::types::{
-    BIN_RAT, DECIMAL, HUGE_DECIMAL, INT, Size, Type, TypeId, TypeTable, Unit, UnitGroupType, UnitMemberType, UnitRef,
+    BIN_RAT, DECIMAL, HUGE_DECIMAL, INT, LOHK_PREFIXES, MOST_UNITS, Size, Type, TypeId, TypeTable, Unit, UnitGroupType,
+    UnitMemberType, UnitRef,
 };
 use crate::big::Big;
 use crate::message::{Message, Place};
@@ -54,20 +55,66 @@ fn ratio(groups: &[UnitGroupType], from: UnitRef, to: UnitRef) -> Option<Size> {
     from_size.over(to_size)
 }
 
-/// trace: D120, D221. How a value in one unit becomes one in another: the factor to multiply by, when there's a
+/// The units on one side of two lines, matched up: each the same as one on the other side, or another of its group with a
+/// fixed size. Gives the pairs that aren't the same, or nothing when some unit has no match.
+fn matched(groups: &[UnitGroupType], left: &[UnitRef], right: &[UnitRef]) -> Option<Vec<(UnitRef, UnitRef)>> {
+    if left.len() != right.len() {
+        return None;
+    }
+    let mut right = right.to_vec();
+    let mut waiting = Vec::new();
+    for unit in left {
+        match right.iter().position(|other| other == unit) {
+            Some(same) => {
+                right.remove(same);
+            }
+            None => waiting.push(*unit),
+        }
+    }
+    waiting
+        .into_iter()
+        .map(|unit| {
+            let other = right.iter().position(|&other| ratio(groups, unit, other).is_some())?;
+            Some((unit, right.remove(other)))
+        })
+        .collect()
+}
+
+/// trace: D120, D221, D267. How a value in one unit becomes one in another: the factor to multiply by, when there's a
 /// fixed one.
 pub(super) fn unit_factor(groups: &[UnitGroupType], from: Unit, to: Unit) -> Option<Size> {
     if from.point != to.point {
         return None;
     }
-    let top = ratio(groups, from.top, to.top)?;
-    let per = match (from.per, to.per) {
-        (None, None) => Size::ONE,
-        // Per one `from.per` is per `ratio` of `to.per`, so the value is divided by that ratio.
-        (Some(from_per), Some(to_per)) => ratio(groups, from_per, to_per)?,
-        _ => return None,
+    let side = |from: &[UnitRef], to: &[UnitRef]| {
+        let pairs = matched(groups, from, to)?;
+        pairs.into_iter().try_fold(Size::ONE, |factor, (from, to)| factor.times(ratio(groups, from, to)?))
     };
-    top.over(per)
+    // Per one `from` is per so many `to`, so what's under the line divides.
+    side(from.over(), to.over())?.over(side(from.under(), to.under())?)
+}
+
+/// trace: D274. How many of an earlier unit a unit named with a prefix is: the prefix's size, and which of `earlier` it's in
+/// front of. Nothing when its name isn't one of them, or when it's more than one.
+pub(crate) fn prefixed(name: &str, earlier: &[&str], own: &[(String, Size)]) -> Option<(Size, usize)> {
+    let built_in = LOHK_PREFIXES.iter().filter_map(|(prefix, size)| Some((*prefix, Size::written(size)?)));
+    let mut found =
+        built_in.chain(own.iter().map(|(prefix, size)| (prefix.as_str(), *size))).filter_map(|(prefix, size)| {
+            let rest = name.strip_prefix(prefix)?;
+            Some((size, earlier.iter().position(|known| *known == rest)?))
+        });
+    let only = found.next()?;
+    found.next().is_none().then_some(only)
+}
+
+/// Whether multiplying a number of a type by a factor loses nothing: always for one with a point, whose units convert into
+/// any other with a fixed size, for a whole one by a whole factor, and for an exact one by a factor that ends in tens.
+fn keeps_all(base: TypeId, factor: Size) -> bool {
+    match base {
+        INT => factor.is_int(),
+        _ if is_big(base) => factor.ends_in_tens(),
+        _ => true,
+    }
 }
 
 /// trace: D246. What's wrong with measuring a value in `from`, whose unit has no fixed size, in `to`, and what to do about
@@ -75,13 +122,14 @@ pub(super) fn unit_factor(groups: &[UnitGroupType], from: Unit, to: Unit) -> Opt
 pub(super) fn no_fixed_size(types: &TypeTable, from: Unit, to: Unit, who: &str) -> Option<(String, String)> {
     let size =
         |unit: UnitRef| types.unit_groups.get(usize::from(unit.group))?.members.get(usize::from(unit.member))?.size;
-    if from.top.group != to.top.group || from.per.is_some() || to.per.is_some() {
+    let (from, to) = (from.single()?, to.single()?);
+    if from.group != to.group {
         return None;
     }
-    if size(from.top).is_some() && size(to.top).is_some() {
+    if size(from).is_some() && size(to).is_some() {
         return None;
     }
-    let (from_text, to_text) = (types.unit_name(from.top), types.unit_name(to.top));
+    let (from_text, to_text) = (types.unit_name(from), types.unit_name(to));
     if from_text == "frames" {
         let to_words = match to_text.as_str() {
             "secs" => "seconds",
@@ -94,7 +142,7 @@ pub(super) fn no_fixed_size(types: &TypeTable, from: Unit, to: Unit, who: &str) 
             "it depends on the frame rate. Divide by it first, as in `90.0 frames / fps`, with `fps` such as `60.0 frames per secs`.".to_owned(),
         ));
     }
-    let loose = if size(from.top).is_none() { &from_text } else { &to_text };
+    let loose = if size(from).is_none() { &from_text } else { &to_text };
     Some((
         format!("`{loose}` have no fixed size, so {who} can't turn `{from_text}` into `{to_text}`"),
         format!(
@@ -116,7 +164,12 @@ impl<'a> Checker<'a> {
         for group in self.host_units {
             let mut members: Vec<UnitMemberType> = Vec::new();
             for (name, size) in &group.members {
-                let size = match size.split_once(' ') {
+                let size = match size.rsplit_once(' ') {
+                    // trace: D274. A unit whose name says how many of an earlier one it is.
+                    None if size.is_empty() => {
+                        let earlier: Vec<&str> = members.iter().map(|known| known.name.as_str()).collect();
+                        prefixed(name, &earlier, &[]).and_then(|(prefix, unit)| members.get(unit)?.size?.times(prefix))
+                    }
                     None => Some(Size::ONE),
                     Some((amount, earlier)) => {
                         let earlier = members.iter().find(|known| known.name == earlier).and_then(|known| known.size);
@@ -130,6 +183,7 @@ impl<'a> Checker<'a> {
             }
             self.program.types.unit_groups_mut().push(UnitGroupType { name: group.name.clone(), members });
         }
+        let prefixes = self.declare_prefixes(script);
         for item in &script.items {
             let syntax::Item::UnitGroup(group) = item else { continue };
             if self.program.types.unit_groups.iter().any(|known| known.name == group.name.text) {
@@ -140,7 +194,7 @@ impl<'a> Checker<'a> {
                 );
                 continue;
             }
-            let bases = group.members.iter().filter(|member| member.size.is_none()).count();
+            let bases = group.members.iter().filter(|member| matches!(member.size, syntax::UnitSize::Base)).count();
             if bases != 1 {
                 self.refuse_why(
                     group.place,
@@ -160,8 +214,12 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 let size = match &member.size {
-                    None => Some(Size::ONE),
-                    Some((amount, unit)) => {
+                    syntax::UnitSize::Base => Some(Size::ONE),
+                    syntax::UnitSize::Named => {
+                        let Some(size) = self.size_by_name(&member.name, &members, &prefixes) else { continue };
+                        size
+                    }
+                    syntax::UnitSize::Amount(amount, unit) => {
                         let Some(earlier) = members.iter().find(|known| known.name == unit.name.text) else {
                             self.refuse_why(
                                 unit.name.place,
@@ -179,30 +237,89 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// trace: D273, D274. The script's own prefixes: each a number above 0 with a name none of the others has.
+    fn declare_prefixes(&mut self, script: &'a syntax::Script<'a>) -> Vec<(String, Size)> {
+        let mut prefixes: Vec<(String, Size)> = Vec::new();
+        for item in &script.items {
+            let syntax::Item::PrefixGroup(group) = item else { continue };
+            for (name, amount) in &group.members {
+                let known = LOHK_PREFIXES.iter().any(|(known, _)| *known == name.text)
+                    || prefixes.iter().any(|(known, _)| known == name.text);
+                if known {
+                    self.refuse_why(
+                        name.place,
+                        format!("the prefix `{}` is made twice, or is one of Lohk's own", name.text),
+                        "each prefix is made once; `micro`, `milli`, `centi`, `kilo`, `mega`, `giga`, `kibi`, `mebi` and `gibi` are Lohk's own.",
+                    );
+                    continue;
+                }
+                if let Some(size) = self.amount_times(amount, Some(Size::ONE)) {
+                    prefixes.push((name.text.to_owned(), size));
+                }
+            }
+        }
+        prefixes
+    }
+
+    /// trace: D274. The size of a unit whose line has no number: its name is a prefix in front of an earlier unit. The
+    /// size is nothing when that unit has none; the whole is nothing when the name was refused.
+    #[allow(clippy::option_option)] // refused, or a size, which may not be fixed
+    fn size_by_name(
+        &mut self,
+        name: &syntax::Word<'a>,
+        members: &[UnitMemberType],
+        prefixes: &[(String, Size)],
+    ) -> Option<Option<Size>> {
+        let earlier: Vec<&str> = members.iter().map(|known| known.name.as_str()).collect();
+        if let Some((prefix, unit)) = prefixed(name.text, &earlier, prefixes) {
+            let size = members.get(unit).and_then(|unit| unit.size)?;
+            let whole = size.times(prefix);
+            if whole.is_none() {
+                self.refuse_too_big(name);
+            }
+            return whole.map(Some);
+        }
+        self.refuse_why(
+            name.place,
+            format!("nothing says how many `{}` is", name.text),
+            "a unit says how many of an earlier one it is, as `_::dollars = 100 cents`, unless its name does, with a prefix in front of an earlier unit, as `_::kilograms` after `_::grams base`.",
+        );
+        None
+    }
+
+    /// A unit so many times its group's base that its size can't be kept.
+    fn refuse_too_big(&mut self, name: &syntax::Word<'a>) {
+        self.messages.push(Message::not_built_yet(
+            name.place,
+            "a unit whose size in its group's base has more than 38 digits isn't",
+        ));
+    }
+
     /// An amount as written in a unit's definition times an earlier unit's size: the number as written, marked
     /// inexact when it's written with `~` (D123).
     fn amount_times(&mut self, amount: &syntax::Expression<'a>, size: Option<Size>) -> Option<Size> {
         let size = size?;
         let (amount_numerator, amount_denominator, inexact) = match &amount.kind {
             syntax::ExpressionKind::Int(digits) => (digits.replace('_', "").parse::<u128>().ok()?, 1, false),
-            syntax::ExpressionKind::BinRat { text, approximate } => {
+            syntax::ExpressionKind::BinRat { text, .. } | syntax::ExpressionKind::Exact(text) => {
+                let approximate = matches!(amount.kind, syntax::ExpressionKind::BinRat { approximate: true, .. });
                 let text = text.replace('_', "");
                 let text = text.trim_start_matches('~');
                 let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
                 let digits = format!("{whole}{fraction}").parse::<u128>().ok()?;
-                (digits, 10u128.checked_pow(u32::try_from(fraction.len()).ok()?)?, *approximate)
+                (digits, 10u128.checked_pow(u32::try_from(fraction.len()).ok()?)?, approximate)
             }
             _ => {
                 self.refuse_why(
                     amount.place,
-                    "a unit's size is a number written out",
-                    "a unit is so many of an earlier one, as `_::dollars = 100 cents`.",
+                    "a unit's or a prefix's size is a number written out",
+                    "a unit is so many of an earlier one, as `_::dollars = 100 cents`, and a prefix a number, as `_::dozen = 12`.",
                 );
                 return None;
             }
         };
         if amount_numerator == 0 {
-            self.refuse(amount.place, "a unit's size can't be 0");
+            self.refuse(amount.place, "a unit's or a prefix's size can't be 0");
             return None;
         }
         let amount = Size { numerator: amount_numerator, denominator: amount_denominator, pi: 0, inexact };
@@ -305,38 +422,45 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// A unit as written, found: `secs`, `px.point`, `px per secs` (D112, D120, D121).
+    /// A unit as written, found: `secs`, `px.point`, `px times px`, `px per secs per secs` (D112, D121, D267, D275).
     pub(super) fn resolve_unit(&mut self, written: &syntax::UnitWritten<'a>) -> Option<Unit> {
-        let top = self.unit_ref(&written.top)?;
-        let per = match &written.per {
-            Some(per) => Some(self.unit_ref(per)?),
-            None => None,
+        let side = |checker: &mut Self, units: &[syntax::UnitName<'a>]| -> Option<Vec<UnitRef>> {
+            units.iter().map(|unit| checker.unit_ref(unit)).collect()
         };
-        if written.point && per.is_some() {
+        let (over, under) = (side(self, &written.over)?, side(self, &written.under)?);
+        if written.point && (over.len() > 1 || !under.is_empty()) {
             self.refuse_why(
                 written.place,
-                "a rate isn't a point",
+                "only one unit by itself is a point",
                 "`.point` marks a place counted from a fixed one, as `px.point`; a rate, as `px per secs`, is an amount.",
             );
             return None;
         }
-        Some(Unit { top, per, point: written.point })
+        // trace: D246, D267. There's one way to write a unit, and one that's on both sides of the line is on neither.
+        if let Some(both) = over.iter().find(|unit| under.contains(unit)) {
+            let name = self.program.types.unit_name(*both);
+            self.refuse_why(
+                written.place,
+                format!("`{name}` is multiplied and divided by here, so it cancels out"),
+                "a unit is written with what's left of it, as `px` and not `px times secs per secs`.",
+            );
+            return None;
+        }
+        let unit = Unit::of(&over, &under);
+        if unit.is_none() {
+            self.refuse_long_unit(written.place);
+        }
+        unit.map(|unit| unit.with_point(written.point))
+    }
+
+    /// A unit made of more units than one can be.
+    fn refuse_long_unit(&mut self, place: Place) {
+        self.messages.push(Message::not_built_yet(place, format!("a unit made of more than {MOST_UNITS} units isn't")));
     }
 
     /// A unit a host wrote for a door's value (D111), found as a script's is; a refusal names the host's unit.
     pub(super) fn host_unit(&mut self, text: &'a str) -> Option<Unit> {
-        fn name(text: &str) -> syntax::UnitName<'_> {
-            syntax::UnitName {
-                group: text.split_once("::").map(|(group, _)| syntax::Word { text: group, place: Place::default() }),
-                name: syntax::Word {
-                    text: text.split_once("::").map_or(text, |(_, name)| name),
-                    place: Place::default(),
-                },
-            }
-        }
-        let (top, per) = text.split_once(" per ").map_or((text, None), |(top, per)| (top, Some(per)));
-        let (top, point) = top.strip_suffix(".point").map_or((top, false), |top| (top, true));
-        let written = syntax::UnitWritten { top: name(top), point, per: per.map(name), place: Place::default() };
+        let written = super::expressions::unit_from_text(text, 0, 0)?;
         let before = self.messages.len();
         let unit = self.resolve_unit(&written);
         for message in self.messages.iter_mut().skip(before) {
@@ -347,7 +471,7 @@ impl<'a> Checker<'a> {
 
     /// The type of an `Int` or `BinRat` with a unit.
     pub(super) fn measured_type(&mut self, base: TypeId, unit: Unit) -> TypeId {
-        self.program.types.intern(Type::Measured { base, unit })
+        self.program.types.measured_type(base, unit)
     }
 
     /// How a value in one unit becomes a value in another of the same groups: the factor to multiply by, as a
@@ -449,10 +573,7 @@ impl<'a> Checker<'a> {
         let wanted_measured = self.program.types.measured(wanted);
         let found_measured = self.program.types.measured(value.type_id);
         // trace: D218. A unit a call works out is the one its argument has: bound, not converted to.
-        let works_out = |unit: Unit| {
-            unit.top.group == super::types::UNIT_VARIABLE
-                || unit.per.is_some_and(|per| per.group == super::types::UNIT_VARIABLE)
-        };
+        let works_out = |unit: Unit| unit.parts().any(|part| part.group == super::types::UNIT_VARIABLE);
         if let (Some((_, wanted_unit)), Some((_, found_unit))) = (wanted_measured, found_measured)
             && (works_out(wanted_unit) || works_out(found_unit))
         {
@@ -466,9 +587,9 @@ impl<'a> Checker<'a> {
                     format!("this is in `{found_text}`, a point, but a unit to be filled in here is a span"),
                     "a unit to be filled in, as `?U`, stands for a span; its point is written `?U.point`.",
                 )
-            } else if found_unit.per.is_some() && wanted_unit.per.is_none() {
+            } else if found_unit.single().is_none() && wanted_unit.single().is_some() {
                 (
-                    format!("this is in `{found_text}`, a rate, but a unit to be filled in here is one unit"),
+                    format!("this is in `{found_text}`, but a unit to be filled in here is one unit by itself"),
                     "a unit to be filled in, as `?U`, stands for one unit, and a rate of it is written `?U per secs`.",
                 )
             } else {
@@ -615,8 +736,9 @@ impl<'a> Checker<'a> {
             }
             return Self::error(place);
         };
-        let target = Unit { point: from.point, ..target };
-        if self.factor(from, target).is_none() && from.top.group == super::types::UNIT_PARAMETER {
+        let target = target.with_point(from.point);
+        let filled_in = from.parts().any(|part| part.group == super::types::UNIT_PARAMETER);
+        if filled_in && self.factor(from, target).is_none() {
             return self.measure_filled_in(checked, (base, from), target, unit.place, place);
         }
         let Some(size) = self.factor(from, target) else {
@@ -670,17 +792,17 @@ impl<'a> Checker<'a> {
     ) -> Expression {
         let types = &self.program.types;
         let (from_text, to_text) = (types.unit_text(from), types.unit_text(target));
-        let limit = types.unit_parameter_limit(from.top.member).flatten();
+        let limit = from.single().and_then(|unit| types.unit_parameter_limit(unit.member)).flatten();
         let group_name =
             |group: u16| types.unit_groups.get(usize::from(group)).map_or("?", |found| found.name.as_str());
         let why = match limit {
-            _ if from.per.is_some() || target.per.is_some() => {
+            _ if from.single().is_none() || target.single().is_none() => {
                 format!("a value in `{from_text}` is measured `to {from_text}`, its own unit.")
             }
             None => format!(
                 "`{from_text}` takes any unit, so it's measured only `to {from_text}`; one limited to a group, as `<{from_text}: time>`, is measured in that group's units too."
             ),
-            Some(group) if group != target.top.group => format!(
+            Some(group) if target.single().is_none_or(|unit| unit.group != group) => format!(
                 "`{from_text}` is a unit of `{}`, so it's measured in `{}`'s units, or `to {from_text}`.",
                 group_name(group),
                 group_name(group)
@@ -700,8 +822,8 @@ impl<'a> Checker<'a> {
         Self::error(place)
     }
 
-    /// Two values with units brought to one unit for adding, subtracting or comparing: the finer of the two, and
-    /// for a rate the coarser per, so `Int`s stay exact (D120).
+    /// Two values with units brought to one unit for adding, subtracting or comparing: the finer of each two over the
+    /// line, and the coarser of each two under it, so `Int`s stay exact (D120, D267).
     fn common(
         &mut self,
         left: Expression,
@@ -713,10 +835,14 @@ impl<'a> Checker<'a> {
         else {
             return None;
         };
-        let groups = &self.program.types.unit_groups;
-        let same_groups = left_unit.top.group == right_unit.top.group
-            && left_unit.per.map(|unit| unit.group) == right_unit.per.map(|unit| unit.group);
-        if !same_groups || left_base != right_base {
+        let groups = std::sync::Arc::clone(&self.program.types.unit_groups);
+        let same_groups = |left: &[UnitRef], right: &[UnitRef]| {
+            left.iter().map(|unit| unit.group).eq(right.iter().map(|unit| unit.group))
+        };
+        if !same_groups(left_unit.over(), right_unit.over())
+            || !same_groups(left_unit.under(), right_unit.under())
+            || left_base != right_base
+        {
             let (left_text, right_text) = (self.describe(left.type_id), self.describe(right.type_id));
             self.refuse_why(
                 right.place,
@@ -725,19 +851,26 @@ impl<'a> Checker<'a> {
             );
             return None;
         }
-        let top = if finer(groups, right_unit.top, left_unit.top) { right_unit.top } else { left_unit.top };
-        let per = match (left_unit.per, right_unit.per) {
-            (Some(left_per), Some(right_per)) => {
-                Some(if finer(groups, left_per, right_per) { right_per } else { left_per })
+        // Each side's units with the right's in place of the left's where that's the one both go to.
+        let brought = |left: &[UnitRef], right: &[UnitRef], finest: bool| {
+            let mut units = left.to_vec();
+            for (from, to) in matched(&groups, left, right).unwrap_or_default() {
+                if finer(&groups, to, from) == finest
+                    && let Some(slot) = units.iter_mut().find(|unit| **unit == from)
+                {
+                    *slot = to;
+                }
             }
-            (per, _) => per,
+            units
         };
-        let point = left_unit.point;
+        let over = brought(left_unit.over(), right_unit.over(), true);
+        let under = brought(left_unit.under(), right_unit.under(), false);
+        let unit = Unit::of(&over, &under)?.with_point(left_unit.point);
         let mut results = Vec::new();
         for value in [left, right] {
             let own = self.program.types.measured(value.type_id).map_or(left_unit, |(_, unit)| unit);
             let place = value.place;
-            match self.converted(value, Unit { top, per, point: own.point }, left_base) {
+            match self.converted(value, unit.with_point(own.point), left_base) {
                 Ok(converted) => results.push(converted),
                 Err(why) => {
                     self.refuse_why(
@@ -751,13 +884,13 @@ impl<'a> Checker<'a> {
         }
         let right = results.pop()?;
         let left = results.pop()?;
-        Some((left, right, Unit { top, per, point }))
+        Some((left, right, unit))
     }
 
     /// trace: D111, D120, D121. Maths and comparing with values that have units: the same group adds and compares
     /// in the finer unit; a point and an amount make a point, and two points' difference is an amount; a number
-    /// scales an amount; a rate times its own unit, or an amount divided by another of a different group, works the
-    /// units out. Anything whose unit has no written form stops as not designed yet.
+    /// scales an amount; and multiplying, dividing or raising two values does the same to their units (D267). Maths on
+    /// points beyond a span stops as not designed yet.
     #[allow(clippy::too_many_lines)] // one case per operator, each with its own rules
     pub(super) fn measured_binary(
         &mut self,
@@ -807,10 +940,14 @@ impl<'a> Checker<'a> {
             return Self::error(place);
         }
         let not_designed = |checker: &mut Self| {
-            checker.not_designed(
-                operator_place,
-                format!("{quoted} on these units, whose answer's unit has no written form,"),
-            );
+            let what = if left_measured.is_some_and(|(_, unit)| unit.point)
+                || right_measured.is_some_and(|(_, unit)| unit.point)
+            {
+                format!("{quoted} on a point, beyond adding or taking away an amount,")
+            } else {
+                format!("{quoted} on a value with a unit and a plain number")
+            };
+            checker.not_designed(operator_place, what);
             Self::error(place)
         };
         match operator {
@@ -840,7 +977,7 @@ impl<'a> Checker<'a> {
                 let Some((left, right, unit)) = self.common(left, right, operator.text()) else {
                     return Self::error(place);
                 };
-                let type_id = self.measured_type(left_base, Unit { point, ..unit });
+                let type_id = self.measured_type(left_base, unit.with_point(point));
                 // The operands each keep their own point-ness: only the answer's unit changes.
                 binary(left, right, type_id)
             }
@@ -871,123 +1008,124 @@ impl<'a> Checker<'a> {
                 };
                 binary(left, right, super::types::BOOL)
             }
-            BinaryOperator::Multiply => match (left_measured, right_measured) {
-                (Some((_, unit)), None) | (None, Some((_, unit))) => {
-                    if unit.point {
-                        return not_designed(self);
-                    }
-                    let type_id = self.measured_type(left_base, unit);
-                    binary(left, right, type_id)
+            BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::DivFloor | BinaryOperator::DivTrunc => {
+                let plain = Unit::of(&[], &[]);
+                let unit = |measured: Option<(TypeId, Unit)>| measured.map_or(plain, |(_, unit)| Some(unit));
+                let (Some(left_unit), Some(right_unit)) = (unit(left_measured), unit(right_measured)) else {
+                    return Self::error(place);
+                };
+                if left_unit.point || right_unit.point {
+                    return not_designed(self);
                 }
-                (Some((_, first)), Some((_, second))) => {
-                    self.cancelled(operator, (left, first), (right, second), operator_place, place)
-                }
-                (None, None) => binary(left, right, left_base),
-            },
-            BinaryOperator::Divide | BinaryOperator::DivFloor | BinaryOperator::DivTrunc => {
-                match (left_measured, right_measured) {
-                    (Some((_, unit)), None) => {
-                        if unit.point {
-                            return not_designed(self);
-                        }
-                        let type_id = self.measured_type(left_base, unit);
-                        binary(left, right, type_id)
-                    }
-                    (Some((_, first)), Some((_, second)))
-                        if first.per.is_none() && second.per.is_none() && !first.point && !second.point =>
-                    {
-                        if first.top.group == second.top.group {
-                            // An amount divided by another of its group is a plain number.
-                            let Some((left, right, _)) = self.common(left, right, operator.text()) else {
-                                return Self::error(place);
-                            };
-                            binary(left, right, left_base)
-                        } else if operator == BinaryOperator::Divide {
-                            // trace: D120. An amount divided by another of a different group is a rate.
-                            let type_id = self
-                                .measured_type(left_base, Unit { top: first.top, per: Some(second.top), point: false });
-                            binary(left, right, type_id)
-                        } else {
-                            not_designed(self)
-                        }
-                    }
-                    (Some((_, first)), Some((_, second))) => {
-                        self.cancelled(operator, (left, first), (right, second), operator_place, place)
-                    }
-                    // trace: D246. A plain number divided by a rate turns it over: `1.0 / fps` is `secs per frames`.
-                    (None, Some((_, Unit { top, per: Some(per), point: false }))) => {
-                        let type_id = self.measured_type(left_base, Unit { top: per, per: Some(top), point: false });
-                        binary(left, right, type_id)
-                    }
-                    _ => not_designed(self),
-                }
+                self.worked_out(operator, (left, left_unit), (right, right_unit), left_base, place)
             }
             _ => not_designed(self),
         }
     }
 
-    /// trace: D113, D120, D246. Two values with units multiplied or divided, where a rate is one of them: units cancel as
-    /// in maths, one over the line against the same one, or another of its group with a fixed size, under it. What's
-    /// left is an amount, a rate or a plain number; anything else has no written form.
-    fn cancelled(
+    /// trace: D113, D120, D246, D267. Two values multiplied or divided, and their units with them: one over the line cancels
+    /// the same one under it, or another of its group with a fixed size, which it's brought to first; two of one group on
+    /// the same side of the line are brought to one of them where nothing is lost; and the rest stay as they are.
+    #[allow(clippy::too_many_lines)] // what cancels, then what meets, then what's left, in order
+    fn worked_out(
         &mut self,
         operator: BinaryOperator,
         (left, left_unit): (Expression, Unit),
         (right, right_unit): (Expression, Unit),
-        operator_place: Place,
+        base: TypeId,
         place: Place,
     ) -> Expression {
-        let base = self.program.types.measured(left.type_id).map_or(BIN_RAT, |(base, _)| base);
         let groups = std::sync::Arc::clone(&self.program.types.unit_groups);
-        let same = |first: UnitRef, second: UnitRef| ratio(&groups, first, second).is_some();
         let dividing = operator != BinaryOperator::Multiply;
-        // Dividing turns the right side over, so its unit goes under the line and its `per` over it.
-        let (right_over, right_under) =
-            if dividing { (right_unit.per, Some(right_unit.top)) } else { (Some(right_unit.top), right_unit.per) };
-        let (mut over, mut under) = (Some(left_unit.top), left_unit.per);
-        let (mut more_over, mut more_under) = (right_over, right_under);
-        // Each unit that cancels is brought to the other side's: an amount to the rate's, and of two rates the right.
-        let (mut left_to, mut right_to) = (left_unit, right_unit);
-        let left_is_amount = left_unit.per.is_none();
-        if let (Some(first), Some(second)) = (over, more_under)
-            && same(first, second)
-        {
-            if left_is_amount {
-                left_to.top = second;
-            } else if dividing {
-                right_to.top = first;
-            } else {
-                right_to.per = Some(first);
-            }
-            (over, more_under) = (None, None);
-        }
-        if let (Some(first), Some(second)) = (under, more_over)
-            && same(first, second)
-        {
-            if dividing {
-                right_to.per = Some(first);
-            } else {
-                right_to.top = first;
-            }
-            (under, more_over) = (None, None);
-        }
-        let result = match (over.xor(more_over), under.xor(more_under)) {
-            _ if left_unit.point || right_unit.point => None,
-            _ if (over.is_some() && more_over.is_some()) || (under.is_some() && more_under.is_some()) => None,
-            (Some(top), per) => Some(self.measured_type(base, Unit { top, per, point: false })),
-            (None, None) => Some(base),
-            (None, Some(_)) => None,
+        let both_amounts = left_unit.single().is_some() && right_unit.single().is_some();
+        // Each side's units, in place, which change as they're brought to the other side's: over the line, then under.
+        let mut left_to = [left_unit.over().to_vec(), left_unit.under().to_vec()];
+        let mut right_to = [right_unit.over().to_vec(), right_unit.under().to_vec()];
+        let mut left_gone = [vec![false; left_to[0].len()], vec![false; left_to[1].len()]];
+        let mut right_gone = [vec![false; right_to[0].len()], vec![false; right_to[1].len()]];
+        // Whether changing one unit into another, on the side of the line it's on, loses nothing.
+        let fits = |from: UnitRef, to: UnitRef, line: usize| {
+            let factor = if line == 0 { ratio(&groups, from, to) } else { ratio(&groups, to, from) };
+            factor.is_some_and(|factor| keeps_all(base, factor))
         };
-        let Some(type_id) = result else {
-            self.not_designed(
-                operator_place,
-                format!("`{}` on these units, whose answer's unit has no written form,", operator.text()),
-            );
+        // Where a unit on the left's line stands against one on the right's: dividing turns the right side over.
+        let across = |line: usize| if dividing { line } else { 1 - line };
+        for same in [true, false] {
+            for line in [0, 1] {
+                for at in 0..left_to[line].len() {
+                    let other = across(line);
+                    let unit = left_to[line][at];
+                    let found = (0..right_to[other].len()).find(|&index| {
+                        !right_gone[other][index]
+                            && if same {
+                                right_to[other][index] == unit
+                            } else {
+                                ratio(&groups, unit, right_to[other][index]).is_some()
+                            }
+                    });
+                    let Some(index) = found.filter(|_| !left_gone[line][at]) else { continue };
+                    let theirs = right_to[other][index];
+                    // An amount goes to a rate's unit, two amounts to the finer, and of two rates the right goes to the
+                    // left's; the other way round where that would lose something.
+                    let left_moves =
+                        if both_amounts { finer(&groups, theirs, unit) } else { left_unit.single().is_some() };
+                    let (left_fits, right_fits) = (fits(unit, theirs, line), fits(theirs, unit, other));
+                    if if left_moves { left_fits || !right_fits } else { left_fits && !right_fits } {
+                        left_to[line][at] = theirs;
+                    } else {
+                        right_to[other][index] = unit;
+                    }
+                    left_gone[line][at] = true;
+                    right_gone[other][index] = true;
+                }
+            }
+        }
+        // What's left on the same side of the line in one group: the finer over it and the coarser under it, or the other
+        // where that would lose something, or each as it is.
+        for line in [0, 1] {
+            for at in 0..left_to[line].len() {
+                let other = 1 - across(line);
+                for index in 0..right_to[other].len() {
+                    let (unit, theirs) = (left_to[line][at], right_to[other][index]);
+                    if left_gone[line][at]
+                        || right_gone[other][index]
+                        || unit == theirs
+                        || ratio(&groups, unit, theirs).is_none()
+                    {
+                        continue;
+                    }
+                    let left_moves = finer(&groups, theirs, unit) == (line == 0);
+                    let (left_fits, right_fits) = (fits(unit, theirs, line), fits(theirs, unit, other));
+                    if left_fits && (left_moves || !right_fits) {
+                        left_to[line][at] = theirs;
+                    } else if right_fits {
+                        right_to[other][index] = unit;
+                    }
+                }
+            }
+        }
+        let kept = |units: &[UnitRef], gone: &[bool]| -> Vec<UnitRef> {
+            units.iter().zip(gone).filter(|(_, gone)| !**gone).map(|(unit, _)| *unit).collect()
+        };
+        let side = |line: usize| {
+            let other = 1 - across(line);
+            [kept(&left_to[line], &left_gone[line]), kept(&right_to[other], &right_gone[other])].concat()
+        };
+        let (Some(result), Some(left_to), Some(right_to)) = (
+            Unit::cancelled(&side(0), &side(1)),
+            Unit::of(&left_to[0], &left_to[1]),
+            Unit::of(&right_to[0], &right_to[1]),
+        ) else {
+            self.refuse_long_unit(place);
             return Self::error(place);
         };
         let mut sides = Vec::with_capacity(2);
         for (value, to) in [(left, left_to), (right, right_to)] {
             let at = value.place;
+            if to.is_plain() {
+                sides.push(value);
+                continue;
+            }
             match self.converted(value, to, base) {
                 Ok(converted) => sides.push(converted),
                 Err(why) => {
@@ -1003,19 +1141,89 @@ impl<'a> Checker<'a> {
         let (Some(right), Some(left)) = (sides.pop(), sides.pop()) else { return Self::error(place) };
         Expression {
             kind: ExpressionKind::Binary { operator, left: Box::new(left), right: Box::new(right) },
-            type_id,
+            type_id: self.measured_type(base, result),
             place,
         }
+    }
+
+    /// trace: D267, D275. A value with a unit raised to a whole number written out, and its unit with it, as `(4.0 px) ** 2`,
+    /// which is in `px times px`.
+    pub(super) fn measured_power(
+        &mut self,
+        left: Expression,
+        right: &syntax::Expression<'a>,
+        place: Place,
+    ) -> Expression {
+        let Some((base, unit)) = self.program.types.measured(left.type_id) else { return Self::error(place) };
+        if unit.point {
+            self.not_designed(place, "`**` on a point, beyond adding or taking away an amount,");
+            return Self::error(place);
+        }
+        let exponent = self.expression(right, Some(INT));
+        let ExpressionKind::Int(power) = exponent.kind else {
+            if !matches!(exponent.kind, ExpressionKind::Error) {
+                let unit_text = self.program.types.unit_text(unit);
+                self.refuse_why(
+                    right.place,
+                    "a value with a unit is raised to a whole number written out",
+                    &format!("the answer's unit goes by the power, as `{unit_text}` to the power of 2 is {}, so it has to be known before the script runs.", self.squared_text(unit)),
+                );
+            }
+            return Self::error(place);
+        };
+        if base == INT && power < 0 {
+            self.refuse_why(
+                right.place,
+                "a whole number to a negative power isn't a whole number",
+                "a whole number's power is 0 or more; a number written with a point, as `2.0`, can be raised to a negative one.",
+            );
+            return Self::error(place);
+        }
+        let times = usize::try_from(power.unsigned_abs()).unwrap_or(usize::MAX).min(MOST_UNITS + 1);
+        let (over, under) = (unit.over().repeat(times), unit.under().repeat(times));
+        let raised = if power < 0 { Unit::of(&under, &over) } else { Unit::of(&over, &under) };
+        let Some(raised) = raised else {
+            self.refuse_long_unit(place);
+            return Self::error(place);
+        };
+        // A number with a point is raised to one with a point, as plain ones are (D50).
+        #[allow(clippy::cast_precision_loss, reason = "past 8 the unit is refused, unless there's none left")]
+        let exponent = if base == BIN_RAT {
+            Expression { kind: ExpressionKind::BinRat(power as f64), type_id: BIN_RAT, ..exponent }
+        } else {
+            exponent
+        };
+        Expression {
+            kind: ExpressionKind::Binary {
+                operator: BinaryOperator::Power,
+                left: Box::new(left),
+                right: Box::new(exponent),
+            },
+            type_id: self.measured_type(base, raised),
+            place,
+        }
+    }
+
+    /// A unit multiplied by itself, as a message shows it.
+    fn squared_text(&self, unit: Unit) -> String {
+        Unit::of(&unit.over().repeat(2), &unit.under().repeat(2))
+            .map_or_else(|| "longer".to_owned(), |unit| format!("`{}`", self.program.types.unit_text(unit)))
+    }
+
+    /// trace: D267. The unit whose square a unit is, as `px` for `px times px`: each of its units there twice as often.
+    pub(super) fn square_root_of(unit: Unit) -> Option<Unit> {
+        let half = |units: &[UnitRef]| -> Option<Vec<UnitRef>> {
+            units.chunks(2).map(|pair| matches!(pair, [first, second] if first == second).then(|| pair[0])).collect()
+        };
+        if unit.point { None } else { Unit::of(&half(unit.over())?, &half(unit.under())?) }
     }
 
     /// The angle built-ins' unit for an angle with one: 0 for `rads`, 1 for `degs`, 2 for `turns` (D113).
     pub(super) fn angle_unit(&self, type_id: TypeId) -> Option<Result<u8, ()>> {
         let (_, unit) = self.program.types.measured(type_id)?;
-        let group = self.program.types.unit_groups.get(usize::from(unit.top.group))?;
-        if group.name != "angle" || unit.per.is_some() || unit.point || unit.top.group != 1 {
-            return Some(Err(()));
-        }
-        let member = group.members.get(usize::from(unit.top.member))?;
+        let Some(angle) = unit.single().filter(|angle| angle.group == 1 && !unit.point) else { return Some(Err(())) };
+        let group = self.program.types.unit_groups.get(usize::from(angle.group))?;
+        let member = group.members.get(usize::from(angle.member))?;
         Some(match member.name.as_str() {
             "rads" => Ok(0),
             "degs" => Ok(1),
@@ -1026,7 +1234,7 @@ impl<'a> Checker<'a> {
 
     /// `rads`, the unit `asin`, `acos` and `atan2` give their angle in (D113).
     pub(super) fn radians(&mut self) -> TypeId {
-        let unit = Unit { top: UnitRef { group: 1, member: 2 }, per: None, point: false };
+        let unit = Unit::one(UnitRef { group: 1, member: 2 });
         self.measured_type(BIN_RAT, unit)
     }
 }

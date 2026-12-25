@@ -116,6 +116,43 @@ struct Lending {
 }
 
 impl<'a> Checker<'a> {
+    /// `sqrt(value)` (D22, D127, D267, Unio D185).
+    fn square_root(&mut self, value: &syntax::Expression<'a>, place: Place) -> Expression {
+        let mut checked = self.expression(value, None);
+        // trace: D267. The root of a number whose unit is another's square is in that one, as `px` for `px times px`.
+        let mut root = None;
+        if let Some((base, unit)) = self.program.types.measured(checked.type_id) {
+            root = Self::square_root_of(unit);
+            if root.is_none() {
+                let unit_text = self.program.types.unit_text(unit);
+                self.refuse_why(
+                        value.place,
+                        format!("`sqrt` can't take a value in `{unit_text}`, which isn't a unit multiplied by itself"),
+                        "the root of an area, as `4.0 px times px`, is a length, `2.0 px`; a value measured in its unit with `to` is a plain number, which has a plain root.",
+                    );
+                return Self::error(place);
+            }
+            checked.type_id = base;
+        }
+        let in_root = |checker: &mut Self, base: TypeId| root.map_or(base, |unit| checker.measured_type(base, unit));
+        // trace: D127. A `Decimal`'s root is correctly rounded, a `HugeDecimal`'s exact or a stop.
+        if self.takes_decimal(checked.type_id, false) {
+            let type_id = in_root(self, checked.type_id);
+            return Expression { kind: ExpressionKind::Sqrt(Box::new(checked)), type_id, place };
+        }
+        if !self.program.types.unify(checked.type_id, BIN_RAT) {
+            // trace: Unio D185
+            let (found, wanted) = (self.found(value.place, checked.type_id), self.describe(BIN_RAT));
+            self.refuse_why(
+                value.place,
+                format!("{found}, but `sqrt` takes {wanted}"),
+                "`sqrt` gives a square root, which is rarely a whole number.",
+            );
+        }
+        let type_id = in_root(self, BIN_RAT);
+        Expression { kind: ExpressionKind::Sqrt(Box::new(checked)), type_id, place }
+    }
+
     pub(super) fn call(
         &mut self,
         expression: &syntax::Expression<'a>,
@@ -166,27 +203,10 @@ impl<'a> Checker<'a> {
             return Self::error(place);
         }
         match word {
-            "sqrt" => {
-                let Some(value) = self.single_argument("sqrt", &path, 1, arguments, place) else {
-                    return Self::error(place);
-                };
-                let checked = self.expression(value, None);
-                // trace: D127. A `Decimal`'s root is correctly rounded, a `HugeDecimal`'s exact or a stop.
-                if self.takes_decimal(checked.type_id, false) {
-                    let type_id = checked.type_id;
-                    return Expression { kind: ExpressionKind::Sqrt(Box::new(checked)), type_id, place };
-                }
-                if !self.program.types.unify(checked.type_id, BIN_RAT) {
-                    // trace: Unio D185
-                    let (found, wanted) = (self.found(value.place, checked.type_id), self.describe(BIN_RAT));
-                    self.refuse_why(
-                        value.place,
-                        format!("{found}, but `sqrt` takes {wanted}"),
-                        "`sqrt` gives a square root, which is rarely a whole number.",
-                    );
-                }
-                Expression { kind: ExpressionKind::Sqrt(Box::new(checked)), type_id: BIN_RAT, place }
-            }
+            "sqrt" => match self.single_argument("sqrt", &path, 1, arguments, place) {
+                Some(value) => self.square_root(value, place),
+                None => Self::error(place),
+            },
             "be" => self.refuse_be(&path, arguments, wanted, place),
             "abs" | "min" | "max" | "clamp" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan2" | "lerp" => {
                 self.maths_call(&path, arguments, place)
@@ -955,7 +975,7 @@ impl<'a> Checker<'a> {
     pub(super) fn filled_in_later(&mut self, parameter: TypeId) -> TypeId {
         let is_unit = self.program.types.requirement_of(parameter).and_then(super::types::unit_limit).is_some();
         match self.program.types.fresh_unit() {
-            Some(top) if is_unit => self.measured_type(NOTHING, Unit { top, per: None, point: false }),
+            Some(unit) if is_unit => self.measured_type(NOTHING, Unit::one(unit)),
             _ => self.program.types.fresh(),
         }
     }

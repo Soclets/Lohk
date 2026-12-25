@@ -68,7 +68,9 @@ impl Doors {
         for group in self.unit_groups() {
             let _ = write!(out, "\ngroup.unit {}\n", group.name);
             for (unit, size) in &group.members {
-                if size == "base" {
+                if size.is_empty() {
+                    let _ = writeln!(out, "{LEVEL}_::{unit}");
+                } else if size == "base" {
                     let _ = writeln!(out, "{LEVEL}_::{unit} base");
                 } else {
                     let _ = writeln!(out, "{LEVEL}_::{unit} = {size}");
@@ -401,8 +403,9 @@ impl Description {
                         .iter()
                         .map(|member| {
                             let size = match &member.size {
-                                None => "base".to_owned(),
-                                Some((amount, unit)) => {
+                                crate::syntax::tree::UnitSize::Base => "base".to_owned(),
+                                crate::syntax::tree::UnitSize::Named => String::new(),
+                                crate::syntax::tree::UnitSize::Amount(amount, unit) => {
                                     let amount_text = Reader { source, declared: HashMap::new(), open: Vec::new() }
                                         .written(amount.place);
                                     format!("{amount_text} {}", unit.name.text)

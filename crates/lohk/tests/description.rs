@@ -24,6 +24,7 @@ enum MoveFailure {
 fn game_doors() -> Result<Doors, lohk::Message> {
     let mut doors = Doors::new();
     doors.add_unit_group("money", &[("cents", "base"), ("dollars", "100 cents")])?;
+    doors.add_unit_group("weight", &[("grams", "base"), ("kilograms", ""), ("carats", "exactly 0.2 grams")])?;
     doors.add("show_msg", |_text: String| {})?.note("Shows a line of text.")?;
     doors.add("show_msg.same_line", |_text: String| {})?;
     doors.add("rand", |low: i64, _high: i64| low)?.labels(["from", "to"])?;
@@ -45,7 +46,7 @@ fn game_doors() -> Result<Doors, lohk::Message> {
 fn d189_to_d192_a_description_writes_every_door_type_and_unit_group_in_lohk() -> Result<(), lohk::Message> {
     let doors = game_doors()?;
     let written = doors.description(&["enemies/*.lohk", "boss.lohk"]);
-    let expected = "// Written by the host from its doors each time it builds (D189), so changes made here by hand are lost.\nscripts {\"enemies/*.lohk\", \"boss.lohk\"}\n\n/// A person in the world.\nrecord Character\n    name : Text\n    hp : Int\nend\n\none_of Event\n    idle\n    hurt{amount : Int}\nend\n\ngroup.unit money\n    _::cents base\n    _::dollars = 100 cents\nend\n\nkinds.proc show_msg\n    /// Shows a line of text.\n    show_msg(value : Text)\n    end\n    show_msg.same_line(value : Text)\n    end\nend\n\nproc rand(from : Int, to : Int) -> Int\n    labels {from as from, to as to}\nend\n\n/// Moves a character, stopping at walls.\n/// A wall stops it with `blocked`.\nproc move(who : Character, by : BinRat[unit: px]) ! {blocked}\n    labels {by as by}\nend\n\nproc wait(value : BinRat[unit: secs])\n    pauses\nend\n\nproc next_event -> Event\nend\n\nproc pay(value : Int[unit: cents])\nend\n";
+    let expected = "// Written by the host from its doors each time it builds (D189), so changes made here by hand are lost.\nscripts {\"enemies/*.lohk\", \"boss.lohk\"}\n\n/// A person in the world.\nrecord Character\n    name : Text\n    hp : Int\nend\n\none_of Event\n    idle\n    hurt{amount : Int}\nend\n\ngroup.unit money\n    _::cents base\n    _::dollars = 100 cents\nend\n\ngroup.unit weight\n    _::grams base\n    _::kilograms\n    _::carats = exactly 0.2 grams\nend\n\nkinds.proc show_msg\n    /// Shows a line of text.\n    show_msg(value : Text)\n    end\n    show_msg.same_line(value : Text)\n    end\nend\n\nproc rand(from : Int, to : Int) -> Int\n    labels {from as from, to as to}\nend\n\n/// Moves a character, stopping at walls.\n/// A wall stops it with `blocked`.\nproc move(who : Character, by : BinRat[unit: px]) ! {blocked}\n    labels {by as by}\nend\n\nproc wait(value : BinRat[unit: secs])\n    pauses\nend\n\nproc next_event -> Event\nend\n\nproc pay(value : Int[unit: cents])\nend\n";
     assert_eq!(written, expected);
     Ok(())
 }
@@ -63,7 +64,7 @@ fn d189_a_description_reads_back_as_the_same_doors_types_and_units() -> Result<(
     assert_eq!(read_types, types);
     assert_eq!(read.unit_groups, doors.unit_groups());
     assert_eq!(read.scripts, ["*.lohk"]);
-    assert!(read.lines.iter().any(|(name, line)| name == "move" && *line == 34));
+    assert!(read.lines.iter().any(|(name, line)| name == "move" && *line == 40));
     Ok(())
 }
 

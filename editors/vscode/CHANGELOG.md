@@ -10,6 +10,10 @@
 - A comma left out between two items is added as the next one is typed (D271), a comment can follow code inside a bracket
   (D268), and brackets inside brackets are indented one level deeper each (D269, D270).
 - Big numbers can be split in threes, as `1_000_000` (D255).
+- Units follow the maths, as `px per secs per secs` and `px times px` (D267, D275), and one named with a prefix needs no
+  number, as `_::kilograms` (D274).
+- A record can start with `defaults {…}` (D282), and `break name` leaves the loop that makes that name (D283): the dropdown
+  after `break` has the loops around it.
 
 ## 0.5.0
 

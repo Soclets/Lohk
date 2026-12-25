@@ -432,7 +432,7 @@ impl<'a> Checker<'a> {
             None => None,
             Some(unit) => {
                 let unit_column = place.column + 1 + u32::try_from(path.len()).unwrap_or(0) + 4;
-                let Some(written) = brace_unit(unit, place.line, unit_column) else {
+                let Some(written) = unit_from_text(unit, place.line, unit_column) else {
                     self.refuse_why(
                         place,
                         format!("`{{{inside}}}` measures in `{unit}`, which isn't a unit's name"),
@@ -738,6 +738,9 @@ impl<'a> Checker<'a> {
                     (self.expression_as_written(left, beside), right)
                 } else {
                     let left = self.expression_as_written(left, operand_wanted);
+                    if operator == BinaryOperator::Power && self.program.types.measured(left.type_id).is_some() {
+                        return self.measured_power(left, right, place);
+                    }
                     if operator == BinaryOperator::Power && self.big_number(left.type_id).is_some() {
                         return self.number_power(left, right, operator_place, place);
                     }
@@ -1698,15 +1701,12 @@ pub(super) fn is_name_path(expression: &syntax::Expression<'_>) -> bool {
     }
 }
 
-/// The unit after `in` in text's braces, as `secs`, `time::secs` or `px per secs`, placed where it's written (D122).
-fn brace_unit(unit: &str, line: u32, column: u32) -> Option<syntax::UnitWritten<'_>> {
+/// trace: D111, D122, D275. A unit in text's braces or from a host, as `secs`, `time::secs`, `px.point` or `px times px per secs`,
+/// placed where it's written.
+pub(crate) fn unit_from_text(text: &str, line: u32, column: u32) -> Option<syntax::UnitWritten<'_>> {
     fn word(text: &str, line: u32, column: u32) -> Option<syntax::Word<'_>> {
-        let is_name = !text.is_empty()
-            && text.starts_with(|first: char| first.is_ascii_lowercase())
-            && text
-                .chars()
-                .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_');
-        is_name.then(|| syntax::Word { text, place: Place::new(line, column, u32::try_from(text.len()).unwrap_or(1)) })
+        let spelled = crate::syntax::lexer::check_name_spelling(text, Place::default()).is_ok();
+        spelled.then(|| syntax::Word { text, place: Place::new(line, column, u32::try_from(text.len()).unwrap_or(1)) })
     }
     fn name(text: &str, line: u32, column: u32) -> Option<syntax::UnitName<'_>> {
         match text.split_once("::") {
@@ -1717,15 +1717,32 @@ fn brace_unit(unit: &str, line: u32, column: u32) -> Option<syntax::UnitWritten<
             None => Some(syntax::UnitName { group: None, name: word(text, line, column)? }),
         }
     }
-    let place = Place::new(line, column, u32::try_from(unit.len()).unwrap_or(1));
-    let (top, per) = match unit.split_once(" per ") {
-        Some((top, per)) => {
-            let per_column = column + u32::try_from(top.len()).unwrap_or(0) + 5;
-            (name(top, line, column)?, Some(name(per, line, per_column)?))
+    let place = Place::new(line, column, u32::try_from(text.len()).unwrap_or(1));
+    let mut written = syntax::UnitWritten { over: Vec::new(), under: Vec::new(), point: false, place };
+    let mut column = column;
+    // The word before the unit about to be read: nothing before the first, then `times` or `per`.
+    let mut before = None;
+    for (index, piece) in text.split(' ').enumerate() {
+        match (piece, before) {
+            ("per" | "times", None) if index > 0 || piece == "per" => before = Some(piece),
+            (_, Some("per")) => {
+                written.under.push(name(piece, line, column)?);
+                before = None;
+            }
+            (_, Some(_)) => {
+                written.over.push(name(piece, line, column)?);
+                before = None;
+            }
+            (_, None) if index == 0 => {
+                let bare = piece.strip_suffix(".point");
+                written.point = bare.is_some();
+                written.over.push(name(bare.unwrap_or(piece), line, column)?);
+            }
+            _ => return None,
         }
-        None => (name(unit, line, column)?, None),
-    };
-    Some(syntax::UnitWritten { top, point: false, per, place })
+        column += u32::try_from(piece.len()).unwrap_or(0) + 1;
+    }
+    before.is_none().then_some(written)
 }
 
 /// A name and its fields and facts in text's braces, as `hero'hp`, placed where it's written.

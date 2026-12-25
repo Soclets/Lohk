@@ -12,7 +12,8 @@ mod names;
 mod numbers;
 pub mod tree;
 pub mod types;
-mod units;
+pub(crate) mod units;
+pub(crate) use expressions::unit_from_text;
 
 use names::Names;
 use std::collections::{HashMap, HashSet};
@@ -33,7 +34,8 @@ const BUILT_IN_WORDS: [&str; 16] = [
 ];
 
 /// The types Lohk provides itself (D16, D32, D38).
-const BUILT_IN_TYPES: [&str; 8] = ["Int", "BinRat", "Bool", "Text", "List", "Array", "Dict", "Maybe"];
+const BUILT_IN_TYPES: [&str; 10] =
+    ["Int", "BinRat", "Decimal", "HugeDecimal", "Bool", "Text", "List", "Array", "Dict", "Maybe"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProcedureState {
@@ -1231,11 +1233,36 @@ impl<'a> Checker<'a> {
                 } else if let Some(&one_of) = self.one_of_names.get(name) {
                     self.program.types.intern(Type::OneOf(one_of))
                 } else {
-                    self.refuse(written.name.place, format!("there's no type named `{name}`"));
+                    self.refuse_unknown_type(&written.name);
                     ERROR
                 }
             }
         }
+    }
+
+    /// A type nothing declares, which may be one Lohk used to have by another name (D243, D266).
+    fn refuse_unknown_type(&mut self, name: &syntax::Word<'a>) {
+        let (now, what, why) = match name.text {
+            "Float" => (
+                "BinRat",
+                "the type of a number written with a point is called `BinRat`",
+                "`BinRat` is short for binary rational: a fraction whose bottom number is a power of two, as 1/2 and 3/4.",
+            ),
+            "HugeInt" => (
+                "Int",
+                "a whole number is any size, so there's no `HugeInt`",
+                "every whole number (`Int`) can be any size, so they share one type.",
+            ),
+            unknown => {
+                self.refuse(name.place, format!("there's no type named `{unknown}`"));
+                return;
+            }
+        };
+        let mut message = Message::refused(name.place, what).with_why(why);
+        if let Some(fixed) = self.with_symbol(name.place, now) {
+            message = message.with_fix(fixed);
+        }
+        self.messages.push(message);
     }
 
     /// trace: D73, Unio D167, D239. The one limit of a list as written, `len.max: n`, or `len: n`, which makes it an

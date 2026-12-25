@@ -29,6 +29,7 @@ pub enum Item<'a> {
     OneOf(OneOfDeclaration<'a>),
     HandlerGroup(HandlerGroup<'a>),
     UnitGroup(UnitGroup<'a>),
+    PrefixGroup(PrefixGroup<'a>),
     Requirement(RequirementDeclaration<'a>),
 }
 
@@ -59,7 +60,8 @@ pub struct RequirementDeclaration<'a> {
     pub methods: Vec<Procedure<'a>>,
 }
 
-/// `group.unit name` and its members, each `::name base` or `::name = amount unit` (D123).
+/// `group.unit name` and its members, each `_::name base`, `_::name = amount unit`, or `_::name` when the name says how
+/// many (D123, D274).
 #[derive(Clone, Debug)]
 pub struct UnitGroup<'a> {
     pub name: Word<'a>,
@@ -67,12 +69,30 @@ pub struct UnitGroup<'a> {
     pub place: Place,
 }
 
-/// One unit of a group a script declares: its name, and how many of an earlier unit it is, or `base` (D123).
+/// `group.prefix name` and its members, each `_::name = number` (D273, D274).
+#[derive(Clone, Debug)]
+pub struct PrefixGroup<'a> {
+    pub name: Word<'a>,
+    pub members: Vec<(Word<'a>, Expression<'a>)>,
+    pub place: Place,
+}
+
+/// One unit of a group a script declares: its name, and how many of an earlier unit it is (D123).
 #[derive(Clone, Debug)]
 pub struct UnitMember<'a> {
     pub name: Word<'a>,
-    /// `None` for the base; otherwise the amount, as written, and the unit it counts.
-    pub size: Option<(Expression<'a>, UnitName<'a>)>,
+    pub size: UnitSize<'a>,
+}
+
+/// How big a unit is, as its line says.
+#[derive(Clone, Debug)]
+pub enum UnitSize<'a> {
+    /// `base`, the one the others are counted in.
+    Base,
+    /// So many of an earlier unit: the amount, as written, and the unit it counts.
+    Amount(Expression<'a>, UnitName<'a>),
+    /// trace: D274. Nothing: its name is a prefix and an earlier unit, as `kilograms`.
+    Named,
 }
 
 /// A unit's name, with its group when it's written to settle a clash, as `time::secs` (D112).
@@ -82,13 +102,15 @@ pub struct UnitName<'a> {
     pub name: Word<'a>,
 }
 
-/// A unit as written after a number or in a type: `secs`, `px.point`, or a rate as `px per secs` (D112, D120,
-/// D121).
+/// A unit as written after a number or in a type: `secs`, `px.point`, `px times px`, `px per secs per secs` or `per secs`
+/// (D112, D121, D267, D275).
 #[derive(Clone, Debug)]
 pub struct UnitWritten<'a> {
-    pub top: UnitName<'a>,
+    /// The units multiplied, the first and each after `times`.
+    pub over: Vec<UnitName<'a>>,
+    /// The units divided by, each after `per`.
+    pub under: Vec<UnitName<'a>>,
     pub point: bool,
-    pub per: Option<UnitName<'a>>,
     pub place: Place,
 }
 

@@ -21,7 +21,7 @@ units, D267 and D273 to D275; (4) scripts in several files, D276 to D278, D280, 
 D254, measured first; (6) spectral-norm under Luau 0.751 at `-O2` (D264), then all of `bench/run.sh`; (7) a look at x86. Then
 the extension packaged and one message to the design session.
 
-**Done:** steps 1 and 2.
+**Done:** steps 1 to 3.
 
 **What was chosen where the decisions left it open:**
 
@@ -35,6 +35,12 @@ the extension packaged and one message to the design session.
   named. A handler's own cases see only the loops inside them.
 - `handles` lists `as Int` and the other conversions that can fail; `as.floor Int` and `as Text` can't, and are refused there.
 - A record's default can't need itself, as a `Node` whose default is a `Node` left to its defaults.
+- **Units:** a message shows several units in the order their groups are declared, Lohk's own first, since D275 leaves it open.
+  Two of one group meet in the finer over the line and the coarser under it, where nothing is lost, and stay apart where it
+  would be. `(4.0 px) ** 2` takes a whole power written out, on any kind of number, since the answer's unit goes by it. A unit
+  that's multiplied and divided by in one, as `px times secs per secs`, is refused. A number's unit is made of at most 8.
+- `?U` still stands for one unit by itself, as D218 has it, so neither `px per secs` nor `px times px` fills one in.
+- A host's unit can be named with one of Lohk's prefixes too, its size left empty: `("kilograms", "")`.
 - `_` behind a number's point stops as not designed yet, as D255 leaves it.
 
 ## The job of 2026-12-22: names, types and numbers (D235 to D253)

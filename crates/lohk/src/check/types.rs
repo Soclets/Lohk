@@ -117,13 +117,106 @@ pub struct UnitRef {
     pub member: u16,
 }
 
-/// A number's unit: a unit, or a rate of two written with `per`, and whether it's a point, counted from a fixed
-/// place, rather than an amount (D112, D120, D121).
+/// How many units one number's unit is made of at most: far past any a script needs, so a number's type stays small.
+pub const MOST_UNITS: usize = 8;
+
+/// A number's unit: the units over the line and the ones under it, each as often as it's there, as `px per secs per secs` has
+/// one over and two under, and whether it's a point, counted from a fixed place, rather than an amount (D112, D121, D267,
+/// D275). They're kept in one order, so a unit is the same however it was reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Unit {
-    pub top: UnitRef,
-    pub per: Option<UnitRef>,
+    parts: [UnitRef; MOST_UNITS],
+    over: u8,
+    under: u8,
     pub point: bool,
+}
+
+impl Unit {
+    const NOTHING: UnitRef = UnitRef { group: 0, member: 0 };
+
+    /// One unit by itself.
+    #[must_use]
+    pub fn one(unit: UnitRef) -> Unit {
+        let mut parts = [Unit::NOTHING; MOST_UNITS];
+        parts[0] = unit;
+        Unit { parts, over: 1, under: 0, point: false }
+    }
+
+    /// The units over the line and under it, as they are; nothing when there are more than one unit can be made of.
+    #[must_use]
+    pub fn of(over: &[UnitRef], under: &[UnitRef]) -> Option<Unit> {
+        let mut parts = [Unit::NOTHING; MOST_UNITS];
+        let count = over.len() + under.len();
+        for (slot, unit) in parts.get_mut(..count)?.iter_mut().zip(over.iter().chain(under)) {
+            *slot = *unit;
+        }
+        let order = |unit: &UnitRef| (unit.group, unit.member);
+        let (first, rest) = parts.split_at_mut(over.len());
+        first.sort_unstable_by_key(order);
+        rest.get_mut(..under.len())?.sort_unstable_by_key(order);
+        Some(Unit { parts, over: u8::try_from(over.len()).ok()?, under: u8::try_from(under.len()).ok()?, point: false })
+    }
+
+    /// trace: D246, D267. The units over the line and under it, with each that's on both sides gone from both.
+    #[must_use]
+    pub fn cancelled(over: &[UnitRef], under: &[UnitRef]) -> Option<Unit> {
+        let mut left = Vec::with_capacity(over.len());
+        let mut under = under.to_vec();
+        for unit in over {
+            match under.iter().position(|other| other == unit) {
+                Some(same) => {
+                    under.swap_remove(same);
+                }
+                None => left.push(*unit),
+            }
+        }
+        Unit::of(&left, &under)
+    }
+
+    /// The units over the line.
+    #[must_use]
+    pub fn over(&self) -> &[UnitRef] {
+        self.parts.get(..usize::from(self.over)).unwrap_or(&[])
+    }
+
+    /// The units under the line, each after a `per`.
+    #[must_use]
+    pub fn under(&self) -> &[UnitRef] {
+        self.parts.get(usize::from(self.over)..usize::from(self.over + self.under)).unwrap_or(&[])
+    }
+
+    /// Every unit it's made of.
+    pub fn parts(&self) -> impl Iterator<Item = UnitRef> + '_ {
+        self.over().iter().chain(self.under()).copied()
+    }
+
+    /// The one unit it is, when it's not made of more.
+    #[must_use]
+    pub fn single(&self) -> Option<UnitRef> {
+        match (self.over(), self.under()) {
+            ([only], []) => Some(*only),
+            _ => None,
+        }
+    }
+
+    /// Whether everything in it cancelled out, so a number in it is a plain one (D246).
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        self.over == 0 && self.under == 0
+    }
+
+    /// The same unit as a point, or as an amount.
+    #[must_use]
+    pub fn with_point(self, point: bool) -> Unit {
+        Unit { point, ..self }
+    }
+
+    /// The unit with each unit it's made of changed, and any that are then on both sides gone.
+    #[must_use]
+    fn mapped(self, change: impl Fn(UnitRef) -> UnitRef) -> Unit {
+        let changed = |units: &[UnitRef]| units.iter().map(|&unit| change(unit)).collect::<Vec<_>>();
+        Unit::cancelled(&changed(self.over()), &changed(self.under())).unwrap_or(self).with_point(self.point)
+    }
 }
 
 /// A unit group: what its units measure (D113, D123).
@@ -190,10 +283,11 @@ impl Size {
         Size { numerator: numerator / divisor, denominator: denominator / divisor, pi, inexact: inexact || pi != 0 }
     }
 
-    /// An amount as written in a unit's size: an integer or one with a point, `_` between digits, and `~`
-    /// before it for an inexact one (D123).
+    /// An amount as written in a unit's size: an integer or one with a point, `_` between digits, and `exactly`
+    /// before it for an exact one or `~` for an inexact one (D123, D274).
     #[must_use]
     pub fn written(amount: &str) -> Option<Size> {
+        let amount = amount.strip_prefix("exactly ").unwrap_or(amount);
         let (inexact, amount) = match amount.strip_prefix('~') {
             Some(rest) => (true, rest),
             None => (false, amount),
@@ -238,6 +332,19 @@ impl Size {
         fraction * std::f64::consts::PI.powi(i32::from(self.pi))
     }
 }
+
+/// Lohk's own prefixes (D274): each one's name and how many of a unit it makes, as a script would write it.
+pub const LOHK_PREFIXES: [(&str, &str); 9] = [
+    ("micro", "exactly 0.000001"),
+    ("milli", "exactly 0.001"),
+    ("centi", "exactly 0.01"),
+    ("kilo", "1_000"),
+    ("mega", "1_000_000"),
+    ("giga", "1_000_000_000"),
+    ("kibi", "1_024"),
+    ("mebi", "1_048_576"),
+    ("gibi", "1_073_741_824"),
+];
 
 /// Lohk's own unit groups (D113): `time`, `angle` and `distance`, each unit's size in the group's first. A radian
 /// is 180/π degrees.
@@ -537,10 +644,12 @@ impl TypeTable {
                 Type::Measured { unit, .. } => {
                     let unit = self.resolved_unit(*unit);
                     // A generic procedure's own unit, passed on, is one of the group it's limited to.
-                    let group = if unit.top.group == UNIT_PARAMETER {
-                        self.unit_parameter_limit(unit.top.member).flatten()
+                    // trace: D218. What fills one in is one unit.
+                    let Some(unit) = unit.single() else { return false };
+                    let group = if unit.group == UNIT_PARAMETER {
+                        self.unit_parameter_limit(unit.member).flatten()
                     } else {
-                        Some(unit.top.group)
+                        Some(unit.group)
                     };
                     limit.is_none_or(|wanted| group == Some(wanted))
                 }
@@ -595,7 +704,7 @@ impl TypeTable {
             Type::Measured { base, unit } => {
                 let base = self.substitute(base, map);
                 let unit = self.substitute_unit(unit, map);
-                self.intern(Type::Measured { base, unit })
+                self.measured_type(base, unit)
             }
             // trace: D222. A generic record or `one_of` is filled in with what its types are filled in with.
             Type::Record(_) | Type::OneOf(_) => {
@@ -621,12 +730,17 @@ impl TypeTable {
             map.iter()
                 .find(|(from, _)| *from == u32::from(unit_ref.member))
                 .and_then(|(_, to)| match self.get(*to) {
-                    Type::Measured { unit, .. } => Some(self.resolved_unit(*unit).top),
+                    Type::Measured { unit, .. } => self.resolved_unit(*unit).single(),
                     _ => None,
                 })
                 .unwrap_or(unit_ref)
         };
-        Unit { top: filled(unit.top), per: unit.per.map(filled), ..unit }
+        unit.mapped(filled)
+    }
+
+    /// The type of a number with a unit: a plain number when everything in the unit cancelled out (D246).
+    pub fn measured_type(&mut self, base: TypeId, unit: Unit) -> TypeId {
+        if unit.is_plain() { base } else { self.intern(Type::Measured { base, unit }) }
     }
 
     /// trace: D219. What a unit parameter, by its number, is limited to: `Some(None)` for any unit, `Some(Some(group))`
@@ -748,7 +862,11 @@ impl TypeTable {
     /// A unit with each unit a call works out that's bound followed to what it's bound to.
     #[must_use]
     pub fn resolved_unit(&self, unit: Unit) -> Unit {
-        Unit { top: self.resolved_unit_ref(unit.top), per: unit.per.map(|per| self.resolved_unit_ref(per)), ..unit }
+        if unit.parts().any(|part| part.group == UNIT_VARIABLE) {
+            unit.mapped(|part| self.resolved_unit_ref(part))
+        } else {
+            unit
+        }
     }
 
     fn resolved_unit_ref(&self, mut unit_ref: UnitRef) -> UnitRef {
@@ -767,15 +885,28 @@ impl TypeTable {
     /// trace: D218. Makes two units the same, binding a unit a call works out to the other; points and rates must
     /// match as they're written (D120, D220).
     fn unify_units(&mut self, left: Unit, right: Unit) -> bool {
-        if left.point != right.point {
+        let (left, right) = (self.resolved_unit(left), self.resolved_unit(right));
+        left.point == right.point
+            && self.unify_unit_sides(left.over(), right.over())
+            && self.unify_unit_sides(left.under(), right.under())
+    }
+
+    /// The units on one side of two units' lines: what's on both is the same, and what's left is matched in order.
+    fn unify_unit_sides(&mut self, left: &[UnitRef], right: &[UnitRef]) -> bool {
+        if left.len() != right.len() {
             return false;
         }
-        let per = match (left.per, right.per) {
-            (None, None) => true,
-            (Some(left), Some(right)) => self.unify_unit_refs(left, right),
-            _ => false,
-        };
-        per && self.unify_unit_refs(left.top, right.top)
+        let mut right = right.to_vec();
+        let mut waiting = Vec::new();
+        for unit in left {
+            match right.iter().position(|other| other == unit) {
+                Some(same) => {
+                    right.remove(same);
+                }
+                None => waiting.push(*unit),
+            }
+        }
+        waiting.into_iter().zip(right).all(|(left, right)| self.unify_unit_refs(left, right))
     }
 
     fn unify_unit_refs(&mut self, left: UnitRef, right: UnitRef) -> bool {
@@ -847,7 +978,7 @@ impl TypeTable {
                 };
                 let named =
                     |unit_ref: UnitRef| unit_ref.group == UNIT_PARAMETER && u32::from(unit_ref.member) == *number;
-                named(unit.top) || unit.per.is_some_and(named) || self.mentions_parameter(*base, parameter)
+                unit.parts().any(named) || self.mentions_parameter(*base, parameter)
             }
             _ => false,
         }
@@ -872,9 +1003,7 @@ impl TypeTable {
     pub fn has_parameter(&self, id: TypeId) -> bool {
         match self.get(id) {
             Type::Parameter(_) => true,
-            Type::Measured { unit, .. } => {
-                unit.top.group == UNIT_PARAMETER || unit.per.is_some_and(|per| per.group == UNIT_PARAMETER)
-            }
+            Type::Measured { unit, .. } => unit.parts().any(|part| part.group == UNIT_PARAMETER),
             Type::Record(_) | Type::OneOf(_) => {
                 self.generic_args(id).is_some_and(|args| args.iter().any(|&arg| self.has_parameter(arg)))
             }
@@ -978,6 +1107,12 @@ impl TypeTable {
                 },
                 // trace: D128. A ranged number is its plain type, as far as every type rule goes.
                 Type::Ranged { base, .. } => id = *base,
+                // trace: D246. A unit a call worked out that cancels, as `secs per secs`, leaves a plain number.
+                Type::Measured { base, unit }
+                    if !self.unit_bindings.is_empty() && self.resolved_unit(*unit).is_plain() =>
+                {
+                    id = *base;
+                }
                 _ => return id,
             }
         }
@@ -1010,9 +1145,7 @@ impl TypeTable {
             Type::Dict { key, value } => self.is_settled(*key) && self.is_settled(*value),
             Type::Measured { base, unit } => {
                 let unit = self.resolved_unit(*unit);
-                self.is_settled(*base)
-                    && unit.top.group != UNIT_VARIABLE
-                    && unit.per.is_none_or(|per| per.group != UNIT_VARIABLE)
+                self.is_settled(*base) && unit.parts().all(|part| part.group != UNIT_VARIABLE)
             }
             Type::Record(_) | Type::OneOf(_) => {
                 self.generic_args(id).is_none_or(|args| args.iter().all(|&arg| self.is_settled(arg)))
@@ -1195,16 +1328,17 @@ impl TypeTable {
         }
     }
 
-    /// A unit as it's written: `secs`, `px.point`, `px per secs` (D112, D120, D121).
+    /// A unit as it's written: `secs`, `px.point`, `px times px`, `px per secs per secs`, `per secs` (D112, D121, D267, D275).
     #[must_use]
     pub fn unit_text(&self, unit: Unit) -> String {
-        let mut text = self.unit_name(unit.top);
+        let over: Vec<String> = unit.over().iter().map(|&part| self.unit_name(part)).collect();
+        let mut text = over.join(" times ");
         if unit.point {
             text.push_str(".point");
         }
-        if let Some(per) = unit.per {
-            text.push_str(" per ");
-            text.push_str(&self.unit_name(per));
+        for &part in unit.under() {
+            text.push_str(if text.is_empty() { "per " } else { " per " });
+            text.push_str(&self.unit_name(part));
         }
         text
     }
@@ -1521,9 +1655,11 @@ impl TypeTable {
                 Type::Measured { base, unit: measured } => {
                     out.u8(16);
                     out.u32(base.0);
-                    unit(measured.top, out);
-                    out.flag(measured.per.is_some());
-                    unit(measured.per.unwrap_or(measured.top), out);
+                    out.u8(measured.over);
+                    out.u8(measured.under);
+                    for part in measured.parts() {
+                        unit(part, out);
+                    }
                     out.flag(measured.point);
                 }
                 Type::Parameter(parameter) => {
@@ -1640,10 +1776,18 @@ impl TypeTable {
                 15 => Type::Maybe(TypeId(input.u32()?)),
                 16 => {
                     let base = TypeId(input.u32()?);
-                    let top = unit(input)?;
-                    let has_per = input.flag()?;
-                    let per = unit(input)?;
-                    Type::Measured { base, unit: Unit { top, per: has_per.then_some(per), point: input.flag()? } }
+                    let (over, under) = (input.u8()?, input.u8()?);
+                    let damaged = || FileError::Damaged("a unit made of too many");
+                    let mut parts = Vec::with_capacity(MOST_UNITS);
+                    for _ in 0..usize::from(over) + usize::from(under) {
+                        if parts.len() == MOST_UNITS {
+                            return Err(damaged());
+                        }
+                        parts.push(unit(input)?);
+                    }
+                    let (over, under) = parts.split_at(usize::from(over));
+                    let read = Unit::of(over, under).ok_or_else(damaged)?;
+                    Type::Measured { base, unit: read.with_point(input.flag()?) }
                 }
                 17 => Type::Parameter(input.u32()?),
                 18 => Type::Ranged { base: TypeId(input.u32()?), limits: crate::compile::file::read_limits(input)? },
@@ -1814,7 +1958,7 @@ impl TypeTable {
                 Type::List { item, .. } | Type::Array { item, .. } | Type::Maybe(item) => ([*item, TypeId(0)], 1),
                 Type::Dict { key, value } => ([*key, *value], 2),
                 Type::Measured { base, unit } => {
-                    if !unit_known(unit.top) || unit.per.is_some_and(|per| !unit_known(per)) {
+                    if !unit.parts().all(&unit_known) {
                         return Err("a unit that isn't one of the script's".to_owned());
                     }
                     ([*base, TypeId(0)], 1)

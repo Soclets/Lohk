@@ -8,9 +8,9 @@ use super::spare::SpareLists;
 use super::tree::{
     Assign, BinaryOperator, Block, CaseDeclaration, Conversion, DefaultDeclaration, DescribedDoor, DescriptionTree,
     Entry, Expression, ExpressionKind, Fallback, FieldDeclaration, Handler, HandlerGroup, HandlerUse, Handles, Item,
-    Kinds, LabelDeclaration, Marker, MatchCase, OneOfDeclaration, OtherwiseCase, Parameter, PositionKind, Procedure,
-    RecordDeclaration, RequirementDeclaration, Script, Settings, SlideStep, Statement, StatementKind, TypeExpression,
-    TypeParameter, UnaryOperator, UnitGroup, UnitMember, UnitName, UnitWritten, Word,
+    Kinds, LabelDeclaration, Marker, MatchCase, OneOfDeclaration, OtherwiseCase, Parameter, PositionKind, PrefixGroup,
+    Procedure, RecordDeclaration, RequirementDeclaration, Script, Settings, SlideStep, Statement, StatementKind,
+    TypeExpression, TypeParameter, UnaryOperator, UnitGroup, UnitMember, UnitName, UnitSize, UnitWritten, Word,
 };
 use crate::message::{Message, Place};
 
@@ -839,6 +839,13 @@ impl<'a> Parser<'a> {
             {
                 Ok(Item::HandlerGroup(self.handler_group()?))
             }
+            // trace: D273. `group.prefix name` declares a script's own prefixes.
+            _ if matches!(self.peek_kind(), Some(TokenKind::Name("group")))
+                && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::Dot)))
+                && matches!(self.peek_at(2).map(|token| &token.kind), Some(TokenKind::Name("prefix"))) =>
+            {
+                Ok(Item::PrefixGroup(self.prefix_group()?))
+            }
             // trace: D123. `group.unit name` declares a script's own units.
             _ if matches!(self.peek_kind(), Some(TokenKind::Name(word)) if *word == "group")
                 && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::Dot)))
@@ -1212,7 +1219,7 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 return Err(Message::refused(self.here(), "a group is `group.handler`, a named set of handlers")
-                    .with_why("`group.handler name` declares a handler group; Lohk has no other `group` for a script to declare but `group.unit`."));
+                    .with_why("`group.handler name` declares a handler group; a script's other groups are `group.unit` and `group.prefix`."));
             }
         }
         let name = self.expect_name("the group's name")?;
@@ -1349,20 +1356,28 @@ impl<'a> Parser<'a> {
             self.advance();
             self.advance();
             let member = self.expect_name("a unit's name")?;
-            let size = if matches!(self.peek_kind(), Some(TokenKind::Name(word)) if *word == "base") {
+            let size = if self.peek().is_none() {
+                // trace: D274. Its name says how many of an earlier unit it is.
+                UnitSize::Named
+            } else if matches!(self.peek_kind(), Some(TokenKind::Name(word)) if *word == "base") {
                 self.advance();
-                None
+                UnitSize::Base
             } else {
                 self.expect_symbol(Symbol::Equals)?;
                 // `100 cents` reads as a number with its unit, which is what it is.
                 let amount = self.unary()?;
                 match amount.kind {
-                    ExpressionKind::Measured { number, unit } if unit.per.is_none() && !unit.point => {
-                        Some((*number, unit.top))
+                    ExpressionKind::Measured { number, unit }
+                        if unit.under.is_empty() && !unit.point && unit.over.len() == 1 =>
+                    {
+                        match unit.over.into_iter().next() {
+                            Some(only) => UnitSize::Amount(*number, only),
+                            None => return Err(self.unexpected("a unit")),
+                        }
                     }
                     _ => {
                         let unit = self.unit_name()?;
-                        Some((amount, unit))
+                        UnitSize::Amount(amount, unit)
                     }
                 }
             };
@@ -1391,26 +1406,106 @@ impl<'a> Parser<'a> {
         Ok(UnitName { group: None, name: first })
     }
 
-    /// A unit as written: its name, `.point` when it's a point, and `per` and another unit for a rate (D112, D120,
-    /// D121).
+    /// trace: D273, D274. `group.prefix name`, then each member: `_::name = number`.
+    fn prefix_group(&mut self) -> Result<PrefixGroup<'a>, Message> {
+        let mut opener = self.opener("group.prefix");
+        self.advance();
+        self.expect_symbol(Symbol::Dot)?;
+        self.advance();
+        let name = self.expect_name("the prefix group's name")?;
+        opener.note = Note::new("group.prefix ", name.text);
+        self.end_line()?;
+        let mut members = Vec::new();
+        while self.in_body(&opener)? {
+            if self.at_symbol(Symbol::Path) {
+                return Err(self.bare_path());
+            }
+            if !self.at_assumed_path() {
+                return Err(Message::refused(self.line_place(), "a prefix group holds only prefixes, each `_::name`")
+                    .with_why(
+                        "a prefix is a number with a name, as `_::dozen = 12`, which makes units such as `dozenitems`.",
+                    ));
+            }
+            self.advance();
+            self.advance();
+            let member = self.expect_name("a prefix's name")?;
+            self.expect_symbol(Symbol::Equals)?;
+            let amount = self.unary()?;
+            self.end_line()?;
+            members.push((member, amount));
+        }
+        self.end_of(&opener)?;
+        Ok(PrefixGroup { name, members, place: opener.place })
+    }
+
+    /// Whether a unit's `per` or `times` is next (D275).
+    fn at_unit_word(&self) -> bool {
+        matches!(self.peek_kind(), Some(TokenKind::Name("per" | "times")))
+    }
+
+    /// A unit as written: its name, `.point` when it's a point, and each more after `times`, multiplying, or `per`,
+    /// dividing, read left to right; one with nothing over the line starts with `per` (D112, D121, D267, D275).
     fn unit_written(&mut self) -> Result<UnitWritten<'a>, Message> {
         let start = self.here();
-        let top = self.unit_name()?;
+        let (mut over, mut under) = (Vec::new(), Vec::new());
         let mut point = false;
-        if self.at_symbol(Symbol::Dot)
-            && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Name(word)) if *word == "point")
-        {
-            self.advance();
-            self.advance();
-            point = true;
+        if !matches!(self.peek_kind(), Some(TokenKind::Name("per"))) {
+            over.push(self.unit_name()?);
+            if self.at_symbol(Symbol::Dot)
+                && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Name("point")))
+            {
+                self.advance();
+                self.advance();
+                point = true;
+            }
         }
-        let per = if matches!(self.peek_kind(), Some(TokenKind::Name(word)) if *word == "per") {
+        while self.at_unit_word() {
+            let dividing = matches!(self.peek_kind(), Some(TokenKind::Name("per")));
             self.advance();
-            Some(self.unit_name()?)
-        } else {
-            None
+            let next = self.unit_name()?;
+            if dividing { under.push(next) } else { over.push(next) }
+        }
+        Ok(UnitWritten { over, under, point, place: start.to(self.previous_place()) })
+    }
+
+    /// trace: D275. A `**` right after a unit, which could raise the unit or the whole number: refused, with both ways
+    /// to write it. `number` is the number's place, or nothing for a type's unit, which has only one.
+    fn power_of_unit(&self, number: Option<Place>, unit: &UnitWritten<'a>) -> Message {
+        let at = self.here();
+        let last = unit.under.last().or(unit.over.last());
+        let power = match self.peek_at(1) {
+            Some(Token { kind: TokenKind::Int(digits), .. }) => {
+                digits.parse::<usize>().ok().filter(|&n| (2..=8).contains(&n))
+            }
+            _ => None,
         };
-        Ok(UnitWritten { top, point, per, place: start.to(self.previous_place()) })
+        let written = self.written_at(unit.place).unwrap_or_default();
+        let repeated = last.zip(power).map(|(last, power)| {
+            let (word, name) = (if unit.under.is_empty() { "times" } else { "per" }, last.name.text);
+            let name = last.group.as_ref().map_or(name.to_owned(), |group| format!("{}::{name}", group.text));
+            written.clone() + &format!(" {word} {name}").repeat(power - 1)
+        });
+        let why = "symbols are maths on values, and a unit is written with words, `times` and `per`.";
+        let Some(number) = number else {
+            let message = Message::refused(at, "a unit has no `**`").with_why(why);
+            let end = self.peek_at(1).map_or(at, |token| token.place);
+            return match repeated.and_then(|unit_text| self.line_with(unit.place, end, &unit_text)) {
+                Some(fixed) => message.with_fix(fixed),
+                None => message,
+            };
+        };
+        let whole = number.to(unit.place);
+        let measured = self.written_at(whole).unwrap_or_default();
+        let digits = self.written_at(number).unwrap_or_default();
+        let exponent = self.peek_at(1).and_then(|token| self.written_at(token.place)).unwrap_or_default();
+        let message =
+            Message::refused(at, format!("`{measured} ** {exponent}` could raise the unit or the whole number"));
+        match repeated {
+            Some(repeated) => message.with_why(format!(
+                "symbols are maths on values, and a unit is written with words. It's one of\n{digits} {repeated}\n({measured}) ** {exponent}"
+            )),
+            None => message.with_why(format!("a value with a unit goes in brackets to be raised, as `({measured}) ** {exponent}`.")),
+        }
     }
 
     /// Whether `_::` starts here: a member of the group around it, or one the call before it is handled by (D179).
@@ -1667,7 +1762,6 @@ impl<'a> Parser<'a> {
                 .with_why("a name never has its type written, and everywhere else a type is written out."));
         }
         let name = self.expect_type_name()?;
-        self.refuse_old_type(&name)?;
         let place = name.place;
         let mut blanks = Vec::new();
         if self.at_symbol(Symbol::TypeOpen) {
@@ -1696,28 +1790,6 @@ impl<'a> Parser<'a> {
         Ok(TypeExpression { name, blanks, settings, place: place.to(self.previous_place()) })
     }
 
-    /// Names two of Lohk's own types had, each refused with the one it has now as the fix (D243, D266).
-    fn refuse_old_type(&self, name: &Word<'a>) -> Result<(), Message> {
-        let (now, what, why) = match name.text {
-            "Float" => (
-                "BinRat",
-                "the type of a number written with a point is called `BinRat`",
-                "`BinRat` is short for binary rational: a fraction whose bottom number is a power of two, as 1/2 and 3/4.",
-            ),
-            "HugeInt" => (
-                "Int",
-                "a whole number is any size, so there's no `HugeInt`",
-                "every whole number (`Int`) can be any size, so they share one type.",
-            ),
-            _ => return Ok(()),
-        };
-        let message = Message::refused(name.place, what).with_why(why);
-        Err(match self.line_with(name.place, name.place, now) {
-            Some(fixed) => message.with_fix(fixed),
-            None => message,
-        })
-    }
-
     /// Whether a `[` touches what's before it.
     fn at_settings(&self) -> bool {
         self.at_symbol(Symbol::OpenSquare)
@@ -1741,6 +1813,9 @@ impl<'a> Parser<'a> {
                 // trace: D265. A number's unit is a label in its type's `[ ]`, before any limit.
                 let label = word.place;
                 let unit = self.unit_written()?;
+                if self.at_symbol(Symbol::Power) {
+                    return Err(self.power_of_unit(None, &unit));
+                }
                 let place = unit.place;
                 if !settings.is_empty() {
                     return Err(self.unit_after_limits(&settings, label.to(place)));
@@ -2787,6 +2862,9 @@ impl<'a> Parser<'a> {
         let base = self.operand()?;
         if !self.at_symbol(Symbol::Power) {
             return Ok(base);
+        }
+        if let ExpressionKind::Measured { number, unit } = &base.kind {
+            return Err(self.power_of_unit(Some(number.place), unit));
         }
         let at = self.here();
         self.advance();

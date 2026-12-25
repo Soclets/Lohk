@@ -526,7 +526,8 @@ impl Doors {
 
     /// Declares a unit group for the host's scripts, as a script's `group.unit` does (D111, D123): each unit is
     /// `base`, for exactly one, or so many of a unit listed before it, as `("dollars", "100 cents")`, with `~` before
-    /// an inexact amount.
+    /// an inexact amount; or nothing, as `("kilograms", "")` after `grams`, when its name is one of Lohk's prefixes in
+    /// front of an earlier unit (D274).
     ///
     /// ```
     /// # fn main() -> Result<(), lohk::Message> {
@@ -559,8 +560,20 @@ impl Doors {
             if members.iter().any(|(known, _)| known == unit) {
                 return Err(door_refusal(name, format!("the unit `{unit}` is listed twice in `{name}`"), why));
             }
-            if *size != "base" {
-                let fits = size.split_once(' ').is_some_and(|(amount, earlier)| {
+            if size.is_empty() {
+                // trace: D274. Its name says it: a prefix and an earlier unit.
+                let earlier: Vec<&str> = members.iter().map(|(known, _)| known.as_str()).collect();
+                if crate::check::units::prefixed(unit, &earlier, &[]).is_none() {
+                    return Err(door_refusal(
+                        name,
+                        format!(
+                            "nothing says how many `{unit}` is, and its name isn't a prefix in front of a unit before it"
+                        ),
+                        why,
+                    ));
+                }
+            } else if *size != "base" {
+                let fits = size.rsplit_once(' ').is_some_and(|(amount, earlier)| {
                     crate::check::types::Size::written(amount).is_some()
                         && members.iter().any(|(known, _)| known == earlier)
                 });
@@ -915,19 +928,12 @@ fn measured(door: &str, base: HostType, unit: &str) -> Result<HostType, Message>
             "a unit says what a number measures, as `secs` or `px per secs`.",
         ));
     }
-    let (top, per) = unit.split_once(" per ").map_or((unit, None), |(top, per)| (top, Some(per)));
-    let top = top.strip_suffix(".point").unwrap_or(top);
-    for part in std::iter::once(top).chain(per) {
-        let name = part.split_once("::").map_or(part, |(group, name)| {
-            if check_name_spelling(group, Place::default()).is_err() { "" } else { name }
-        });
-        if name.is_empty() || check_name_spelling(name, Place::default()).is_err() {
-            return Err(door_refusal(
-                door,
-                format!("`{unit}` isn't written as a unit"),
-                "a unit is written as a script writes it: `secs`, `px.point`, `px per secs`, or `time::secs`.",
-            ));
-        }
+    if crate::check::unit_from_text(unit, 0, 0).is_none() {
+        return Err(door_refusal(
+            door,
+            format!("`{unit}` isn't written as a unit"),
+            "a unit is written as a script writes it: `secs`, `px.point`, `px per secs`, `px times px`, or `time::secs`.",
+        ));
     }
     Ok(HostType::Measured { base: Box::new(base), unit: unit.to_owned() })
 }

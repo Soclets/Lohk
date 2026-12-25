@@ -1,5 +1,6 @@
 //! Small scripts run through a host, each checking what one decision makes a script show (D79 to D105).
 
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
 use lohk::{Called, Doors, Error, Limits, Script};
@@ -1089,6 +1090,148 @@ fn d283_a_break_can_name_its_loop() {
     assert!(outside.contains("no loop around this `break` makes `y`"), "{outside}");
 }
 
+// trace: D267, D275. Maths on numbers does the same maths on their units, written one way with `times` and `per`.
+#[test]
+fn d267_d275_units_follow_the_maths() {
+    let work = "group.unit force\n    _::newtons base\nend\ngroup.unit length\n    _::metres base\nend\na = 3.0 newtons times metres\nb = 2.0 metres * 3.0 newtons\nc = a + b\nd = c / 3.0 metres\nshow_msg(\"{a} {b} {c} {d}\")\n";
+    assert_eq!(shows(work), ["3.0 newtons times metres 6.0 newtons times metres 9.0 newtons times metres 3.0 newtons"]);
+    let powers = "a = (4.0 px) ** 2\nb = (4.0 secs) ** -1\nc = (3 px) ** 3\nd = (exactly 1.5 px) ** 2\ne = (7 px) ** 0\nshow_msg(\"{a} {b} {c} {d} {e}\")\n";
+    assert_eq!(shows(powers), ["16.0 px times px 0.25 per secs 27 px times px times px 2.25 px times px 1"]);
+    // Two of one group meet in one unit, the finer over the line and the coarser under it, where nothing is lost.
+    let meet = "a = 2 secs * 500 ms\nb = 90.0 px per mins / 2.0 secs\nd = 7 secs div.floor 2000 ms\nshow_msg(\"{a} {b} {d}\")\n";
+    assert_eq!(shows(meet), ["1000000 ms times ms 2700.0 px per mins per mins 3"]);
+    let kept = "c = 6 px per secs / 3 ms\nshow_msg(\"{c}\")\n";
+    assert_eq!(shows(kept), ["2 px per ms per secs"]);
+    let two_ways = refusal("x = 4.0 px ** 2\nshow_msg(\"{x}\")\n");
+    assert!(
+        two_ways.contains("4.0 px times px\n") && two_ways.contains("(4.0 px) ** 2") && !two_ways.contains("fix:"),
+        "{two_ways}"
+    );
+    let rate = refusal("x = 9.0 px per secs ** 2\nshow_msg(\"{x}\")\n");
+    assert!(rate.contains("9.0 px per secs per secs\n") && rate.contains("(9.0 px per secs) ** 2"), "{rate}");
+    assert_eq!(
+        fix_of("proc a(x : BinRat[unit: px per secs ** 2])\nend\n"),
+        "proc a(x : BinRat[unit: px per secs per secs])"
+    );
+    assert!(
+        refusal("x = 9.0 px per secs times secs\nshow_msg(\"{x}\")\n")
+            .contains("`secs` is multiplied and divided by here")
+    );
+    assert!(
+        refusal("mut n <- 2\nn <- _ + 1\nx = (4.0 px) ** n\nshow_msg(\"{x}\")\n")
+            .contains("raised to a whole number written out")
+    );
+    assert!(refusal("x = sqrt(4.0 px)\nshow_msg(\"{x}\")\n").contains("isn't a unit multiplied by itself"));
+    assert!(refusal("x = (4.0 px) ** 9\nshow_msg(\"{x}\")\n").contains("more than 8 units"));
+    assert!(refusal("x = 2.0 px * 3.0 px\ny = x + 1.0 px\nshow_msg(\"{y}\")\n").contains("1.0 px times px"));
+    // A generic's units follow too, and what cancels leaves a plain number.
+    let generic = "proc area<?U: any.unit>(a : BinRat[unit: ?U], b : BinRat[unit: ?U]) -> BinRat[unit: ?U times ?U]\n    return a * b\nend\nproc rate<?U: any.unit>(a : BinRat[unit: ?U]) -> BinRat[unit: ?U per secs]\n    return a / 2.0 secs\nend\nroom = area(2.0 px, 3.0 px)\npace = rate(3.0 px)\nbare = rate(3.0 secs) + 1.0\nroot = sqrt(area(2.0 secs, 8.0 secs))\nshow_msg(\"{room} {pace} {bare} {root}\")\n";
+    assert_eq!(shows(generic), ["6.0 px times px 1.5 px per secs 2.5 4.0 secs"]);
+}
+
+// trace: D267. Values with units multiplied and divided at random, measured at the end in the groups' base units, against the
+// same maths on plain numbers in those units.
+#[test]
+fn d267_maths_on_units_agrees_with_maths_in_base_units() {
+    // Each unit with its group, 0 for time, 1 for distance and 2 for mass, and its size in the group's base unit.
+    const UNITS: [(&str, usize, f64); 7] = [
+        ("ms", 0, 1.0),
+        ("secs", 0, 1000.0),
+        ("mins", 0, 60_000.0),
+        ("px", 1, 1.0),
+        ("grams", 2, 1.0),
+        ("kilograms", 2, 1000.0),
+        ("stones", 2, 6350.0),
+    ];
+    const BASE: [&str; 3] = ["ms", "px", "grams"];
+    let mut state = 0x5eed_u64;
+    let mut below = |most: usize| {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 33).unwrap_or(0) % most
+    };
+    let mut script =
+        "group.unit weight\n    _::grams base\n    _::kilograms\n    _::stones = 6350 grams\nend\nmut wrong <- 0\n"
+            .to_owned();
+    for round in 0..300 {
+        let (mut left, mut plain, mut powers) = (String::new(), String::new(), [0i32; 3]);
+        for part in 0..2 + below(4) {
+            let (unit, group, size) = UNITS[below(UNITS.len())];
+            let amount = 1 + below(64);
+            let dividing = part > 0 && below(2) == 0;
+            // One side is now and then a rate of two units, or in brackets of its own.
+            let (per, per_group, per_size) = UNITS[below(UNITS.len())];
+            let rate = per_group != group && below(3) == 0;
+            let (value, worth) = if rate {
+                (format!("{amount}.0 {unit} per {per}"), format!("({amount}.0 * {size:?} / {per_size:?})"))
+            } else {
+                (format!("{amount}.0 {unit}"), format!("({amount}.0 * {size:?})"))
+            };
+            let sign = if dividing { -1 } else { 1 };
+            powers[group] += sign;
+            if rate {
+                powers[per_group] -= sign;
+            }
+            let operator = match (part, dividing) {
+                (0, _) => "",
+                (_, true) => " / ",
+                _ => " * ",
+            };
+            left = format!("{left}{operator}{value}");
+            plain = format!("{plain}{operator}{worth}");
+        }
+        let mut unit = String::new();
+        for (group, power) in powers.iter().enumerate() {
+            for _ in 0..(*power).max(0) {
+                unit = if unit.is_empty() { BASE[group].to_owned() } else { format!("{unit} times {}", BASE[group]) };
+            }
+        }
+        for (group, power) in powers.iter().enumerate() {
+            for _ in 0..(-power).max(0) {
+                unit = format!("{unit} per {}", BASE[group]).trim_start().to_owned();
+            }
+        }
+        let measured = if unit.is_empty() { left.clone() } else { format!("({left}) to {unit}") };
+        let _ = write!(
+            script,
+            "got{round} = {measured}\nwant{round} = {plain}\nif abs(got{round} / want{round} - 1.0) > ~0.000000001\n    show_msg(\"{left}: {{got{round}}} {{want{round}}}\")\n    wrong <- _ + 1\nend\n"
+        );
+    }
+    script.push_str("show_msg(\"{wrong}\")\n");
+    assert_eq!(shows(&script), ["0"]);
+}
+
+// trace: D273, D274. A unit whose name is a prefix and an earlier unit needs no number, and a script makes its own prefixes.
+#[test]
+fn d273_d274_a_prefix_says_how_many() {
+    let group = |lines: &str, rest: &str| format!("group.unit weight\n    _::grams base\n{lines}end\n{rest}");
+    let all = group(
+        "    _::micrograms\n    _::centigrams\n    _::megagrams\n    _::gigagrams\n    _::kibigrams\n    _::mebigrams\n    _::gibigrams\n    _::kilokilograms = 2 grams\n",
+        "a = 1 mebigrams + 0 gibigrams\nb = 1 gigagrams to megagrams\nc = 5 centigrams to micrograms\nd = 1 kilokilograms to grams\nshow_msg(\"{a} {b} {c} {d}\")\n",
+    );
+    assert_eq!(shows(&all), ["1 mebigrams 1000 50000 2"]);
+    let unsaid = refusal(&group("    _::pounds\n", ""));
+    assert!(unsaid.contains("nothing says how many `pounds` is"), "{unsaid}");
+    assert!(refusal(&group("    _::kilotons\n", "")).contains("nothing says how many `kilotons` is"));
+    let own = "group.prefix mine\n    _::dozen = 12\n    _::half = exactly 0.5\nend\n";
+    assert_eq!(
+        shows(&format!(
+            "{own}{}",
+            group("    _::dozengrams\n    _::halfdozengrams\n", "a = 3 halfdozengrams to grams\nshow_msg(\"{a}\")\n")
+        )),
+        ["18"]
+    );
+    assert!(
+        refusal("group.prefix mine\n    _::kilo = 1024\nend\n")
+            .contains("the prefix `kilo` is made twice, or is one of Lohk's own")
+    );
+    assert!(refusal("group.prefix mine\n    _::none = 0\nend\n").contains("can't be 0"));
+    assert!(
+        refusal("group.prefix mine\n    _::dozen = 6 + 6\nend\n").contains("dozen")
+            || refusal("group.prefix mine\n    _::dozen = 6 + 6\nend\n").contains("comes after the end")
+    );
+    assert!(refusal("a = 3 kilopx\nshow_msg(\"{a}\")\n").contains("there's no unit named `kilopx`"));
+}
+
 // trace: D284. A name has English letters only, for good, and text can be in any language.
 #[test]
 fn d284_names_have_english_letters() {
@@ -1149,7 +1292,7 @@ fn d218_to_d221_units_to_be_filled_in() {
     let point = refusal(&format!("{biggest}x = biggest(2.0 px.point, 3.0 px.point)\nshow_msg(\"{{x}}\")\n"));
     assert!(point.contains("a point, but a unit to be filled in here is a span"), "{point}");
     let rate = refusal(&format!("{biggest}x = biggest(2.0 px per secs, 3.0 px per secs)\nshow_msg(\"{{x}}\")\n"));
-    assert!(rate.contains("a rate, but a unit to be filled in here is one unit"), "{rate}");
+    assert!(rate.contains("a unit to be filled in here is one unit by itself"), "{rate}");
     let any = refusal(
         "proc shown<?U: any.unit>(left : BinRat[unit: ?U])\n    show_msg(\"{left to secs}\")\nend\nshown(2.0 secs)\n",
     );
