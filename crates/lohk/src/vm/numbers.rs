@@ -161,9 +161,61 @@ fn other_quick(
         let (Some(base), Some(power)) = (slot(left), slot(right)) else { return Ok(None) };
         return quick_power(base, power, heap);
     }
-    let Some(answer) = with_int(code, slot(left), slot(right), heap) else { return Ok(None) };
+    let Some(answer) = with_int(code, slot(left), slot(right), heap) else {
+        let Some(scale) = Scale::of(code, slot(left), slot(right), heap) else { return Ok(None) };
+        let Ok(NumberRef::Grown(value)) = heap.number(slot(left).unwrap_or_default()) else { return Ok(None) };
+        let mut value = value.clone();
+        afford(heap, scale.work)?;
+        scale.change(&mut value);
+        heap.work = heap.work.saturating_add(value.size() as u64 / 4);
+        return heap.new_number(Number::Grown(value)).map(Some).map_err(Stop::from);
+    };
     afford(heap, SMALL_WORK)?;
     heap.new_number(Number::Decimal(answer)).map(Some).map_err(Stop::from)
+}
+
+/// trace: D254, Building rule 5. A grown number times, or over, an exact number or an `Int` small enough that its digits are
+/// only gone through once each way, where they are, and that surely leaves it grown.
+#[derive(Clone, Copy)]
+struct Scale {
+    by: u64,
+    over: u64,
+    negative: bool,
+    /// What it costs, as `worked_out` counts it.
+    work: u64,
+}
+
+impl Scale {
+    #[inline(never)]
+    fn of(code: u8, left: Option<u64>, right: Option<u64>, heap: &Heap) -> Option<Scale> {
+        let divide = match (code & !op::INT_RIGHT).checked_sub(op::TYPE)? {
+            op::MULTIPLY => false,
+            op::DIVIDE => true,
+            _ => return None,
+        };
+        let Ok(first @ NumberRef::Grown(grown)) = heap.number(left?) else { return None };
+        let (second, second_pieces, second_size) = if code & op::INT_RIGHT == 0 {
+            let Ok(second @ NumberRef::Decimal(small)) = heap.number(right?) else { return None };
+            (small, pieces(second), second.size())
+        } else {
+            let Whole::Slot(second) = heap.whole(right?) else { return None };
+            let small = SmallDecimal::from_int(second);
+            (small, 1, NumberRef::Decimal(small).size())
+        };
+        // Past the room left, it's refused by the way after this one.
+        if first.size().saturating_add(second_size) > heap.room_left() {
+            return None;
+        }
+        let (by, over) = crate::decimal::grown_scale(grown, &second, divide)?;
+        Some(Scale { by, over, negative: second.negative, work: pieces(first).saturating_mul(second_pieces) })
+    }
+
+    fn change(self, value: &mut crate::big::Big) {
+        value.scale_in_place(self.by, self.over);
+        if self.negative {
+            value.negate();
+        }
+    }
 }
 
 /// `+`, `-`, `*` or `/` on an exact number that hasn't grown and an `Int`, when the answer doesn't grow.
@@ -271,9 +323,20 @@ pub fn update(code: u8, registers: &[u64], target: Register, right: Register, he
         registers.get(usize::from(register)).copied().ok_or_else(|| internal("a register outside its frame"))
     };
     let target_slot = slot(target)?;
-    let answer = match small_change(code, registers, target, right, heap)? {
-        Some(answer) => Answer::Number(answer),
-        None => worked_out(code, registers, target, right, heap)?,
+    let answer = if let Some(answer) = small_change(code, registers, target, right, heap)? {
+        Answer::Number(answer)
+    } else {
+        if heap.has_one_holder(target_slot)
+            && let Some(scale) = Scale::of(code, Some(target_slot), Some(slot(right)?), heap)
+        {
+            afford(heap, scale.work)?;
+            if heap.change_grown(target_slot, |value| scale.change(value)).map_err(Stop::from)? {
+                let size = heap.number(target_slot).map_or(0, NumberRef::size);
+                heap.work = heap.work.saturating_add(size as u64 / 4);
+                return Ok(target_slot);
+            }
+        }
+        worked_out(code, registers, target, right, heap)?
     };
     match answer {
         Answer::Bool(_) => Err(internal("a comparison as a change")),

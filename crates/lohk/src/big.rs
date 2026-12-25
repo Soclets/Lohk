@@ -793,6 +793,11 @@ impl Big {
         self.digits.len() * 4
     }
 
+    /// Changes its sign where it is.
+    pub fn negate(&mut self) {
+        self.negative = !self.negative && !self.digits.is_empty();
+    }
+
     #[must_use]
     pub fn negated(&self) -> Big {
         Big { negative: !self.negative && !self.digits.is_empty(), digits: self.digits.clone() }
@@ -955,6 +960,59 @@ impl Big {
             carry >>= 32;
         }
         *self = Big::from_parts(negative, digits);
+    }
+
+    /// trace: D254, Building rule 5. Becomes itself times `by`, over `over`, to the nearest whole number, a tie to even, in the
+    /// room it has: its digits gone through once up and once down, two at a time. By zero is over one.
+    pub fn scale_in_place(&mut self, by: u64, over: u64) {
+        let over = over.max(1);
+        let mut digits = std::mem::take(&mut self.digits).into_vec();
+        if digits.len() % 2 == 1 {
+            digits.push(0);
+        }
+        let limb_of = |pair: &[u32; 2]| u64::from(pair[0]) | (u64::from(pair[1]) << 32);
+        let put = |pair: &mut [u32; 2], limb: u64| *pair = [limb as u32, (limb >> 32) as u32];
+        let mut carry = 0u64;
+        for pair in digits.as_chunks_mut::<2>().0 {
+            let product = u128::from(limb_of(pair)) * u128::from(by) + u128::from(carry);
+            put(pair, product as u64);
+            carry = (product >> 64) as u64;
+        }
+        digits.extend([carry as u32, (carry >> 32) as u32]);
+        if over > 1 {
+            // Both are shifted until the divisor's top bit is set, which the quotient doesn't change by.
+            let shift = over.leading_zeros();
+            let divisor = over << shift;
+            let reciprocal = (u128::MAX / u128::from(divisor) - (1 << 64)) as u64;
+            let (pairs, _) = digits.as_chunks_mut::<2>();
+            let mut rest = 0u64;
+            // What the shift moves out of a limb goes with what's left over from the ones above it.
+            let mut above = pairs.last().map_or(0, limb_of);
+            rest += (u128::from(above) << shift >> 64) as u64;
+            for index in (0..pairs.len()).rev() {
+                let below = index.checked_sub(1).and_then(|below| pairs.get(below)).map_or(0, limb_of);
+                let low = ((u128::from(above) << 64 | u128::from(below)) << shift >> 64) as u64;
+                let (quotient, left) = crate::wide::divide_two_by_one(rest, low, divisor, reciprocal);
+                if let Some(pair) = pairs.get_mut(index) {
+                    put(pair, quotient);
+                }
+                rest = left;
+                above = below;
+            }
+            let rest = rest >> shift;
+            let odd = digits.first().is_some_and(|digit| digit % 2 == 1);
+            if rest > over - rest || (rest == over - rest && odd) {
+                // The limb added above has room for the last carry.
+                for digit in &mut digits {
+                    let (sum, carried) = digit.overflowing_add(1);
+                    *digit = sum;
+                    if !carried {
+                        break;
+                    }
+                }
+            }
+        }
+        *self = Big::from_parts(self.negative, digits);
     }
 
     #[must_use]
@@ -1271,6 +1329,28 @@ mod tests {
             let mut product = left.clone();
             product.multiply_in_place(factor);
             assert_eq!(product, left.multiply(&Big::from_i64(factor)), "round {round}: {left:?} * {factor}");
+            let (by, over) = (
+                factor.unsigned_abs(),
+                match round % 5 {
+                    0 => 1,
+                    1 => 2,
+                    2 => 100,
+                    3 => u64::MAX,
+                    _ => (pick(&mut seed) >> (pick(&mut seed) % 64)).max(1),
+                },
+            );
+            let mut scaled = left.clone();
+            scaled.scale_in_place(by, over);
+            let over = Big::from_u64(over);
+            let (whole, rest) = left.abs().multiply(&Big::from_u64(by)).divide_truncating(&over).unwrap_or_default();
+            let up = match rest.add(&rest).compare(&over) {
+                Ordering::Greater => true,
+                Ordering::Less => false,
+                Ordering::Equal => whole.is_odd(),
+            };
+            let whole = if up { whole.add(&Big::from_u64(1)) } else { whole };
+            assert_eq!(scaled.abs(), whole, "round {round}: {left:?} * {by} / {over:?}");
+            assert!(scaled.is_zero() || scaled.is_negative() == left.is_negative());
         }
     }
 

@@ -233,6 +233,16 @@ pub(crate) struct Loaded {
     pub(crate) name: Arc<str>,
 }
 
+impl Loaded {
+    /// trace: D276. Whether a script in several files is this one, going by the file its host loads: the others are read again
+    /// to tell.
+    #[cold]
+    fn is_of(&self, name: &str, source: &str) -> bool {
+        let first = self.compiled.files.first();
+        first.is_some_and(|first| first.name == name && first.text(self.source.as_str()) == source)
+    }
+}
+
 /// How many compiled scripts a set of doors keeps for loading again.
 const KEPT_SCRIPTS: usize = 64;
 
@@ -735,26 +745,26 @@ impl Doors {
 
     /// What a source compiled to the last time it was loaded with these doors, when that's still kept.
     pub(crate) fn kept(&self, name: &str, source: &str) -> Option<Loaded> {
-        let mut kept = self.inner.kept.lock().ok()?;
-        // Looked for from the most recently used, which is the likeliest to be loaded again.
-        let position = kept.iter().rposition(|loaded| match loaded.compiled.files.split_first() {
-            None => loaded.source.as_str() == source,
-            // trace: D276. A script in several files is the same only while every one of them is.
-            Some((main, _)) => main.name == name && main.text(loaded.source.as_str()) == source,
-        })?;
-        if kept
-            .get(position)
-            .is_some_and(|loaded| !loaded.compiled.files.is_empty() && !self.files_are_the_same(loaded))
-        {
-            return None;
-        }
-        // Moved to the end, as the most recently used, unless it's there already.
-        if position + 1 != kept.len()
-            && let Some(loaded) = kept.remove(position)
-        {
-            kept.push_back(loaded);
-        }
-        kept.back().cloned()
+        let loaded = {
+            let mut kept = self.inner.kept.lock().ok()?;
+            // Looked for from the most recently used, which is the likeliest to be loaded again.
+            let position = kept.iter().rposition(|loaded| {
+                if loaded.compiled.files.is_empty() {
+                    loaded.source.as_str() == source
+                } else {
+                    loaded.is_of(name, source)
+                }
+            })?;
+            // Moved to the end, as the most recently used, unless it's there already.
+            if position + 1 != kept.len()
+                && let Some(loaded) = kept.remove(position)
+            {
+                kept.push_back(loaded);
+            }
+            kept.back().cloned()?
+        };
+        // The host's own door is asked with nothing locked, since it may load a script itself.
+        (loaded.compiled.files.is_empty() || self.files_are_the_same(&loaded)).then_some(loaded)
     }
 
     /// Whether every file a kept script uses still gives the same text.

@@ -818,6 +818,20 @@ fn log2_above(value: u128) -> i64 {
     (i64::from(whole) << 32) + behind + 3
 }
 
+/// trace: D254, Building rule 5. What a grown number is multiplied by and divided by to give it times `small`, or over it, when
+/// both fit 64 bits and the answer is 10^34 or more for sure, so that it stays grown.
+#[must_use]
+pub fn grown_scale(grown: &Big, small: &SmallDecimal, divide: bool) -> Option<(u64, u64)> {
+    let zeros = *POWERS_OF_TEN.get(small.exponent.unsigned_abs() as usize)?;
+    let (by, over) =
+        if small.exponent < 0 { (small.coefficient, zeros) } else { (small.coefficient.checked_mul(zeros)?, 1) };
+    let (by, over) = if divide { (over, by) } else { (by, over) };
+    let (by, over) = (u64::try_from(by).ok()?, u64::try_from(over).ok()?);
+    // Each is a power of two at least, or at most: 2^113 is past 10^34.
+    let least = grown.bits() + u64::from(by.checked_ilog2()?);
+    (least >= 113 + 2 + u64::from(over.checked_ilog2()?)).then_some((by, over))
+}
+
 /// An answer worked out far enough to round: `magnitude × 10^exponent`, or a little more when `sticky`, in which case it has
 /// more than 34 digits, and at least one behind the point.
 struct Settling {
@@ -1473,6 +1487,21 @@ mod tests {
         assert_eq!(Decimal::from_bin_rat_nearest(0.1).to_text(), "0.1000000000000000055511151231257827");
     }
 
+    /// A grown number times a small one, and over it, done in its own room, against the exact way's: how many could be.
+    fn scaled_where_they_are(left: &Decimal, right: &Decimal, quotient: &Decimal) -> usize {
+        let (Decimal::Grown(grown), Decimal::Small(small)) = (left, right) else { return 0 };
+        let mut count = 0;
+        for (divide, wanted) in [(false, &left.multiply(right)), (true, quotient)] {
+            if let Some((by, over)) = grown_scale(grown, small, divide) {
+                count += 1;
+                let mut scaled = grown.clone();
+                scaled.scale_in_place(by, over);
+                assert_eq!(Decimal::Grown(scaled).abs(), wanted.abs());
+            }
+        }
+        count
+    }
+
     // trace: D254. What's in front of the point is never rounded: past 34 digits, it's the exact answer to the nearest whole
     // number, a tie to even, worked out here the long way.
     #[test]
@@ -1498,7 +1527,7 @@ mod tests {
         assert_eq!(shown(decimal("0.5").power(-200)), Big::from_u64(2).power(200).to_decimal());
         let whole = |value: &Exact| value.to_int(Rounding::NearestEven);
         let mut seed = 99u64;
-        let (mut grown, mut quick) = (0, 0);
+        let (mut grown, mut quick, mut scaled) = (0, 0, 0);
         for round in 0..2000u64 {
             let mut next = || {
                 seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
@@ -1561,6 +1590,7 @@ mod tests {
             if !right.is_zero() {
                 // To the units, the quotient is the whole one, or one more when what's left is more than half.
                 let found = divide(&a, &b).settle();
+                scaled += scaled_where_they_are(&left, &right, &found);
                 let (quotient, rest) = a.abs().divide_int(&b.abs(), false).unwrap_or_default();
                 if digit_count(&quotient) > DIGITS {
                     let up = match rest.add(&rest).compare(&b.abs()) {
@@ -1575,6 +1605,7 @@ mod tests {
             }
         }
         assert!(grown > 2000 && quick > 150, "{grown} grew, {quick} of the powers the quick way");
+        assert!(scaled > 100, "{scaled} scaled where they are");
     }
 
     // trace: D14, D254. What a power may take is never guessed too low, nor far too high.

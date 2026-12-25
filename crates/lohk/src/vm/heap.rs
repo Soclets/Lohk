@@ -448,6 +448,26 @@ impl Heap {
         Ok(None)
     }
 
+    /// trace: D254, Building rule 5. Changes a grown number where it is, when nothing else holds it; false when it can't.
+    ///
+    /// # Errors
+    ///
+    /// Fails when what it becomes takes the script past its cap (D14).
+    pub fn change_grown(&mut self, handle: u64, change: impl FnOnce(&mut crate::big::Big)) -> Result<bool, HeapError> {
+        let Some(entry) = self.entry_mut(handle).filter(|entry| entry.holders == 1) else { return Ok(false) };
+        let Object::Number(boxed) = &mut entry.object else { return Ok(false) };
+        let Number::Grown(value) = boxed.as_mut() else { return Ok(false) };
+        let old_size = value.size();
+        change(value);
+        let new_size = value.size();
+        if new_size >= old_size {
+            self.charge(new_size - old_size)?;
+        } else {
+            self.refund(old_size - new_size);
+        }
+        Ok(true)
+    }
+
     /// The number a handle leads to.
     ///
     /// # Errors

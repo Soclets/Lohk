@@ -50,7 +50,8 @@ const TEN_RECIPROCALS: [(u64, u32, u64); 20] = {
 
 /// `(high × 2^64 + low) ÷ divisor` and what's left, for a divisor with its top bit set, `reciprocal` from it, and
 /// `high` below it (Möller and Granlund's algorithm 4).
-fn divide_two_by_one(high: u64, low: u64, divisor: u64, reciprocal: u64) -> (u64, u64) {
+#[inline]
+pub(crate) fn divide_two_by_one(high: u64, low: u64, divisor: u64, reciprocal: u64) -> (u64, u64) {
     let estimate = (u128::from(reciprocal) * u128::from(high))
         .wrapping_add((u128::from(high) << 64) | u128::from(low))
         .wrapping_add(1 << 64);
