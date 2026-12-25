@@ -1,0 +1,14 @@
+// Purpose: loops over a list of `BinRat`s. A list of 1,000 of them is summed `rounds` times.
+proc run(rounds : Int) -> BinRat
+    mut values <- {}
+    for i from 1 to 1000
+        values |> add((i as BinRat) * 0.5)
+    end
+    mut total <- 0.0
+    for unused round from 1 to rounds
+        for_each value in values
+            total <- total + value
+        end
+    end
+    return total
+end

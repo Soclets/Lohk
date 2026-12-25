@@ -1,5 +1,5 @@
 [package]
-name = "wax-bench"
+name = "lohk-bench"
 edition.workspace = true
 version.workspace = true
 rust-version.workspace = true
@@ -10,12 +10,12 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-wax = { package = "wax-lang", path = "../crates/wax" }
+lohk = { package = "lohk", path = "../crates/lohk" }
 
 [[bin]]
-name = "wax-bench"
+name = "lohk-bench"
 path = "src/main.rs"
 
 [[bin]]
-name = "wax-dump"
+name = "lohk-dump"
 path = "src/dump.rs"

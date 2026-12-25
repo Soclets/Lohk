@@ -1,13 +1,13 @@
-//! Wax's benchmark host: runs the benchmarks of D57 by the rules of D58, and writes `bench/RESULTS.md`.
+//! Lohk's benchmark host: runs the benchmarks of D57 by the rules of D58, and writes `bench/RESULTS.md`.
 //!
 //! ```text
-//! wax-bench report [--runs N] [--variant LABEL=PATH]...   run everything and write bench/RESULTS.md
-//! wax-bench wax FILE ARGUMENT WARMUPS RUNS                one benchmark on Wax, as the report runs it
-//! wax-bench patrol COUNT ROUNDS                            the patrolling-scripts benchmark on Wax
-//! wax-bench pandemic FILE DAYS WARMUPS RUNS               the pandemic simulator on Wax, with its germs' door
-//! wax-bench load FILE                                      load a script and stop
-//! wax-bench lines COUNT                                    load a generated script of about COUNT lines
-//! wax-bench doors COUNT                                    COUNT calls of a Rust door from a script's loop
+//! lohk-bench report [--runs N] [--variant LABEL=PATH]...   run everything and write bench/RESULTS.md
+//! lohk-bench lohk FILE ARGUMENT WARMUPS RUNS                one benchmark on Lohk, as the report runs it
+//! lohk-bench patrol COUNT ROUNDS                            the patrolling-scripts benchmark on Lohk
+//! lohk-bench pandemic FILE DAYS WARMUPS RUNS               the pandemic simulator on Lohk, with its germs' door
+//! lohk-bench load FILE                                      load a script and stop
+//! lohk-bench lines COUNT                                    load a generated script of about COUNT lines
+//! lohk-bench doors COUNT                                    COUNT calls of a Rust door from a script's loop
 //! ```
 //!
 //! Every result is checked for correctness before it's timed (D58): a wrong answer is reported as wrong, never as a
@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use wax::{Argument, Called, Doors, Limits, Pause, Script, TaskId, Value, Wax};
+use lohk::{Argument, Called, Doors, Limits, Lohk, Pause, Script, TaskId, Value};
 
 /// How many files the patrol benchmark signs and loads, each checked once (D169).
 const SIGNED_FILES: usize = 200;
@@ -38,7 +38,7 @@ fn int(value: i64) -> [Argument; 1] {
 
 /// A germ, as the host hands it to the pandemic simulator (D184): how catching it is, the days before symptoms, how
 /// deadly it is, and how many days immunity lasts after it.
-#[derive(Wax, Clone, Debug)]
+#[derive(Lohk, Clone, Debug)]
 pub struct Germ {
     name: String,
     catchiness: f64,
@@ -61,8 +61,8 @@ pub fn germs() -> Vec<Germ> {
     vec![germ("flu", 0.3, 2, 0.002, 365), germ("plague", 0.6, 1, 0.3, 400), germ("cold", 0.25, 1, 0.0, 30)]
 }
 
-/// The germs as a Luau table's items, for the pandemic simulator's Luau driver. `{:?}` writes each float as the
-/// shortest text that reads back as the same float, so Luau gets the same numbers bit for bit (D50).
+/// The germs as a Luau table's items, for the pandemic simulator's Luau driver. `{:?}` writes each `BinRat` as the
+/// shortest text that reads back as the same `BinRat`, so Luau gets the same numbers bit for bit (D50).
 #[must_use]
 pub fn luau_germs() -> String {
     germs()
@@ -81,7 +81,7 @@ pub fn luau_germs() -> String {
 fn shown(value: &Value) -> String {
     match value {
         Value::Int(whole) => whole.to_string(),
-        Value::Float(float) => float.to_string(),
+        Value::BinRat(bin_rat) => bin_rat.to_string(),
         Value::Text(text) => {
             let ending: String = text.chars().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect();
             format!("text {} {ending}", text.len())
@@ -91,7 +91,7 @@ fn shown(value: &Value) -> String {
 }
 
 /// Runs `run(argument)` of a script: once cold, then the warm-ups, then the timed runs.
-fn wax(path: &str, argument: i64, warmups: usize, runs: usize) -> Result<String, String> {
+fn lohk(path: &str, argument: i64, warmups: usize, runs: usize) -> Result<String, String> {
     timed(path, &Doors::new(), argument, warmups, runs, shown)
 }
 
@@ -121,7 +121,7 @@ fn timed(
     let started = Instant::now();
     let mut script = Script::load(path, &source, doors, LIMITS).map_err(|error| error.to_string())?;
     let load = started.elapsed().as_secs_f64();
-    // The same text loaded again with the same doors: Wax keeps what it compiled, so this is the warm load (D58).
+    // The same text loaded again with the same doors: Lohk keeps what it compiled, so this is the warm load (D58).
     let started = Instant::now();
     let again = Script::load(path, &source, doors, LIMITS).map_err(|error| error.to_string())?;
     let load_warm = started.elapsed().as_secs_f64();
@@ -193,11 +193,11 @@ fn patrol(path: &str, count: usize, rounds: usize) -> Result<String, String> {
     }
     let loaded_fresh = started.elapsed().as_secs_f64();
 
-    // trace: D141. Each of those texts built into a `.waxc` of its own first, then each loaded from its bytes.
+    // trace: D141. Each of those texts built into a `.lohkc` of its own first, then each loaded from its bytes.
     let mut files = Vec::with_capacity(count);
     for guard in 0..count {
         let own_text = format!("// guard {guard}\n{source}");
-        files.push(wax::build(&[(path, &own_text)], &doors).map_err(|error| error.to_string())?);
+        files.push(lohk::build(&[(path, &own_text)], &doors).map_err(|error| error.to_string())?);
     }
     let started = Instant::now();
     for bytes in &files {
@@ -216,13 +216,13 @@ fn patrol(path: &str, count: usize, rounds: usize) -> Result<String, String> {
     // trace: D169, D171. Each file signed, then loaded where a signature is required: a file's first load checks its
     // signature, which is timed for reference, apart from loading. Each file is checked once in a run, so every one
     // here is new.
-    let (public, secret) = wax::host::signing::keys_from_seed(&[7; 32]);
+    let (public, secret) = lohk::host::signing::keys_from_seed(&[7; 32]);
     let mut signing_doors = doors.clone();
     signing_doors.require_signature(&public).map_err(|message| message.to_string())?;
     let signed: Vec<Vec<u8>> = files
         .iter()
         .take(SIGNED_FILES)
-        .map(|bytes| wax::host::signing::sign(bytes, &secret, &[1; 32]).map_err(|message| message.to_string()))
+        .map(|bytes| lohk::host::signing::sign(bytes, &secret, &[1; 32]).map_err(|message| message.to_string()))
         .collect::<Result<_, _>>()?;
     let started = Instant::now();
     for bytes in &signed {
@@ -293,7 +293,7 @@ pub fn big_script(lines: usize) -> String {
     for index in 0..lines / PER_PROCEDURE {
         let _ = write!(
             out,
-            "proc work_{index}(n `0`, scale `0.0`) `0`
+            "proc work_{index}(n : Int, scale : BinRat) -> Int
     mut total <- n
     mut items <- {{n, n + 1, n + {index}}}
     for_each item at pos place in items
@@ -306,12 +306,12 @@ pub fn big_script(lines: usize) -> String {
     mut level <- scale
     mut count <- 0
     while count < 3
-        level <- level * 1.5 + (count as `0.0`)
+        level <- level * 1.5 + (count as BinRat)
         count <- count + 1
     end
     label = \"work{{n}}:{{total}}\"
-    items |> add(level as.floor `0`)
-    return total + items.len + (label as `0` ?? {index})
+    items |> add(level as.floor Int)
+    return total + items'len + (label as Int ?? {index})
 end
 
 "
@@ -329,7 +329,7 @@ fn lines(count: usize) -> Result<String, String> {
         // A set of doors of its own each time, so that nothing is reused from the load before.
         let doors = Doors::new();
         let started = Instant::now();
-        Script::load("big.wax", &source, &doors, LIMITS).map_err(|error| error.to_string())?;
+        Script::load("big.lohk", &source, &doors, LIMITS).map_err(|error| error.to_string())?;
         times.push(started.elapsed().as_secs_f64());
         let _ = round;
     }
@@ -351,8 +351,8 @@ fn doors(count: usize) -> Result<String, String> {
             added.fetch_add(amount.wrapping_mul(times).cast_unsigned(), Ordering::Relaxed);
         })
         .map_err(|message| message.to_string())?;
-    let source = "proc run(n `0`)\n    for round from 1 to n\n        damage(round, 2)\n    end\nend\n";
-    let mut script = Script::load("doors.wax", source, &doors, LIMITS).map_err(|error| error.to_string())?;
+    let source = "proc run(n : Int)\n    for round from 1 to n\n        damage(round, 2)\n    end\nend\n";
+    let mut script = Script::load("doors.lohk", source, &doors, LIMITS).map_err(|error| error.to_string())?;
     let count = i64::try_from(count).map_err(|_| "too many calls".to_owned())?;
     let mut best = f64::MAX;
     for _ in 0..7 {
@@ -371,8 +371,8 @@ fn main() -> ExitCode {
     let text: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let number = |text: &str| text.parse::<usize>().unwrap_or(0);
     let outcome = match text.as_slice() {
-        ["wax", path, argument, warmups, runs] => {
-            wax(path, argument.parse().unwrap_or(0), number(warmups), number(runs))
+        ["lohk", path, argument, warmups, runs] => {
+            lohk(path, argument.parse().unwrap_or(0), number(warmups), number(runs))
         }
         ["patrol", path, count, rounds] => patrol(path, number(count), number(rounds)),
         // The pandemic simulator loaded with its germs' door and nothing run, for its cold load.
@@ -398,7 +398,7 @@ fn main() -> ExitCode {
         ["lines", count] => lines(number(count)),
         ["doors", count] => doors(number(count)),
         ["report", options @ ..] => report::report(options),
-        _ => Err("usage: wax-bench report | wax FILE ARGUMENT WARMUPS RUNS | patrol FILE COUNT ROUNDS | pandemic FILE DAYS WARMUPS RUNS | load FILE | lines COUNT | doors COUNT".to_owned()),
+        _ => Err("usage: lohk-bench report | lohk FILE ARGUMENT WARMUPS RUNS | patrol FILE COUNT ROUNDS | pandemic FILE DAYS WARMUPS RUNS | load FILE | lines COUNT | doors COUNT".to_owned()),
     };
     match outcome {
         Ok(out) => {

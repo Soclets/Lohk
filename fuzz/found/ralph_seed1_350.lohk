@@ -1,0 +1,34 @@
+proc check_0(level1 : Int) -> Text
+    mut hp2 <- 17
+    show_msg("level1: {level1}")
+    hp2 <- hp2
+    return "Mia"
+end // a note
+mut count3 <- (((true and true)) as Text)
+mut hp4 <- 77233
+flag5 = hp4
+show_msg("flag5: {flag5}")
+hp4 <- hp4 * hp4
+speed6 = false
+mut flag7 <- 19
+mut gold8 <- 0
+while gold8 < 3
+    if true
+        mut hp9 <- "got: {speed6} = {flag7} {speed6} "
+        hp9 <- hp9
+        count3 <- "= {count3} "
+    end
+    gold8 <- _ + 1
+end
+mut total10 <- speed6
+total10 <- speed6
+mut bag12 <- 0
+while bag12 < 0
+    mut hp13 <- gold8 not_eq (bag12 * 13)
+    hp13 <- hp13
+end
+mut hp14 <- "{flag7} {total10} value {bag12} "
+bag12 <- bag12 * bag12
+hp4 <- hp4 * (hp4 * flag7)
+flag7 <- flag7 + 16
+hp14 <- hp14

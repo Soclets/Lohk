@@ -1,4 +1,4 @@
-//! Making random Wax scripts from the decisions and the standard, never from the interpreter's own source
+//! Making random Lohk scripts from the decisions and the standard, never from the interpreter's own source
 //! (Building rule 6). A generated script is meant to pass checking, so that it reaches the VM; what it does there
 //! may still stop on a failed check, a limit or a crash, all of which a host must survive.
 
@@ -46,7 +46,7 @@ impl Random {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Int,
-    Float,
+    BinRat,
     Bool,
     Text,
     IntList,
@@ -76,26 +76,26 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// The type as a script writes it: the plainest value of its kind in backticks, or its names alone (D245, D247).
+    /// The type as a script writes it, by its name (D262).
     fn written(self) -> &'static str {
         match self {
-            Kind::Int => "`0`",
-            Kind::Float => "`0.0`",
-            Kind::Bool => "`false`",
-            Kind::Text => "`\"\"`",
-            Kind::IntList => "`{0}`",
-            Kind::TextList => "`{\"\"}`",
-            Kind::Dict => "`{\"\": 0}`",
+            Kind::Int => "Int",
+            Kind::BinRat => "BinRat",
+            Kind::Bool => "Bool",
+            Kind::Text => "Text",
+            Kind::IntList => "List<Int>",
+            Kind::TextList => "List<Text>",
+            Kind::Dict => "Dict<key: Text, value: Int>",
             Kind::Record => "Hero",
             Kind::Event => "Event",
-            Kind::Maybe => "`Maybe<0>`",
+            Kind::Maybe => "Maybe<Int>",
             Kind::Spot => "Spot",
             Kind::Pack => "Pack",
-            Kind::Grid => "`{{0}}`",
-            Kind::Packs => "{Pack}",
+            Kind::Grid => "List<List<Int>>",
+            Kind::Packs => "List<Pack>",
             Kind::Crate => "Crate",
             Kind::Tree => "Tree",
-            Kind::Spots => "{Spot}",
+            Kind::Spots => "List<Spot>",
         }
     }
 }
@@ -120,12 +120,12 @@ struct ProcedureInfo {
     pauses: bool,
 }
 
-/// What the generator may use: everything, or only what Wax shares with Unio (D19), for comparing with Ralph.
+/// What the generator may use: everything, or only what Lohk shares with Unio (D19), for comparing with Ralph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dialect {
-    /// Everything Wax has.
-    Wax,
-    /// What Unio's oracle, Ralph, has built so far of what Wax shares with Unio: numbers, text, `if`, `while`,
+    /// Everything Lohk has.
+    Lohk,
+    /// What Unio's oracle, Ralph, has built so far of what Lohk shares with Unio: numbers, text, `if`, `while`,
     /// procedures, maths and converting. Lists and `for_each` are shared too, but Ralph doesn't run them yet.
     Ralph,
 }
@@ -170,8 +170,8 @@ impl Generator {
         }
     }
 
-    fn wax(&self) -> bool {
-        self.dialect == Dialect::Wax
+    fn lohk(&self) -> bool {
+        self.dialect == Dialect::Lohk
     }
 
     /// Writes a line, now and then with a comment on the line before it or after its statement (D63). A comment
@@ -203,9 +203,9 @@ impl Generator {
         }
     }
 
-    /// Closes a block with `end`, now and then with its checked note in Wax's own dialect (D102).
+    /// Closes a block with `end`, now and then with its checked note in Lohk's own dialect (D102).
     fn end(&mut self, note: &str) {
-        if self.wax() && self.random.chance(1, 4) {
+        if self.lohk() && self.random.chance(1, 4) {
             self.line(&format!("end \\\\ {note}"));
         } else {
             self.line("end");
@@ -227,11 +227,11 @@ impl Generator {
     }
 
     fn kinds(&self) -> Vec<Kind> {
-        if self.wax() {
+        if self.lohk() {
             vec![
                 Kind::Int,
                 Kind::Int,
-                Kind::Float,
+                Kind::BinRat,
                 Kind::Bool,
                 Kind::Text,
                 Kind::IntList,
@@ -295,8 +295,8 @@ impl Generator {
     // ---- values ----
 
     fn int_literal(&mut self) -> String {
-        // Ralph doesn't read the biggest and smallest `Int`s yet, so they're left to Wax's own scripts.
-        let first = if self.wax() { 0 } else { 2 };
+        // Ralph doesn't read the biggest and smallest `Int`s yet, so they're left to Lohk's own scripts.
+        let first = if self.lohk() { 0 } else { 2 };
         match first + self.random.below(12 - first) {
             0 => "9223372036854775807".to_owned(),
             1 => "-9223372036854775808".to_owned(),
@@ -307,7 +307,7 @@ impl Generator {
         }
     }
 
-    fn float_literal(&mut self) -> String {
+    fn bin_rat_literal(&mut self) -> String {
         const EXACT: [&str; 8] = ["0.0", "0.5", "1.0", "2.0", "0.25", "7.0", "100.0", "1.5"];
         const INEXACT: [&str; 5] = ["~0.1", "~0.2", "~3.3", "~0.7", "~1.1"];
         let literal = if self.random.chance(2, 3) {
@@ -319,16 +319,16 @@ impl Generator {
     }
 
     fn text_literal(&mut self) -> String {
-        // Wax's own dialect now and then writes text beyond plain English characters, where a grapheme is more
+        // Lohk's own dialect now and then writes text beyond plain English characters, where a grapheme is more
         // than a byte (D66), and a quote or a backslash made literal (D63).
-        if self.wax() && self.random.chance(1, 6) {
+        if self.lohk() && self.random.chance(1, 6) {
             let text = self.random.pick(&["héllo", "👍🏽 ok", "e\u{301}a", "日本", "a \\\"b\\\" c", "back\\\\slash"]);
             return format!("\"{}\"", text.copied().unwrap_or("x"));
         }
         format!("\"{}\"", self.random.pick(&TEXTS).copied().unwrap_or("x"))
     }
 
-    /// A call to one of the generic procedures or methods every script in Wax's dialect has, giving `kind`.
+    /// A call to one of the generic procedures or methods every script in Lohk's dialect has, giving `kind`.
     fn generic_call(&mut self, kind: Kind, level: usize) -> Option<String> {
         let inner = level.saturating_sub(1);
         // trace: D164. A method of the script's records and `one_of`, on a variable of the type.
@@ -363,13 +363,13 @@ impl Generator {
             return Some(format!("(Holder{{held: {}}} |> get)", self.value(kind, inner)));
         }
         // trace: D218, D221. A unit to be filled in, worked out from the arguments, measured back.
-        if kind == Kind::Float && self.random.chance(1, 4) {
-            let (a, b) = (self.float_literal(), self.float_literal());
+        if kind == Kind::BinRat && self.random.chance(1, 4) {
+            let (a, b) = (self.bin_rat_literal(), self.bin_rat_literal());
             let unit = *self.random.pick(&["secs", "px", "degs", "ms"]).unwrap_or(&"secs");
             return Some(format!("(unit_max({a} {unit}, {b} {unit}) to {unit})"));
         }
         // trace: D166. A generic whose type parameter requires a `Number`.
-        if matches!(kind, Kind::Int | Kind::Float) && self.random.chance(1, 3) {
+        if matches!(kind, Kind::Int | Kind::BinRat) && self.random.chance(1, 3) {
             return Some(format!("generic_bigger({}, {})", self.value(kind, inner), self.value(kind, inner)));
         }
         Some(match kind {
@@ -399,7 +399,7 @@ impl Generator {
         }
         // trace: D161. Now and then a call to one of the script's generic procedures, filled in with this kind.
         if !simple
-            && self.wax()
+            && self.lohk()
             && self.random.chance(1, 14)
             && let Some(call) = self.generic_call(kind, level)
         {
@@ -410,14 +410,14 @@ impl Generator {
                 if simple {
                     return self.int_literal();
                 }
-                if self.wax() && self.random.chance(1, 10) {
+                if self.lohk() && self.random.chance(1, 10) {
                     return self.measured(Kind::Int);
                 }
-                if self.wax() && self.random.chance(1, 12) {
+                if self.lohk() && self.random.chance(1, 12) {
                     return self.big_number(Kind::Int);
                 }
                 // The maths built-ins and `**` on `Int`s (D107, D108).
-                if self.wax() && self.random.chance(1, 8) {
+                if self.lohk() && self.random.chance(1, 8) {
                     let a = self.operand(Kind::Int, level - 1);
                     // The second value is made only where it's written, so a name it reads is really read.
                     return match self.random.below(5) {
@@ -440,7 +440,7 @@ impl Generator {
                             self.operand(Kind::Int, level - 1)
                         )
                     }
-                    3 if self.wax() => {
+                    3 if self.lohk() => {
                         let operator = *self
                             .random
                             .pick(&["div.floor", "div.trunc", "rem.floor", "rem.trunc", "/"])
@@ -452,15 +452,15 @@ impl Generator {
                         )
                     }
                     // A text's length, in graphemes, code points or bytes (D65, D66).
-                    4 if self.wax() && self.random.chance(1, 3) => match self.read_name(Kind::Text) {
+                    4 if self.lohk() && self.random.chance(1, 3) => match self.read_name(Kind::Text) {
                         Some(text) => {
                             let unit = *self.random.pick(&["", "", ".egc", ".ucp", ".bytes"]).unwrap_or(&"");
-                            format!("{text}.len{unit}")
+                            format!("{text}'len{unit}")
                         }
                         None => self.int_literal(),
                     },
                     4 => match self.read_name(Kind::IntList) {
-                        Some(list) => format!("{list}.len"),
+                        Some(list) => format!("{list}'len"),
                         None => self.int_literal(),
                     },
                     5 => match self.read_name(Kind::IntList) {
@@ -470,79 +470,79 @@ impl Generator {
                         }
                         None => self.int_literal(),
                     },
-                    6 => format!("({} as `0` ?? {})", self.converted(Kind::Text, level), self.int_literal()),
-                    7 if self.wax() => {
+                    6 => format!("({} as Int ?? {})", self.converted(Kind::Text, level), self.int_literal()),
+                    7 if self.lohk() => {
                         let rounding = *self
                             .random
                             .pick(&["floor", "trunc", "ceil", "nearest", "nearest.even"])
                             .unwrap_or(&"floor");
-                        format!("({} as.{rounding} `0`)", self.converted(Kind::Float, level))
+                        format!("({} as.{rounding} Int)", self.converted(Kind::BinRat, level))
                     }
-                    8 if self.wax() => match self.read_name(Kind::Dict) {
+                    8 if self.lohk() => match self.read_name(Kind::Dict) {
                         Some(dict) => {
                             format!("({dict}[key: {}] ?? {})", self.value(Kind::Text, 0), self.int_literal())
                         }
                         None => self.int_literal(),
                     },
-                    9 if self.wax() && self.random.chance(1, 3) => {
+                    9 if self.lohk() && self.random.chance(1, 3) => {
                         // A part of a part, read (D62).
                         if let Some(grid) = self.read_name(Kind::Grid) {
-                            format!("{grid}[pos: 1].len")
+                            format!("{grid}[pos: 1]'len")
                         } else if let Some(pack) = self.read_name(Kind::Pack) {
-                            format!("{pack}.items.len")
+                            format!("{pack}'items'len")
                         } else if let Some(packs) = self.read_name(Kind::Packs) {
-                            format!("{packs}.len")
+                            format!("{packs}'len")
                         } else {
                             self.int_literal()
                         }
                     }
-                    9 if self.wax() => match self.read_name(Kind::Maybe) {
+                    9 if self.lohk() => match self.read_name(Kind::Maybe) {
                         Some(maybe) => format!("({maybe} ?? {})", self.int_literal()),
                         None => match self.read_name(Kind::Spot) {
-                            Some(spot) => format!("{spot}.x"),
+                            Some(spot) => format!("{spot}'x"),
                             None => self.int_literal(),
                         },
                     },
                     _ => self.call_value(Kind::Int, level).unwrap_or_else(|| self.int_literal()),
                 }
             }
-            Kind::Float => {
+            Kind::BinRat => {
                 if simple {
-                    return self.float_literal();
+                    return self.bin_rat_literal();
                 }
-                if self.wax() && self.random.chance(1, 8) {
-                    return self.measured(Kind::Float);
+                if self.lohk() && self.random.chance(1, 8) {
+                    return self.measured(Kind::BinRat);
                 }
-                if self.wax() && self.random.chance(1, 10) {
-                    return self.big_number(Kind::Float);
+                if self.lohk() && self.random.chance(1, 10) {
+                    return self.big_number(Kind::BinRat);
                 }
                 match self.random.below(6) {
                     0..=2 => {
                         let operator = *self.random.pick(&["+", "-", "*", "/"]).unwrap_or(&"+");
                         format!(
                             "{} {operator} {}",
-                            self.operand(Kind::Float, level - 1),
-                            self.operand(Kind::Float, level - 1)
+                            self.operand(Kind::BinRat, level - 1),
+                            self.operand(Kind::BinRat, level - 1)
                         )
                     }
-                    3 => format!("sqrt({})", self.argument(Kind::Float, level)),
-                    4 => format!("({} as `0.0`)", self.converted(Kind::Int, level)),
-                    // The angle built-ins, `lerp`, `**` and `pi` on `Float`s (D108, D109, D114).
-                    5 if self.wax() && self.random.chance(1, 2) => {
+                    3 => format!("sqrt({})", self.argument(Kind::BinRat, level)),
+                    4 => format!("({} as BinRat)", self.converted(Kind::Int, level)),
+                    // The angle built-ins, `lerp`, `**` and `pi` on `BinRat`s (D108, D109, D114).
+                    5 if self.lohk() && self.random.chance(1, 2) => {
                         // Each value is made only where it's written, so a name it reads is really read.
                         let which = self.random.below(8);
-                        let a = if which < 6 { self.argument(Kind::Float, level) } else { String::new() };
-                        let b = if matches!(which, 4 | 5) { self.argument(Kind::Float, level) } else { String::new() };
+                        let a = if which < 6 { self.argument(Kind::BinRat, level) } else { String::new() };
+                        let b = if matches!(which, 4 | 5) { self.argument(Kind::BinRat, level) } else { String::new() };
                         match which {
                             0 => format!("sin({a})"),
                             1 => format!("cos({a})"),
                             2 => format!("tan({a})"),
-                            // trace: D134. On plain numbers these give a plain `Float`.
+                            // trace: D134. On plain numbers these give a plain `BinRat`.
                             3 => format!("asin({a})"),
                             4 => format!("atan2(y: {a}, x: {b})"),
                             5 => format!("lerp({a}, to: {b}, by: 0.5)"),
                             6 => {
-                                let base = self.operand(Kind::Float, level - 1);
+                                let base = self.operand(Kind::BinRat, level - 1);
                                 let base = if base.starts_with('-') { format!("({base})") } else { base };
                                 let power = self.random.pick(&["2.0", "0.5", "-1.0", "3.0"]).copied().unwrap_or("2.0");
                                 format!("{base} ** {power}")
@@ -550,7 +550,7 @@ impl Generator {
                             _ => "pi".to_owned(),
                         }
                     }
-                    _ => self.call_value(Kind::Float, level).unwrap_or_else(|| self.float_literal()),
+                    _ => self.call_value(Kind::BinRat, level).unwrap_or_else(|| self.bin_rat_literal()),
                 }
             }
             Kind::Bool => {
@@ -559,7 +559,7 @@ impl Generator {
                 }
                 match self.random.below(10) {
                     // Two bigger values compared by their contents (D95), or text read as a `Bool` (D101).
-                    8 if self.wax() => {
+                    8 if self.lohk() => {
                         let kind = *self
                             .random
                             .pick(&[
@@ -577,13 +577,13 @@ impl Generator {
                         let right = self.read_name(kind).unwrap_or_else(|| self.value(kind, 1));
                         format!("{} {operator} {}", Self::bracketed(left), Self::bracketed(right))
                     }
-                    9 if self.wax() => {
+                    9 if self.lohk() => {
                         let text =
                             *self.random.pick(&["\"true\"", "\"false\"", "\"yes\"", "\"\""]).unwrap_or(&"\"true\"");
-                        format!("({text} as `false` ?? false)")
+                        format!("({text} as Bool ?? false)")
                     }
-                    // Two texts compared exactly (D64); Unio leaves comparing text open, so only Wax's dialect has it.
-                    7 if self.wax() => {
+                    // Two texts compared exactly (D64); Unio leaves comparing text open, so only Lohk's dialect has it.
+                    7 if self.lohk() => {
                         let operator = if self.random.chance(1, 2) { "eq" } else { "not_eq" };
                         format!(
                             "{} {operator} {}",
@@ -600,12 +600,12 @@ impl Generator {
                             self.operand(Kind::Int, level - 1)
                         )
                     }
-                    3 if self.wax() => {
+                    3 if self.lohk() => {
                         let operator = *self.random.pick(&["<", ">", "at_least", "at_most"]).unwrap_or(&"<");
                         format!(
                             "{} {operator} {}",
-                            self.operand(Kind::Float, level - 1),
-                            self.operand(Kind::Float, level - 1)
+                            self.operand(Kind::BinRat, level - 1),
+                            self.operand(Kind::BinRat, level - 1)
                         )
                     }
                     4 => {
@@ -618,7 +618,7 @@ impl Generator {
                     }
                     5 => format!("not ({})", self.value(Kind::Bool, level - 1)),
                     _ => match self.read_name(Kind::Dict) {
-                        Some(dict) if self.wax() => format!("({dict} |> has(key: {}))", self.value(Kind::Text, 0)),
+                        Some(dict) if self.lohk() => format!("({dict} |> has(key: {}))", self.value(Kind::Text, 0)),
                         _ => "true".to_owned(),
                     },
                 }
@@ -629,12 +629,12 @@ impl Generator {
                 }
                 match self.random.below(6) {
                     2 => {
-                        let from = if self.wax() {
-                            *self.random.pick(&[Kind::Int, Kind::Float, Kind::Bool]).unwrap_or(&Kind::Int)
+                        let from = if self.lohk() {
+                            *self.random.pick(&[Kind::Int, Kind::BinRat, Kind::Bool]).unwrap_or(&Kind::Int)
                         } else {
                             *self.random.pick(&[Kind::Int, Kind::Bool]).unwrap_or(&Kind::Int)
                         };
-                        format!("({} as `\"\"`)", self.converted(from, level))
+                        format!("({} as Text)", self.converted(from, level))
                     }
                     0 | 1 | 3 => self.filled_text(),
                     4 => match self.read_name(Kind::TextList) {
@@ -642,7 +642,7 @@ impl Generator {
                         None => self.text_literal(),
                     },
                     _ => match self.read_name(Kind::Record) {
-                        Some(record) if self.wax() => format!("{record}.name"),
+                        Some(record) if self.lohk() => format!("{record}'name"),
                         _ => self.text_literal(),
                     },
                 }
@@ -653,7 +653,7 @@ impl Generator {
                 format!("{{{}}}", items.join(", "))
             }
             // A text split into its pieces (D65).
-            Kind::TextList if self.wax() && self.random.chance(1, 4) => {
+            Kind::TextList if self.lohk() && self.random.chance(1, 4) => {
                 let text = match self.read_name(Kind::Text) {
                     Some(text) => text,
                     None => "\"a b  c\"".to_owned(),
@@ -727,7 +727,7 @@ impl Generator {
                 format!(
                     "Spot{{x: {}, y: {}}}",
                     self.value(Kind::Int, level.saturating_sub(1)),
-                    self.value(Kind::Float, level.saturating_sub(1))
+                    self.value(Kind::BinRat, level.saturating_sub(1))
                 )
             }
             Kind::Maybe => {
@@ -755,7 +755,7 @@ impl Generator {
                 _ => format!("({a} secs) to secs"),
             };
         }
-        let (x, y) = (self.float_literal(), self.float_literal());
+        let (x, y) = (self.bin_rat_literal(), self.bin_rat_literal());
         match self.random.below(9) {
             0 => format!("({x} secs - {y} ms) to secs"),
             1 => format!("({x} px per secs * {y} secs) to px"),
@@ -805,14 +805,14 @@ impl Generator {
             if digits.trim_start_matches('-').bytes().all(|digit| digit.is_ascii_digit()) && random.chance(1, 2) {
                 format!("({digits})")
             } else {
-                format!("(\"{digits}\" as `0` ?? 0)")
+                format!("(\"{digits}\" as Int ?? 0)")
             }
         };
         let decimal = |random: &mut Random| {
             if random.chance(1, 3) {
                 format!("exactly {}", pick(random, &["4.99", "0.1", "10.00", "0", "2.25"]))
             } else {
-                format!("(\"{}\" as `exactly 0.0` ?? 0.0)", pick(random, &DECIMALS))
+                format!("(\"{}\" as Decimal ?? 0.0)", pick(random, &DECIMALS))
             }
         };
         let exact = |random: &mut Random| format!("huge_decimal(\"{}\")", pick(random, &DECIMALS));
@@ -824,26 +824,26 @@ impl Generator {
             return match self.random.below(8) {
                 0 => format!("({h1} * {h2} + 5)"),
                 1 => format!("({h1} div.floor {h2})"),
-                2 => format!("(({d1} * {d2}) as.floor `0`)"),
-                3 => format!("(sqrt({e1} * {e1}) as.nearest `0`)"),
-                4 => format!("(({e1} rem.trunc {e2}) as.trunc `0`)"),
+                2 => format!("(({d1} * {d2}) as.floor Int)"),
+                3 => format!("(sqrt({e1} * {e1}) as.nearest Int)"),
+                4 => format!("(({e1} rem.trunc {e2}) as.trunc Int)"),
                 5 => format!("(({h1} * 1 secs + 500 ms) to ms)"),
-                6 => format!("(((exactly 1.5 px + exactly 0.25 px * {power}) to px) as.ceil `0`)"),
+                6 => format!("(((exactly 1.5 px + exactly 0.25 px * {power}) to px) as.ceil Int)"),
                 _ => format!("({h1} ** {power} rem.floor 1000)"),
             };
         }
         match self.random.below(8) {
-            0 => format!("(({d1} / {d2} + 0.5) as `0.0` ?? 0.0)"),
-            1 => format!("(lerp({d1}, to: {d2}, by: 0.25) as `0.0` ?? 0.0)"),
-            2 => format!("((abs({e1} - {e2}) + min({e1}, 2.5)) as `0.0` ?? 0.0)"),
+            0 => format!("(({d1} / {d2} + 0.5) as BinRat ?? 0.0)"),
+            1 => format!("(lerp({d1}, to: {d2}, by: 0.25) as BinRat ?? 0.0)"),
+            2 => format!("((abs({e1} - {e2}) + min({e1}, 2.5)) as BinRat ?? 0.0)"),
             3 => {
                 let way = if self.random.chance(1, 2) { "shown" } else { "nearest" };
-                format!("(({} as.{way} `exactly 0.0`) as `0.0` ?? 0.0)", self.float_literal())
+                format!("(({} as.{way} Decimal) as BinRat ?? 0.0)", self.bin_rat_literal())
             }
-            4 => format!("((sqrt({d1}) ** {}) as `0.0` ?? 0.0)", power % 5),
-            5 => format!("(({e1} * {e2} - {h1}) as `0.0` ?? 0.0)"),
-            6 => "(((exactly 4.99 secs / exactly 2 secs) + exactly 0.5) as `0.0` ?? 0.0)".to_owned(),
-            _ => format!("(clamp({d1}, low: 0.0, high: 9.99) as `0.0` ?? 0.0)"),
+            4 => format!("((sqrt({d1}) ** {}) as BinRat ?? 0.0)", power % 5),
+            5 => format!("(({e1} * {e2} - {h1}) as BinRat ?? 0.0)"),
+            6 => "(((exactly 4.99 secs / exactly 2 secs) + exactly 0.5) as BinRat ?? 0.0)".to_owned(),
+            _ => format!("(clamp({d1}, low: 0.0, high: 9.99) as BinRat ?? 0.0)"),
         }
     }
 
@@ -879,19 +879,19 @@ impl Generator {
         }
     }
 
-    /// Text with names that exist filled into its braces (D75, D77): in Wax's own dialect a name may be followed by
+    /// Text with names that exist filled into its braces (D75, D77): in Lohk's own dialect a name may be followed by
     /// its fields and facts, or be any value at all, shown as it's written (D28, D100); Unio's braces hold only a
     /// plain number, `Bool` or text's name (Unio D200, D202).
     fn filled_text(&mut self) -> String {
         let mut text = String::from("\"");
         for _ in 0..=self.random.below(3) {
             text.push_str(self.random.pick(&["value ", "is ", "", "got: ", "= ", "\\{x} "]).copied().unwrap_or(""));
-            let kinds: &[Kind] = if self.wax() {
+            let kinds: &[Kind] = if self.lohk() {
                 &[
                     Kind::Int,
                     Kind::Text,
                     Kind::Bool,
-                    Kind::Float,
+                    Kind::BinRat,
                     Kind::IntList,
                     Kind::Record,
                     Kind::Dict,
@@ -906,12 +906,12 @@ impl Generator {
             if let Some(name) = self.read_name(kind) {
                 match kind {
                     Kind::IntList if self.random.chance(1, 2) => {
-                        let _ = write!(text, "{{{name}.len}} ");
+                        let _ = write!(text, "{{{name}'len}} ");
                     }
                     Kind::Record if self.random.chance(1, 2) => {
-                        let _ = write!(text, "{{{name}.hp}} ");
+                        let _ = write!(text, "{{{name}'hp}} ");
                     }
-                    Kind::Float if self.random.chance(1, 3) => {
+                    Kind::BinRat if self.random.chance(1, 3) => {
                         let _ = write!(text, "{{{name}, places: {}}} ", self.random.below(4));
                     }
                     _ => {
@@ -919,7 +919,7 @@ impl Generator {
                     }
                 }
             }
-            if self.wax() && self.random.chance(1, 8) {
+            if self.lohk() && self.random.chance(1, 8) {
                 text.push_str(self.random.pick(&["{newln}", "{tab}"]).copied().unwrap_or(""));
             }
         }
@@ -969,18 +969,18 @@ impl Generator {
 
     fn show(&mut self, kind: Kind, name: &str) -> String {
         match kind {
-            // trace: D100. Every value shows as it's written in Wax.
-            _ if self.wax() && self.random.chance(1, 2) => format!("show_msg(\"{name}: {{{name}}}\")"),
+            // trace: D100. Every value shows as it's written in Lohk.
+            _ if self.lohk() && self.random.chance(1, 2) => format!("show_msg(\"{name}: {{{name}}}\")"),
             Kind::IntList | Kind::TextList | Kind::Dict | Kind::Grid | Kind::Packs | Kind::Spots => {
-                format!("show_msg(\"{name} has {{{name}.len}}\")")
+                format!("show_msg(\"{name} has {{{name}'len}}\")")
             }
             Kind::Pack => {
-                format!("show_msg(\"{name}: {{{name}.items.len}} {{{name}.tags.len}} {{{name}.stock.len}}\")")
+                format!("show_msg(\"{name}: {{{name}'items'len}} {{{name}'tags'len}} {{{name}'stock'len}}\")")
             }
-            Kind::Crate => format!("show_msg(\"{name}: {{{name}.pack.items.len}} {{{name}.spot.x}}\")"),
-            Kind::Record => format!("show_msg(\"{name}: {{{name}.name}} {{{name}.hp}}\")"),
-            Kind::Spot => format!("show_msg(\"{name}: {{{name}.x}} {{{name}.y}}\")"),
-            Kind::Int | Kind::Bool | Kind::Text | Kind::Float | Kind::Tree | Kind::Event | Kind::Maybe => {
+            Kind::Crate => format!("show_msg(\"{name}: {{{name}'pack'items'len}} {{{name}'spot'x}}\")"),
+            Kind::Record => format!("show_msg(\"{name}: {{{name}'name}} {{{name}'hp}}\")"),
+            Kind::Spot => format!("show_msg(\"{name}: {{{name}'x}} {{{name}'y}}\")"),
+            Kind::Int | Kind::Bool | Kind::Text | Kind::BinRat | Kind::Tree | Kind::Event | Kind::Maybe => {
                 format!("show_msg(\"{name}: {{{name}}}\")")
             }
         }
@@ -997,12 +997,12 @@ impl Generator {
         // A range that starts past its end is a failed check, so the one starting past the outer place stops
         // `before:` one past the list's length, which is empty when there's nothing left.
         let range = match self.random.below(3) {
-            0 => format!("from {outer} + 1 before {spots}.len + 1"),
-            1 => format!("from 1 to {spots}.len"),
-            _ => format!("from {outer} to {spots}.len"),
+            0 => format!("from {outer} + 1 before {spots}'len + 1"),
+            1 => format!("from 1 to {spots}'len"),
+            _ => format!("from {outer} to {spots}'len"),
         };
         // trace: D172. Counting is `for`.
-        self.line(&format!("for {outer} from 1 to {spots}.len"));
+        self.line(&format!("for {outer} from 1 to {spots}'len"));
         self.depth += 1;
         self.line(&format!("for {inner} {range}"));
         self.depth += 1;
@@ -1013,7 +1013,7 @@ impl Generator {
             _ => "offset: 0".to_owned(),
         };
         // Both loop names are read, as D61 asks, by reaching items with them.
-        self.line(&format!("{spots}[pos: {inner}].x <- {spots}[pos: {outer}].x + 1"));
+        self.line(&format!("{spots}[pos: {inner}]'x <- {spots}[pos: {outer}]'x + 1"));
         let mut kept: Vec<(String, bool)> = Vec::new();
         for _ in 0..self.random.below(6) + 2 {
             let whole = self.random.chance(1, 2);
@@ -1065,7 +1065,7 @@ impl Generator {
         let spot = self.fresh();
         self.line(&format!("for_each {spot} in {spots}"));
         self.depth += 1;
-        self.line(&format!("show_msg(\"{{{spot}.x}} {{{spot}.y}}\")"));
+        self.line(&format!("show_msg(\"{{{spot}'x}} {{{spot}'y}}\")"));
         self.depth -= 1;
         self.end("for_each");
     }
@@ -1085,17 +1085,17 @@ impl Generator {
         {
             let line = match self.random.below(5) {
                 // trace: D147. `_` is the part's own value, read through the way the change takes.
-                0 if self.random.chance(1, 2) => format!("{held}.spot.x <- _ + ({})", self.value(Kind::Int, 1)),
-                0 => format!("{held}.spot.x <- {}", self.value(Kind::Int, 1)),
-                1 => format!("{held}.pack.items |> add({})", self.value(Kind::Int, 1)),
+                0 if self.random.chance(1, 2) => format!("{held}'spot'x <- _ + ({})", self.value(Kind::Int, 1)),
+                0 => format!("{held}'spot'x <- {}", self.value(Kind::Int, 1)),
+                1 => format!("{held}'pack'items |> add({})", self.value(Kind::Int, 1)),
                 2 if self.random.chance(1, 2) => format!(
-                    "{held}.pack.stock[key: {}] <- (_ ?? 0) - ({})",
+                    "{held}'pack'stock[key: {}] <- (_ ?? 0) - ({})",
                     self.value(Kind::Text, 0),
                     self.value(Kind::Int, 1)
                 ),
-                2 => format!("{held}.pack.stock[key: {}] <- {}", self.value(Kind::Text, 0), self.value(Kind::Int, 1)),
-                3 => format!("{held}.pack.tags[{}] <- {}", place(self), self.value(Kind::Text, 1)),
-                _ => format!("{held}.pack <- {}", self.value(Kind::Pack, 1)),
+                2 => format!("{held}'pack'stock[key: {}] <- {}", self.value(Kind::Text, 0), self.value(Kind::Int, 1)),
+                3 => format!("{held}'pack'tags[{}] <- {}", place(self), self.value(Kind::Text, 1)),
+                _ => format!("{held}'pack <- {}", self.value(Kind::Pack, 1)),
             };
             self.line(&line);
             return;
@@ -1115,14 +1115,14 @@ impl Generator {
         };
         let line = match (pack_way, grid) {
             (Some(way), grid) if grid.is_none() || self.random.chance(2, 3) => match self.random.below(8) {
-                0 => format!("{way}.items |> add({})", self.value(Kind::Int, 1)),
-                1 => format!("{way}.items[{}] <- {}", place(self), self.value(Kind::Int, 1)),
-                2 => format!("{way}.items |> remove({})", place(self)),
-                3 => format!("{way}.tags |> add({})", self.value(Kind::Text, 1)),
-                4 => format!("{way}.tags[{}] <- {}", place(self), self.value(Kind::Text, 1)),
-                5 => format!("{way}.stock[key: {}] <- {}", self.value(Kind::Text, 0), self.value(Kind::Int, 1)),
-                6 => format!("{way}.stock |> remove(key: {}) ?? ignore", self.value(Kind::Text, 0)),
-                _ => format!("{way}.items |> add({}, {})", self.value(Kind::Int, 1), place(self)),
+                0 => format!("{way}'items |> add({})", self.value(Kind::Int, 1)),
+                1 => format!("{way}'items[{}] <- {}", place(self), self.value(Kind::Int, 1)),
+                2 => format!("{way}'items |> remove({})", place(self)),
+                3 => format!("{way}'tags |> add({})", self.value(Kind::Text, 1)),
+                4 => format!("{way}'tags[{}] <- {}", place(self), self.value(Kind::Text, 1)),
+                5 => format!("{way}'stock[key: {}] <- {}", self.value(Kind::Text, 0), self.value(Kind::Int, 1)),
+                6 => format!("{way}'stock |> remove(key: {}) ?? ignore", self.value(Kind::Text, 0)),
+                _ => format!("{way}'items |> add({}, {})", self.value(Kind::Int, 1), place(self)),
             },
             (_, Some(grid)) => match self.random.below(4) {
                 0 => format!("{grid}[{}] |> add({})", place(self), self.value(Kind::Int, 1)),
@@ -1189,7 +1189,7 @@ impl Generator {
             }
             _ => {
                 if let Some(held) = self.changeable_name(Kind::Crate) {
-                    self.line(&format!("{held}.spot |> shift({by})"));
+                    self.line(&format!("{held}'spot |> shift({by})"));
                 }
             }
         }
@@ -1253,7 +1253,7 @@ impl Generator {
                 let (marker, symbol) = if mutable { ("mut ", "<-") } else { ("", "=") };
                 // trace: D107, D239. Now and then a ranged number, which checks or pulls back every value landing in it.
                 let limits = match kind {
-                    Kind::Int if self.wax() && self.random.chance(1, 12) => {
+                    Kind::Int if self.lohk() && self.random.chance(1, 12) => {
                         let edges = [
                             "[min.clamp: -50, max.clamp: 50]",
                             "[min: -1000000]",
@@ -1262,7 +1262,7 @@ impl Generator {
                         ];
                         self.random.pick(&edges).copied().unwrap_or("")
                     }
-                    Kind::Float if self.wax() && self.random.chance(1, 12) => "[min.clamp: -2.5, max.clamp: 2.5]",
+                    Kind::BinRat if self.lohk() && self.random.chance(1, 12) => "[min.clamp: -2.5, max.clamp: 2.5]",
                     _ => "",
                 };
                 // trace: D239. Now and then an empty one, whose type comes from the line right after it.
@@ -1271,7 +1271,7 @@ impl Generator {
                     Kind::Dict if mutable => format!("{name}[key: \"first\"] <- {{first}}"),
                     _ => String::new(),
                 };
-                if self.wax() && !first_use.is_empty() && self.random.chance(1, 4) {
+                if self.lohk() && !first_use.is_empty() && self.random.chance(1, 4) {
                     let item = match kind {
                         Kind::TextList => Kind::Text,
                         Kind::Packs => Kind::Pack,
@@ -1301,7 +1301,7 @@ impl Generator {
                 }
             }
             8 | 9 => {
-                let last = if self.wax() { Kind::Float } else { Kind::Int };
+                let last = if self.lohk() { Kind::BinRat } else { Kind::Int };
                 let kind = *self.random.pick(&[Kind::Int, Kind::Text, Kind::Bool, last]).unwrap_or(&Kind::Int);
                 let value = self.value(kind, 2);
                 let name = self.fresh();
@@ -1346,7 +1346,7 @@ impl Generator {
                 self.freeze(&counter, false);
                 self.end("while");
             }
-            13 if nested && self.wax() => {
+            13 if nested && self.lohk() => {
                 let item = self.fresh();
                 let from = self.random.below(5);
                 let range = match self.random.below(4) {
@@ -1369,7 +1369,7 @@ impl Generator {
                 }
             }
             // Going through a text, one grapheme at a time (D66).
-            14 if nested && self.wax() && self.random.chance(1, 5) => {
+            14 if nested && self.lohk() && self.random.chance(1, 5) => {
                 if let Some(text) = self.read_name(Kind::Text) {
                     let item = self.fresh();
                     self.freeze(&text, true);
@@ -1384,7 +1384,7 @@ impl Generator {
                     self.freeze(&text, false);
                 }
             }
-            14 if nested && self.wax() => {
+            14 if nested && self.lohk() => {
                 let text_list = self.random.chance(1, 3);
                 let list_kind = if text_list { Kind::TextList } else { Kind::IntList };
                 if let Some(list) = self.read_name(list_kind) {
@@ -1403,7 +1403,7 @@ impl Generator {
                     self.freeze(&list, false);
                 }
             }
-            15 if self.wax() => {
+            15 if self.lohk() => {
                 let text_list = self.random.chance(1, 3);
                 let list_kind = if text_list { Kind::TextList } else { Kind::IntList };
                 if let Some(list) = self.changeable_name(list_kind) {
@@ -1426,7 +1426,7 @@ impl Generator {
                     }
                 }
             }
-            16 if self.wax() => {
+            16 if self.lohk() => {
                 if let Some(dict) = self.changeable_name(Kind::Dict) {
                     let key = self.value(Kind::Text, 0);
                     if self.random.chance(1, 3) {
@@ -1445,10 +1445,10 @@ impl Generator {
                 }
             }
             // Loops that read and change the fields of a list's records, through places that may be the same item.
-            17 if self.wax() && nested && self.random.chance(1, 3) => self.spots_loops(),
+            17 if self.lohk() && nested && self.random.chance(1, 3) => self.spots_loops(),
             // A change to a part of a part, through fields and places (D62).
-            17 if self.wax() && self.random.chance(1, 2) => self.nested_change(),
-            17 if self.wax() => {
+            17 if self.lohk() && self.random.chance(1, 2) => self.nested_change(),
+            17 if self.lohk() => {
                 if let Some(record) = self.changeable_name(Kind::Record) {
                     let value = self.value(Kind::Int, 1);
                     if self.random.chance(1, 4) {
@@ -1456,25 +1456,25 @@ impl Generator {
                         self.line(&format!("{record} |> heal({value})"));
                     } else if self.random.chance(1, 3) {
                         // trace: D147
-                        self.line(&format!("{record}.hp <- _ * 2 - ({value})"));
+                        self.line(&format!("{record}'hp <- _ * 2 - ({value})"));
                     } else {
-                        self.line(&format!("{record}.hp <- {value}"));
+                        self.line(&format!("{record}'hp <- {value}"));
                     }
                 } else if let Some(spot) = self.changeable_name(Kind::Spot) {
                     if self.random.chance(1, 2) {
                         let value = self.value(Kind::Int, 2);
-                        self.line(&format!("{spot}.x <- {value}"));
+                        self.line(&format!("{spot}'x <- {value}"));
                     } else {
-                        let value = self.value(Kind::Float, 2);
-                        self.line(&format!("{spot}.y <- {value}"));
+                        let value = self.value(Kind::BinRat, 2);
+                        self.line(&format!("{spot}'y <- {value}"));
                     }
                 } else if self.in_procedure.as_ref().is_some_and(|inside| inside.pauses) {
                     let seconds = self.value(Kind::Int, 1);
                     self.line(&format!("wait(seconds: {seconds})"));
                 }
             }
-            22 if self.wax() => self.lending(),
-            18 if self.wax() && nested && !self.visible().any(|name| name.text == "amount") => {
+            22 if self.lohk() => self.lending(),
+            18 if self.lohk() && nested && !self.visible().any(|name| name.text == "amount") => {
                 if let Some(event) = self.read_name(Kind::Event) {
                     self.freeze(&event, true);
                     self.match_event(&event, true);
@@ -1519,10 +1519,10 @@ impl Generator {
                 }
             }
             // trace: D107, D115, D243. A whole number whose limits are past 64 bits.
-            20 if self.wax() && self.random.chance(1, 3) => self.ranged_huge(),
+            20 if self.lohk() && self.random.chance(1, 3) => self.ranged_huge(),
             _ => {
-                let kind = if self.wax() {
-                    *self.random.pick(&[Kind::Int, Kind::Float]).unwrap_or(&Kind::Int)
+                let kind = if self.lohk() {
+                    *self.random.pick(&[Kind::Int, Kind::BinRat]).unwrap_or(&Kind::Int)
                 } else {
                     Kind::Int
                 };
@@ -1550,7 +1550,7 @@ impl Generator {
         let edges = self.random.pick(&EDGES).copied().unwrap_or("");
         let start = self.random.pick(&STARTS).copied().unwrap_or("0");
         let factor = self.random.pick(&["2", "-1000", "9223372036854775807", "0"]).copied().unwrap_or("2");
-        self.line(&format!("mut {name}{edges} <- \"{start}\" as `0` ?? 0"));
+        self.line(&format!("mut {name}{edges} <- \"{start}\" as Int ?? 0"));
         self.line(&format!("{name} <- _ * {factor}"));
         self.line(&format!("show_msg(\"{name}: {{{name}}}\")"));
     }
@@ -1598,7 +1598,7 @@ impl Generator {
         );
         // One procedure in six takes nothing, and so has no brackets (D60).
         let parameter_count = if self.random.chance(1, 6) { 0 } else { self.random.below(3) + 1 };
-        let scalar = [Kind::Int, Kind::Int, if self.wax() { Kind::Float } else { Kind::Int }, Kind::Bool, Kind::Text];
+        let scalar = [Kind::Int, Kind::Int, if self.lohk() { Kind::BinRat } else { Kind::Int }, Kind::Bool, Kind::Text];
         let parameters: Vec<Kind> = (0..parameter_count)
             .map(|_| {
                 if self.random.chance(1, 5) {
@@ -1612,15 +1612,15 @@ impl Generator {
             Some(
                 *self
                     .random
-                    .pick(&[Kind::Int, if self.wax() { Kind::Float } else { Kind::Int }, Kind::Text])
+                    .pick(&[Kind::Int, if self.lohk() { Kind::BinRat } else { Kind::Int }, Kind::Text])
                     .unwrap_or(&Kind::Int),
             )
         } else {
             None
         };
-        let fails = self.wax() && self.random.chance(1, 3);
+        let fails = self.lohk() && self.random.chance(1, 3);
         // A procedure that pauses takes one `Int`, which is what the fuzzer's host calls every procedure with.
-        let pauses = self.wax() && self.random.chance(1, 4);
+        let pauses = self.lohk() && self.random.chance(1, 4);
         let parameters = if pauses { vec![Kind::Int] } else { parameters };
         // A procedure that fails on purpose does so when its first parameter says so, so it takes one.
         let fails = fails && !parameters.is_empty();
@@ -1632,9 +1632,9 @@ impl Generator {
             let parameter = self.fresh();
             header.push_str(if index > 0 { ", " } else { "(" });
             // trace: D229, D247. Each parameter gives its own type, right after it.
-            let typed = format!(" {}", kind.written());
+            let typed = format!(" : {}", kind.written());
             // Now and then a parameter after the first is never read, and says so (D61); the body can't reach it.
-            if index > 0 && self.wax() && self.random.chance(1, 6) {
+            if index > 0 && self.lohk() && self.random.chance(1, 6) {
                 let _ = write!(header, "unused {parameter}{typed}");
                 continue;
             }
@@ -1646,7 +1646,7 @@ impl Generator {
         }
         // trace: D81, D84. The header writes what the procedure gives back and how it can fail.
         if let Some(result) = result {
-            let _ = write!(header, " {}", result.written());
+            let _ = write!(header, " -> {}", result.written());
         }
         if fails {
             header.push_str(" ! {too_low}");
@@ -1669,11 +1669,11 @@ impl Generator {
             let guard_kind = names.first().map_or(Kind::Int, |(_, kind)| *kind);
             let condition = match guard_kind {
                 Kind::Int => format!("{guard} < 3"),
-                Kind::Float => format!("{guard} < 1.0"),
+                Kind::BinRat => format!("{guard} < 1.0"),
                 Kind::Bool => guard.clone(),
                 _ => self.value(Kind::Bool, 1),
             };
-            if matches!(guard_kind, Kind::Int | Kind::Float | Kind::Bool) {
+            if matches!(guard_kind, Kind::Int | Kind::BinRat | Kind::Bool) {
                 self.mark_read(&guard);
             }
             self.line(&format!("if {condition}"));
@@ -1738,13 +1738,13 @@ impl Generator {
     /// A whole script.
     #[must_use]
     pub fn script(mut self) -> String {
-        if self.wax() {
-            self.out.push_str("requirement Powered\n    proc power(of ?Self) `0`\nend\n\nrecord Hero\n    meets {Powered}\n    name `\"\"`\n    hp `0`\n\n    proc power(of_hero Hero) `0`\n        return of_hero.hp div.floor 2 + 1\n    end\n\n    proc renamed(of_hero Hero, new_name `\"\"`) Hero\n        return Hero{name: new_name, hp: of_hero.hp}\n    end\n\n    proc heal(mut of_hero Hero, by `0`)\n        of_hero.hp <- _ + by\n    end\n\n    proc strain(mut of_hero Hero, by `0`) ! {too_low}\n        of_hero.hp <- _ - by\n        if of_hero.hp < 0\n            fail too_low\n        end\n    end\nend\n\nrecord Spot\n    x `0`\n    y `0.0`\n\n    proc size(of_spot Spot) `0`\n        return of_spot.x\n    end\n\n    proc shift(mut of_spot Spot, by `0`)\n        of_spot.x <- _ + by\n    end\nend\n\nrecord Pack\n    items `{0}`\n    tags `{\"\"}`\n    stock `{\"\": 0}`\nend\n\nrecord Crate\n    pack Pack\n    spot Spot\nend\n\none_of Tree\n    leaf\n    node{left Tree, right Tree}\n\n    proc size(of_tree Tree) `0`\n        match of_tree\n            case leaf\n                return 1\n            case node{left, right}\n                return 1 + (left |> size) + (right |> size);\n        end\n    end\nend\n\nproc tree_size(of Tree) `0`\n    match of\n        case leaf\n            return 1\n        case node{left, right}\n            return 1 + tree_size(left) + tree_size(right)\n    end\nend\n\none_of Event\n    idle\n    hurt{amount `0`}\n    healed{amount `0`, by `\"\"`}\nend\n\n");
+        if self.lohk() {
+            self.out.push_str("requirement Powered\n    proc power(of : ?Self) -> Int\nend\n\nrecord Hero\n    meets {Powered}\n    name : Text\n    hp : Int\n\n    proc power(of_hero : Hero) -> Int\n        return of_hero'hp div.floor 2 + 1\n    end\n\n    proc renamed(of_hero : Hero, new_name : Text) -> Hero\n        return Hero{name: new_name, hp: of_hero'hp}\n    end\n\n    proc heal(mut of_hero : Hero, by : Int)\n        of_hero'hp <- _ + by\n    end\n\n    proc strain(mut of_hero : Hero, by : Int) ! {too_low}\n        of_hero'hp <- _ - by\n        if of_hero'hp < 0\n            fail too_low\n        end\n    end\nend\n\nrecord Spot\n    x : Int\n    y : BinRat\n\n    proc size(of_spot : Spot) -> Int\n        return of_spot'x\n    end\n\n    proc shift(mut of_spot : Spot, by : Int)\n        of_spot'x <- _ + by\n    end\nend\n\nrecord Pack\n    items : List<Int>\n    tags : List<Text>\n    stock : Dict<key: Text, value: Int>\nend\n\nrecord Crate\n    pack : Pack\n    spot : Spot\nend\n\none_of Tree\n    leaf\n    node{left : Tree, right : Tree}\n\n    proc size(of_tree : Tree) -> Int\n        match of_tree\n            case leaf\n                return 1\n            case node{left, right}\n                return 1 + (left |> size) + (right |> size);\n        end\n    end\nend\n\nproc tree_size(of : Tree) -> Int\n    match of\n        case leaf\n            return 1\n        case node{left, right}\n            return 1 + tree_size(left) + tree_size(right)\n    end\nend\n\none_of Event\n    idle\n    hurt{amount : Int}\n    healed{amount : Int, by : Text}\nend\n\n");
             // trace: D161. Generic procedures, one calling another, filled in with whatever their calls give.
-            self.out.push_str("proc generic_pick<?Item: any.type>(items {?Item}, fallback ?Item) ?Item\n    for_each item in items\n        return item\n    end\n    return fallback\nend\n\nproc generic_pair<?Item: any.type>(value ?Item) {?Item}\n    return {value, value}\nend\n\nproc generic_first<?Item: any.type>(items {?Item}) Maybe<?Item>\n    for_each item in items\n        return Maybe.some{value: item}\n    end\n    return Maybe.none\nend\n\nproc generic_pairs<?Item: any.type>(value ?Item) {{?Item}}\n    return generic_pair(generic_pair(value))\nend\n\nproc generic_bigger<?Item: Number>(a ?Item, b ?Item) ?Item\n    if a > b\n        return a\n    else\n        return b\n    end\nend\n\nproc generic_power<?Thing: Powered>(thing ?Thing) `0`\n    return thing |> power\nend\n\nproc hero_swap(mut swap_a Hero, mut swap_b Hero)\n    old = swap_a.hp\n    swap_a.hp <- swap_b.hp\n    swap_b.hp <- old\nend\n\nrecord Holder<?T: any.type>\n    held ?T\n\n    proc get(holder Holder<?T>) ?T\n        return holder.held\n    end\nend\n\nproc unit_max<?U: any.unit>(a `0.0 ?U`, b `0.0 ?U`) `0.0 ?U`\n    if a > b\n        return a\n    else\n        return b\n    end\nend\n\n");
+            self.out.push_str("proc generic_pick<?Item: any.type>(items : List<?Item>, fallback : ?Item) -> ?Item\n    for_each item in items\n        return item\n    end\n    return fallback\nend\n\nproc generic_pair<?Item: any.type>(value : ?Item) -> List<?Item>\n    return {value, value}\nend\n\nproc generic_first<?Item: any.type>(items : List<?Item>) -> Maybe<?Item>\n    for_each item in items\n        return Maybe.some{value: item}\n    end\n    return Maybe.none\nend\n\nproc generic_pairs<?Item: any.type>(value : ?Item) -> List<List<?Item>>\n    return generic_pair(generic_pair(value))\nend\n\nproc generic_bigger<?Item: Number>(a : ?Item, b : ?Item) -> ?Item\n    if a > b\n        return a\n    else\n        return b\n    end\nend\n\nproc generic_power<?Thing: Powered>(thing : ?Thing) -> Int\n    return thing |> power\nend\n\nproc hero_swap(mut swap_a : Hero, mut swap_b : Hero)\n    old = swap_a'hp\n    swap_a'hp <- swap_b'hp\n    swap_b'hp <- old\nend\n\nrecord Holder<?T: any.type>\n    held : ?T\n\n    proc get(holder : Holder<?T>) -> ?T\n        return holder'held\n    end\nend\n\nproc unit_max<?U: any.unit>(a : BinRat[unit: ?U], b : BinRat[unit: ?U]) -> BinRat[unit: ?U]\n    if a > b\n        return a\n    else\n        return b\n    end\nend\n\n");
         }
         // trace: D123. Now and then a unit group of the script's own.
-        if self.wax() && self.random.chance(1, 3) {
+        if self.lohk() && self.random.chance(1, 3) {
             self.out.push_str("group.unit coins\n    _::bits base\n    _::stacks = 12 bits\nend\n\n");
             self.coins = true;
         }
@@ -1760,10 +1760,10 @@ impl Generator {
             .filter(|procedure| procedure.fails)
             .map(|procedure| procedure.name.clone())
             .collect();
-        if self.wax() && !failing.is_empty() {
+        if self.lohk() && !failing.is_empty() {
             let _ = write!(
                 self.out,
-                "group.handler low_failed\n    handles {{{}}}\n    _::zero\n        case too_low\n            instead 0\n    end\n    _::with(value `0`)\n        case too_low\n            instead value\n    end \\\\ _::with\n    _::note\n        case too_low\n            show_msg(\"too low\")\n    end\nend\n\n",
+                "group.handler low_failed\n    handles {{{}}}\n    _::zero\n        case too_low\n            instead 0\n    end\n    _::with(value : Int)\n        case too_low\n            instead value\n    end \\\\ _::with\n    _::note\n        case too_low\n            show_msg(\"too low\")\n    end\nend\n\n",
                 failing.join(", ")
             );
             self.handlers = true;
@@ -1777,7 +1777,7 @@ impl Generator {
     }
 }
 
-/// The words and symbols of Wax, for scripts made of nothing but them.
+/// The words and symbols of Lohk, for scripts made of nothing but them.
 pub const VOCABULARY: [&str; 90] = [
     "mut",
     "unused",
@@ -1833,11 +1833,11 @@ pub const VOCABULARY: [&str; 90] = [
     "ask",
     "rand",
     "wait",
-    "`0`",
-    "`0.0`",
-    "`\"\"`",
-    "`{0}`",
-    "`0 secs`",
+    "Int",
+    "BinRat",
+    "Text",
+    "List<Int>",
+    "Int[unit: secs]",
     "Hero",
     "{Hero}",
     "Maybe",
@@ -1872,7 +1872,7 @@ pub const VOCABULARY: [&str; 90] = [
 ];
 
 /// The symbols that sit tight against their neighbours.
-pub const TIGHT: [&str; 13] = ["(", ")", "[", "]", "{", "}", ",", ":", ".", "?", "<", ">", "`"];
+pub const TIGHT: [&str; 14] = ["(", ")", "[", "]", "{", "}", ",", ":", ".", "'", "?", "<", ">", "`"];
 
 /// How many `|>` a line has outside its texts.
 fn pipes_outside_text(line: &str) -> usize {

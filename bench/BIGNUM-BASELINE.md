@@ -1,12 +1,12 @@
 # The big-number speed job's fixed set: the baseline
 
-Run by `wax-bench report --only bignum` at bdb7430, before any arithmetic changed (PROGRESS.md, C42). Purpose: each row is one operation on numbers of one size, over and over, every engine's checksum checked first. Means and least of 10 runs, after 2 warm-ups, each row one process.
+Run by `lohk-bench report --only bignum` at bdb7430, before any arithmetic changed (PROGRESS.md, C42). Purpose: each row is one operation on numbers of one size, over and over, every engine's checksum checked first. Means and least of 10 runs, after 2 warm-ups, each row one process.
 
 ## Setup
 
 - **Machine:** Apple M5, 10 cores, 24 GB.
 - **System:** macOS 27.2.1 (27.2.0).
-- **Wax:** this repository, built by `rustc 1.96.1 (31fca3adb 2026-06-26)`, release profile (optimised, link-time optimisation, one code unit).
+- **Lohk:** this repository, built by `rustc 1.96.1 (31fca3adb 2026-06-26)`, release profile (optimised, link-time optimisation, one code unit).
 - **Luau:** `0.736.0`, its interpreter, with native code generation off (the default of the `luau` command).
 - **LuaJIT:** `LuaJIT 2.1.1787165859 -- Copyright (C) 2005-2026 Mike Pall. https://luajit.org/`, with `-joff` (its interpreter alone, a bar for goal 1 by D142) and without (its JIT on, for reference). It runs the Luau programs as they are, which are plain Lua.
 - **Node:** `v24.16.0`, with `--jitless` (only Ignition, V8's bytecode interpreter) and without (V8's JITs on).
@@ -14,10 +14,10 @@ Run by `wax-bench report --only bignum` at bdb7430, before any arithmetic change
 - **Python:** `Python 3.14.7`, with `gmpy2` `2.3.2` (on GMP), in `target/bench-python`, which `bench/run.sh` makes; Python's `decimal` is on libmpdec `4.0.1`.
 - **How busy the machine was** (load averages over 1, 5 and 15 minutes): `{ 1.58 1.72 1.77 }` before, `{ 1.78 1.84 1.81 }` after. Other sessions were working on this machine during the run.
 - **Runs:** each row is one process; `run` is called once (the first run), twice more to warm up, then 10 times, timed. The warmed-up Node and Java rows warm up 30 times instead; the from-cold Node row not at all.
-- **Peak memory** is the whole process's, as the system reports it. **Load** is how long loading the script takes: inside the process for Wax (cold, then warm, when Wax reuses what it compiled for the same text), and as a whole process that starts, loads and stops for every engine.
-- **Kinds:** Purpose isolates one thing; Normal is written plainly; Ceil is tuned. `Ceil.source` runs the tuned program on the usual build. `Ceil.machine` builds Wax's VM for this exact CPU, `Ceil.program` builds it with a profile of the benchmarks' own run, and `Ceil.machine.program` does both; a script is never compiled for a CPU (D46), so those apply to the VM. Luau, LuaJIT, Node and Java are the installed builds in every kind.
+- **Peak memory** is the whole process's, as the system reports it. **Load** is how long loading the script takes: inside the process for Lohk (cold, then warm, when Lohk reuses what it compiled for the same text), and as a whole process that starts, loads and stops for every engine.
+- **Kinds:** Purpose isolates one thing; Normal is written plainly; Ceil is tuned. `Ceil.source` runs the tuned program on the usual build. `Ceil.machine` builds Lohk's VM for this exact CPU, `Ceil.program` builds it with a profile of the benchmarks' own run, and `Ceil.machine.program` does both; a script is never compiled for a CPU (D46), so those apply to the VM. Luau, LuaJIT, Node and Java are the installed builds in every kind.
 
-| Type | Operation | Digits | Wax mean | Wax least | Python mean | Python least | `gmpy2` mean | Wax's share of Python's time |
+| Type | Operation | Digits | Lohk mean | Lohk least | Python mean | Python least | `gmpy2` mean | Lohk's share of Python's time |
 |---|---|---|---|---|---|---|---|---|
 | `HugeInt` | adding | 18 | 130.14 ms | 126.16 ms | 47.34 ms | 46.77 ms | 60.05 ms | 275% |
 | `HugeInt` | adding | 300 | 111.53 ms | 109.70 ms | 53.54 ms | 52.88 ms | 36.46 ms | 208% |

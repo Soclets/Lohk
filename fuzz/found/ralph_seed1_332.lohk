@@ -1,0 +1,30 @@
+proc mix_0(gold1 : Int, count2 : Int, level3 : Text)
+    mut flag4 <- 9
+    hp5 = 12
+    show_msg("gold1: {gold1}")
+    show_msg("count2: {count2}")
+    show_msg("level3: {level3}")
+    flag4 <- flag4
+    show_msg("hp5: {hp5}")
+end
+proc work_1(total6 : Int, speed7 : Int)
+    show_msg("total6: {total6}")
+    show_msg("speed7: {speed7}")
+end
+proc pick_2(speed8 : Text) -> Int
+    count9 = (true as Text)
+    score10 = 17 not_eq 0
+    show_msg("speed8: {speed8}")
+    show_msg("count9: {count9}")
+    show_msg("score10: {score10}")
+    return 17
+end
+mut flag11 <- pick_2("got: is ")
+flag11 <- _ * 243399
+flag11 <- _ * (flag11 * flag11)
+mut total12 <- "\{x} {flag11} "
+total12 <- "is is {total12} "
+mut count13 <- total12
+if true
+    count13 <- "\{x} value {count13} got: {count13} "
+end

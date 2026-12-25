@@ -465,7 +465,7 @@
     {
       "scope": [
         "keyword",
-        "keyword.control.wax",
+        "keyword.control.lohk",
         "constant.language"
       ],
       "settings": {
@@ -476,7 +476,7 @@
     {
       "scope": [
         "variable",
-        "variable.other.wax",
+        "variable.other.lohk",
         "variable.parameter"
       ],
       "settings": {
@@ -494,7 +494,7 @@
     },
     {
       "scope": [
-        "entity.name.function.member.wax"
+        "entity.name.function.member.lohk"
       ],
       "settings": {
         "foreground": "#d7744c"
@@ -511,7 +511,7 @@
     },
     {
       "scope": [
-        "variable.parameter.label.wax"
+        "variable.parameter.label.lohk"
       ],
       "settings": {
         "foreground": "#8589ce",
@@ -531,7 +531,7 @@
     {
       "scope": [
         "comment",
-        "comment.line.note.wax"
+        "comment.line.note.lohk"
       ],
       "settings": {
         "foreground": "#8f8f8f",
@@ -543,7 +543,7 @@
         "punctuation",
         "keyword.operator",
         "meta.brace",
-        "punctuation.section.embedded.wax"
+        "punctuation.section.embedded.lohk"
       ],
       "settings": {
         "foreground": "#8f8f8f"

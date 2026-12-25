@@ -1,0 +1,21 @@
+proc check_0(bag1 : Int) -> Int
+    return bag1
+end
+if true
+    mut name2 <- check_0(check_0(14))
+    name2 <- name2
+end
+mut name4 <- check_0(15) * (896336 * 12)
+name4 <- _ * name4
+name4 <- _ * (name4 + 19)
+speed5 = check_0(check_0(70056))
+bag6 = check_0(check_0(3))
+mut step7 <- 0
+while step7 < 3
+    mut gold8 <- ((speed5 + step7) as Text)
+    gold8 <- gold8
+    step7 <- _ + 1
+end
+gold9 = false
+mut level10 <- "value {gold9} = {bag6} "
+level10 <- level10

@@ -1,0 +1,44 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:25:21, line 25 column 21
+25 |             name9 = name9 * pick_1();
+   |                     ^^^^^^^^^^^^^^^^
+ what:    the result is too small for a `Whole`
+ when:    -265968452378480294 * 643099
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc pick_1 -> Whole
+    var level2: Whole = 0;
+    while level2 < 3
+        level2 = level2 + 1;
+    end while
+    return 643099;
+end proc pick_1
+
+proc.main
+    if true
+        var note5: Whole = 17 + (13 + 3);
+        if true
+            note5 = note5 + pick_1();
+        end if
+    end if
+    let note7: Whole = 5;
+    if false
+    end if
+    var note8: Bool = true;
+    var name9: Whole = note7 - pick_1();
+    if true
+        var hp11: Whole = 0;
+        while hp11 < 3
+            let name12: Text = "value ";
+            name9 = name9 * pick_1();
+            show_msg("name12: {name12}");
+            hp11 = hp11 + 1;
+        end while
+    end if
+    let note15: Whole = be.Whole("Hello, World!") ?? -92;
+    note8 = (name9 * note7) eq (note15 - note15);
+    note8 = note8;
+end proc.main
+

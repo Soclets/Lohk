@@ -1,0 +1,48 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:34:11, line 34 column 11
+34 |     hp4 = hp4 * (hp4 * flag7);
+   |           ^^^^^^^^^^^^^^^^^^^
+ what:    the result is too big for a `Whole`
+ when:    5964936289 * 113333789491
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc check_0[level1: Whole] -> Text
+    var hp2: Whole = 17;
+    show_msg("level1: {level1}");
+    hp2 = hp2;
+    return "Mia";
+end proc check_0
+
+proc.main
+    var count3: Text = be.Text(true and true);
+    var hp4: Whole = 77233;
+    let flag5: Whole = hp4;
+    show_msg("flag5: {flag5}");
+    hp4 = hp4 * hp4;
+    let speed6: Bool = false;
+    var flag7: Whole = 19;
+    var gold8: Whole = 0;
+    while gold8 < 3
+        if true
+            var hp9: Text = "got: {speed6} = {flag7} {speed6} ";
+            hp9 = hp9;
+            count3 = "= {count3} ";
+        end if
+        gold8 = gold8 + 1;
+    end while
+    var total10: Bool = speed6;
+    total10 = speed6;
+    var bag12: Whole = 0;
+    while bag12 < 0
+        var hp13: Bool = gold8 not_eq (bag12 * 13);
+        hp13 = hp13;
+    end while
+    var hp14: Text = "{flag7} {total10} value {bag12} ";
+    bag12 = bag12 * bag12;
+    hp4 = hp4 * (hp4 * flag7);
+    flag7 = flag7 + 16;
+    hp14 = hp14;
+end proc.main
+

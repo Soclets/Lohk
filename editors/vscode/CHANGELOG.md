@@ -1,5 +1,16 @@
 # Changes
 
+## 0.6.0
+
+- The language is now called Lohk (D279). Scripts end in `.lohk`, and a game's description of its doors in `.d.lohk`.
+- Types go by their names again, after a spaced ` : ` and `->`, as `proc heal(hp : Int) -> Int` (D262), with a number's
+  unit as a label, as `BinRat[unit: secs]` (D265). `Float` is `BinRat` (D266).
+- A part of a value is `goblin'hp`, and `.` only makes something more exact (D263): the dropdown after `'` has fields and
+  facts, and after `.`, narrowings.
+- A comma left out between two items is added as the next one is typed (D271), a comment can follow code inside a bracket
+  (D268), and brackets inside brackets are indented one level deeper each (D269, D270).
+- Big numbers can be split in threes, as `1_000_000` (D255).
+
 ## 0.5.0
 
 - Names and types as Wax writes them now (D237, D239, D245, D247): `=` makes a name for good and `<-` makes and changes

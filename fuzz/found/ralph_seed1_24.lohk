@@ -1,0 +1,45 @@
+proc check_0
+end
+proc check_1(bag1 : Int)
+    show_msg("bag1: {bag1}")
+end
+note2 = true
+show_msg("note2: {note2}")
+mut speed3 <- 0
+while speed3 < 2
+    note4 = " 7" // a note
+    show_msg("note4: {note4}")
+    speed3 <- speed3 + 1
+end
+mut flag5 <- true
+flag6 = speed3
+show_msg("flag6: {flag6}")
+mut score7 <- speed3
+mut name8 <- true
+mut total9 <- ("" as Int ?? 9) at_most (speed3 - speed3)
+score7 <- _ + 712093
+if true
+    speed3 <- speed3 - 16
+    mut total10 <- 0
+    while total10 < 3
+        speed3 <- _ * speed3
+        total10 <- _ + 1
+    end
+end // a note
+score7 <- score7 - (score7 * score7)
+mut name12 <- true
+count13 = speed3
+show_msg("count13: {count13}")
+speed3 <- speed3 * score7
+if true
+    mut note16 <- 0
+    while note16 < 2
+        mut score17 <- note16
+        score17 <- score17
+        note16 <- note16 + 1
+    end
+end
+flag5 <- flag5
+name8 <- name8
+total9 <- total9
+name12 <- name12

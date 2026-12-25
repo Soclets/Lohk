@@ -1,0 +1,45 @@
+proc check_0(bag1 : Bool) -> Text
+    show_msg("bag1: {bag1}")
+    return "42"
+end
+proc check_1(count2 : Int, speed3 : Int) -> Int
+    mut name4 <- "= got: {count2} got: {speed3} "
+    name4 <- name4
+    return 13
+end
+mut note5 <- true
+level6 = true
+level7 = note5
+mut name8 <- " 7"
+mut flag9 <- 9
+flag9 <- flag9 * flag9
+flag9 <- _ + (flag9 * flag9)
+mut step10 <- "Hello, World!"
+name11 = 1
+mut flag12 <- check_1(check_1(10, name11), check_1(5, flag9))
+flag9 <- flag9 * (flag9 - 169956)
+count13 = "Mia"
+show_msg("count13: {count13}")
+speed14 = ((flag12 < flag12) as Text)
+show_msg("speed14: {speed14}")
+mut note15 <- name11 > check_1(0, name11)
+mut gold16 <- level6
+if level7
+    flag12 <- flag12 * (flag9 * flag9)
+end
+score17 = 18 + check_1(name11, 4)
+show_msg("score17: {score17}") // a note
+mut gold18 <- 11
+note15 <- true
+hp19 = "is {name8} = {name11} "
+mut gold20 <- check_1(gold18, 127538)
+flag21 = "42"
+note5 <- note5
+name8 <- name8
+step10 <- step10
+gold16 <- gold16
+gold18 <- gold18
+gold20 <- gold20
+show_msg("note15: {note15}")
+show_msg("hp19: {hp19}")
+show_msg("flag21: {flag21}")

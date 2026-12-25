@@ -1,0 +1,34 @@
+proc pick_1(gold2 : Int, score3 : Int, count4 : Text) -> Int
+    bag5 = "is {gold2} is {count4} "
+    show_msg("bag5: {bag5}")
+    show_msg("score3: {score3}")
+    return 991661
+end
+proc mix_2(count6 : Bool, count7 : Int) -> Int
+    bag8 = 7
+    show_msg("count6: {count6}")
+    show_msg("count7: {count7}")
+    show_msg("bag8: {bag8}")
+    return 6
+end
+mut level11 <- 0
+while level11 < 3
+    mut gold12 <- true
+    gold12 <- gold12
+    level11 <- level11 + 1
+end
+total13 = "Mia"
+show_msg("total13: {total13}")
+level11 <- _ - 848390
+bag14 = mix_2(0 < level11, level11 - 8)
+show_msg("bag14: {bag14}")
+speed15 = 0
+show_msg("speed15: {speed15}")
+level11 <- _ * (level11 * level11)
+level16 = 0
+level11 <- level11 - (level16 * 11)
+mut step17 <- 0
+while step17 < 0
+    step17 <- step17 * (" 7" as Int ?? 7)
+end
+level11 <- level11 * pick_1(step17, step17, "goblin")

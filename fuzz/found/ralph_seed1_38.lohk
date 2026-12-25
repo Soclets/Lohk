@@ -1,0 +1,24 @@
+proc check_0(step1 : Text, total2 : Bool)
+    show_msg("step1: {step1}")
+    show_msg("total2: {total2}")
+end
+proc mix_1(count3 : Bool, gold4 : Text, note5 : Int) -> Int
+    show_msg("count3: {count3}")
+    show_msg("gold4: {gold4}")
+    return note5 * note5
+end
+hp6 = true // a note
+mut hp7 <- -19
+mut score8 <- mix_1(hp6, "x", hp7) * mix_1(hp6, "x", hp7)
+score8 <- _ - mix_1(hp6, " 7", score8)
+mut total9 <- mix_1(true, " 7", 8)
+mut flag11 <- score8 * 9
+score13 = mix_1(true, "= = {flag11} {flag11} ", ("Hello, World!" as Int ?? 0))
+show_msg("score13: {score13}") // a note
+level14 = true
+check_0((level14 as Text), level14)
+hp7 <- hp7 - mix_1(false, "Hello, World!", flag11)
+flag11 <- _ - total9
+step16 = mix_1(hp6, "is = ", 12)
+show_msg("step16: {step16}")
+total9 <- total9

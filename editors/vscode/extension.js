@@ -1,7 +1,7 @@
-// The Wax extension for VS Code (D193): Wax's language server (D7, D199), the Run and Debug buttons (D200, D202),
+// The Lohk extension for VS Code (D193): Lohk's language server (D7, D199), the Run and Debug buttons (D200, D202),
 // the marks on lines where a script can pause (D52), and two suggestions made once each, Auto Save (D197) and Unio's
 // colours (D78). Everything the editor says about a script comes from the language server, which checks it as
-// `wax run` does (D196).
+// `lohk run` does (D196).
 'use strict';
 
 const path = require('path');
@@ -21,7 +21,7 @@ const cursors = new Map();
 
 /** A program that comes with the extension, or the one a setting names. */
 function program(context, setting, name) {
-  const chosen = vscode.workspace.getConfiguration('wax').get(setting);
+  const chosen = vscode.workspace.getConfiguration('lohk').get(setting);
   if (chosen) {
     return chosen;
   }
@@ -42,20 +42,20 @@ function program(context, setting, name) {
   return bundled;
 }
 
-function isWax(document) {
-  return document && document.languageId === 'wax';
+function isLohk(document) {
+  return document && document.languageId === 'lohk';
 }
 
 function sendSettings() {
   if (!client) {
     return;
   }
-  const settings = vscode.workspace.getConfiguration('wax');
+  const settings = vscode.workspace.getConfiguration('lohk');
   // trace: D208. The notes' settings, off by default. D216: Unio's colours under Solarized, on by default, given
-  // by the language server marking Wax's code `unio`, which the extension's defaults for those two themes colour.
+  // by the language server marking Lohk's code `unio`, which the extension's defaults for those two themes colour.
   client.sendNotification('workspace/didChangeConfiguration', {
     settings: {
-      wax: {
+      lohk: {
         typeNotes: settings.get('typeNotes'),
         blockNotes: settings.get('blockNotes'),
         unioColours: settings.get('unioColoursUnderSolarized'),
@@ -66,7 +66,7 @@ function sendSettings() {
 
 /** Tells the language server which line the cursor is on, when it changes (D196, D206, D207). */
 function sendCursor(editor) {
-  if (!client || !editor || !isWax(editor.document)) {
+  if (!client || !editor || !isLohk(editor.document)) {
     return;
   }
   const uri = editor.document.uri.toString();
@@ -75,11 +75,11 @@ function sendCursor(editor) {
     return;
   }
   cursors.set(uri, line);
-  client.sendNotification('wax/cursor', { uri, line });
+  client.sendNotification('lohk/cursor', { uri, line });
 }
 
 function showPauses(decoration, editor) {
-  if (!editor || !isWax(editor.document)) {
+  if (!editor || !isLohk(editor.document)) {
     return;
   }
   const lines = pauses.get(editor.document.uri.toString()) || [];
@@ -93,7 +93,7 @@ function showPauses(decoration, editor) {
 }
 
 function showChanges(decoration, editor) {
-  if (!editor || !isWax(editor.document)) {
+  if (!editor || !isLohk(editor.document)) {
     return;
   }
   const spots = changes.get(editor.document.uri.toString()) || [];
@@ -107,12 +107,12 @@ function showChanges(decoration, editor) {
 }
 
 function showStatus(item, editor) {
-  const text = editor && isWax(editor.document) ? statuses.get(editor.document.uri.toString()) : undefined;
+  const text = editor && isLohk(editor.document) ? statuses.get(editor.document.uri.toString()) : undefined;
   if (!text) {
     item.hide();
     return;
   }
-  item.text = '$(plug) Wax';
+  item.text = '$(plug) Lohk';
   item.tooltip = text;
   item.show();
 }
@@ -122,14 +122,14 @@ async function describedBy(document) {
   if (!client) {
     return null;
   }
-  const info = await client.sendRequest('wax/scriptInfo', { uri: document.uri.toString() });
+  const info = await client.sendRequest('lohk/scriptInfo', { uri: document.uri.toString() });
   return info && info.description ? info.description : null;
 }
 
 /** Saves a script, and says so plainly when it uses a game's doors and so runs only in its game (D200). */
 async function readyToRun(document) {
   if (document.isUntitled) {
-    vscode.window.showInformationMessage('Save the script first, so `wax run` can read it.');
+    vscode.window.showInformationMessage('Save the script first, so `lohk run` can read it.');
     return false;
   }
   await document.save();
@@ -143,31 +143,31 @@ async function readyToRun(document) {
   return true;
 }
 
-/** trace: D200. The ▶ button: saves the script and runs it with `wax run` in a terminal. */
+/** trace: D200. The ▶ button: saves the script and runs it with `lohk run` in a terminal. */
 async function run(context) {
   const editor = vscode.window.activeTextEditor;
-  if (!editor || !isWax(editor.document) || !(await readyToRun(editor.document))) {
+  if (!editor || !isLohk(editor.document) || !(await readyToRun(editor.document))) {
     return;
   }
   const file = editor.document.fileName;
-  const wax = program(context, 'command.path', 'wax');
-  let terminal = vscode.window.terminals.find((open) => open.name === 'Wax');
+  const lohk = program(context, 'command.path', 'lohk');
+  let terminal = vscode.window.terminals.find((open) => open.name === 'Lohk');
   if (!terminal) {
-    terminal = vscode.window.createTerminal({ name: 'Wax' });
+    terminal = vscode.window.createTerminal({ name: 'Lohk' });
   }
   terminal.show(true);
   const quote = (text) => `'${text.replace(/'/g, `'\\''`)}'`;
-  terminal.sendText(`cd ${quote(path.dirname(file))} && ${quote(wax)} run ${quote(path.basename(file))}`);
+  terminal.sendText(`cd ${quote(path.dirname(file))} && ${quote(lohk)} run ${quote(path.basename(file))}`);
 }
 
-/** trace: D202. The Debug button beside Run: the same script, run under Wax's debugger. */
+/** trace: D202. The Debug button beside Run: the same script, run under Lohk's debugger. */
 async function debug() {
   const editor = vscode.window.activeTextEditor;
-  if (!editor || !isWax(editor.document) || !(await readyToRun(editor.document))) {
+  if (!editor || !isLohk(editor.document) || !(await readyToRun(editor.document))) {
     return;
   }
   await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(editor.document.uri), {
-    type: 'wax',
+    type: 'lohk',
     request: 'launch',
     name: `Debug ${path.basename(editor.document.fileName)}`,
     program: editor.document.fileName,
@@ -177,11 +177,11 @@ async function debug() {
 /** trace: D78, D197. Each suggestion is made once, when the extension is first installed. */
 async function suggestOnce(context) {
   const files = vscode.workspace.getConfiguration('files');
-  if (!context.globalState.get('wax.autoSaveSuggested')) {
-    await context.globalState.update('wax.autoSaveSuggested', true);
+  if (!context.globalState.get('lohk.autoSaveSuggested')) {
+    await context.globalState.update('lohk.autoSaveSuggested', true);
     if (files.get('autoSave') === 'off') {
       const choice = await vscode.window.showInformationMessage(
-        "Wax checks a script as it's on screen, saved or not, but running it reads its file. Turn on Auto Save, so the two always agree?",
+        "Lohk checks a script as it's on screen, saved or not, but running it reads its file. Turn on Auto Save, so the two always agree?",
         'Turn on Auto Save',
         'No',
       );
@@ -190,10 +190,10 @@ async function suggestOnce(context) {
       }
     }
   }
-  if (!context.globalState.get('wax.themeSuggested')) {
-    await context.globalState.update('wax.themeSuggested', true);
+  if (!context.globalState.get('lohk.themeSuggested')) {
+    await context.globalState.update('lohk.themeSuggested', true);
     const choice = await vscode.window.showInformationMessage(
-      "Wax comes with Unio's colours as a theme. Try them?",
+      "Lohk comes with Unio's colours as a theme. Try them?",
       'Unio Dark',
       'Unio Light',
       'No',
@@ -204,7 +204,7 @@ async function suggestOnce(context) {
   }
 }
 
-/** trace: D202. The debugger: `wax debug` for a script that needs no game, or a game's own port to attach to. */
+/** trace: D202. The debugger: `lohk debug` for a script that needs no game, or a game's own port to attach to. */
 class DebugAdapterFactory {
   constructor(context) {
     this.context = context;
@@ -215,20 +215,20 @@ class DebugAdapterFactory {
     if (configuration.request === 'attach') {
       return new vscode.DebugAdapterServer(configuration.port, configuration.host || '127.0.0.1');
     }
-    return new vscode.DebugAdapterExecutable(program(this.context, 'command.path', 'wax'), ['debug']);
+    return new vscode.DebugAdapterExecutable(program(this.context, 'command.path', 'lohk'), ['debug']);
   }
 }
 
 async function activate(context) {
-  const serverPath = program(context, 'languageServer.path', 'wax-language-server');
+  const serverPath = program(context, 'languageServer.path', 'lohk-language-server');
   client = new LanguageClient(
-    'wax',
-    'Wax',
+    'lohk',
+    'Lohk',
     { command: serverPath, args: [] },
     {
       documentSelector: [
-        { scheme: 'file', language: 'wax' },
-        { scheme: 'untitled', language: 'wax' },
+        { scheme: 'file', language: 'lohk' },
+        { scheme: 'untitled', language: 'lohk' },
       ],
     },
   );
@@ -243,19 +243,19 @@ async function activate(context) {
     textDecoration: 'underline dotted',
   });
   context.subscriptions.push(decoration, statusItem, changing);
-  client.onNotification('wax/changes', ({ uri, spots }) => {
+  client.onNotification('lohk/changes', ({ uri, spots }) => {
     changes.set(uri, spots);
     vscode.window.visibleTextEditors
       .filter((editor) => editor.document.uri.toString() === uri)
       .forEach((editor) => showChanges(changing, editor));
   });
-  client.onNotification('wax/pauses', ({ uri, lines }) => {
+  client.onNotification('lohk/pauses', ({ uri, lines }) => {
     pauses.set(uri, lines);
     vscode.window.visibleTextEditors
       .filter((editor) => editor.document.uri.toString() === uri)
       .forEach((editor) => showPauses(decoration, editor));
   });
-  client.onNotification('wax/status', ({ uri, text }) => {
+  client.onNotification('lohk/status', ({ uri, text }) => {
     statuses.set(uri, text);
     showStatus(statusItem, vscode.window.activeTextEditor);
   });
@@ -263,7 +263,7 @@ async function activate(context) {
   sendSettings();
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration('wax')) {
+      if (event.affectsConfiguration('lohk')) {
         sendSettings();
       }
     }),
@@ -274,9 +274,9 @@ async function activate(context) {
       showChanges(changing, editor);
       showStatus(statusItem, editor);
     }),
-    vscode.commands.registerCommand('wax.run', () => run(context)),
-    vscode.commands.registerCommand('wax.debug', () => debug()),
-    vscode.debug.registerDebugAdapterDescriptorFactory('wax', new DebugAdapterFactory(context)),
+    vscode.commands.registerCommand('lohk.run', () => run(context)),
+    vscode.commands.registerCommand('lohk.debug', () => debug()),
+    vscode.debug.registerDebugAdapterDescriptorFactory('lohk', new DebugAdapterFactory(context)),
   );
   sendCursor(vscode.window.activeTextEditor);
   suggestOnce(context);

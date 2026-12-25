@@ -1,0 +1,51 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:37:13, line 37 column 13
+37 |     gold2 = gold2 * (step1 * name7);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^
+ what:    the result is too big for a `Whole`
+ when:    156606589425 * 208808785900
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc.main
+    var step1: Whole = 19;
+    var gold2: Whole = 0;
+    while gold2 < 3
+        let total3: Bool = not (1 at_least step1);
+        show_msg("total3: {total3}");
+        if false
+            let gold4: Whole = 17;
+            show_msg("gold4: {gold4}");
+        else if true
+            step1 = step1 * (step1 + 6);
+        else
+            var step5: Whole = 0;
+            while step5 < 1
+                var flag6: Whole = -94;
+                flag6 = flag6;
+            end while
+            step5 = step5;
+        end if
+        gold2 = gold2 + 1;
+    end while
+    gold2 = gold2 * step1;
+    var name7: Whole = 0;
+    while name7 < 4
+        let count8: Whole = 1;
+        show_msg("count8: {count8}");
+        var name9: Whole = 0;
+        while name9 < 0
+        end while
+        name9 = name9;
+        name7 = name7 + 1;
+    end while
+    let score10: Text = "\{x} ";
+    show_msg("score10: {score10}");
+    let hp11: Bool = 12 > 15;
+    let bag12: Bool = not (name7 not_eq step1);
+    gold2 = gold2 * (step1 * name7);
+    show_msg("hp11: {hp11}");
+    show_msg("bag12: {bag12}");
+end proc.main
+

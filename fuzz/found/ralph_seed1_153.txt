@@ -1,0 +1,49 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:37:15, line 37 column 15
+37 |     level11 = level11 * pick_1(step17, step17, "goblin");
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ what:    the result is too small for a `Whole`
+ when:    -610635452814296603 * 991661
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc pick_1[gold2: Whole, score3: Whole, count4: Text] -> Whole
+    let bag5: Text = "is {gold2} is {count4} ";
+    show_msg("bag5: {bag5}");
+    show_msg("score3: {score3}");
+    return 991661;
+end proc pick_1
+
+proc mix_2[count6: Bool, count7: Whole] -> Whole
+    let bag8: Whole = 7;
+    show_msg("count6: {count6}");
+    show_msg("count7: {count7}");
+    show_msg("bag8: {bag8}");
+    return 6;
+end proc mix_2
+
+proc.main
+    var level11: Whole = 0;
+    while level11 < 3
+        var gold12: Bool = true;
+        gold12 = gold12;
+        level11 = level11 + 1;
+    end while
+    let total13: Text = "Mia";
+    show_msg("total13: {total13}");
+    level11 = level11 - 848390;
+    let bag14: Whole = mix_2(0 < level11, level11 - 8);
+    show_msg("bag14: {bag14}");
+    let speed15: Whole = 0;
+    show_msg("speed15: {speed15}");
+    level11 = level11 * (level11 * level11);
+    let level16: Whole = 0;
+    level11 = level11 - (level16 * 11);
+    var step17: Whole = 0;
+    while step17 < 0
+        step17 = step17 * (be.Whole(" 7") ?? 7);
+    end while
+    level11 = level11 * pick_1(step17, step17, "goblin");
+end proc.main
+

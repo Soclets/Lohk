@@ -94,6 +94,68 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "lohk"
+version = "0.1.0"
+dependencies = [
+ "fips204",
+ "lohk-derive",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "lohk-bench"
+version = "0.1.0"
+dependencies = [
+ "lohk",
+]
+
+[[package]]
+name = "lohk-c"
+version = "0.1.0"
+dependencies = [
+ "lohk",
+]
+
+[[package]]
+name = "lohk-check-all"
+version = "0.1.0"
+
+[[package]]
+name = "lohk-command"
+version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "lohk",
+]
+
+[[package]]
+name = "lohk-derive"
+version = "0.1.0"
+
+[[package]]
+name = "lohk-fuzzer"
+version = "0.1.0"
+dependencies = [
+ "lohk",
+ "lohk-to-unio",
+]
+
+[[package]]
+name = "lohk-language-server"
+version = "0.1.0"
+dependencies = [
+ "lohk",
+ "lohk-command",
+]
+
+[[package]]
+name = "lohk-to-unio"
+version = "0.1.0"
+dependencies = [
+ "lohk",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -168,68 +230,6 @@ name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
-
-[[package]]
-name = "wax-bench"
-version = "0.1.0"
-dependencies = [
- "wax-lang",
-]
-
-[[package]]
-name = "wax-c"
-version = "0.1.0"
-dependencies = [
- "wax-lang",
-]
-
-[[package]]
-name = "wax-check-all"
-version = "0.1.0"
-
-[[package]]
-name = "wax-command"
-version = "0.1.0"
-dependencies = [
- "getrandom",
- "wax-lang",
-]
-
-[[package]]
-name = "wax-derive"
-version = "0.1.0"
-
-[[package]]
-name = "wax-fuzzer"
-version = "0.1.0"
-dependencies = [
- "wax-lang",
- "wax-to-unio",
-]
-
-[[package]]
-name = "wax-lang"
-version = "0.1.0"
-dependencies = [
- "fips204",
- "unicode-segmentation",
- "wax-derive",
-]
-
-[[package]]
-name = "wax-language-server"
-version = "0.1.0"
-dependencies = [
- "wax-command",
- "wax-lang",
-]
-
-[[package]]
-name = "wax-to-unio"
-version = "0.1.0"
-dependencies = [
- "wax-lang",
-]
 
 [[package]]
 name = "zeroize"

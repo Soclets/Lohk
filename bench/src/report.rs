@@ -1,4 +1,4 @@
-//! Runs every benchmark of D57 in every kind of D58, on Wax, Luau, `LuaJIT` and Node, and writes `bench/RESULTS.md`.
+//! Runs every benchmark of D57 in every kind of D58, on Lohk, Luau, `LuaJIT` and Node, and writes `bench/RESULTS.md`.
 //!
 //! Each program runs in a process of its own, under `/usr/bin/time -l`, so its peak memory is its own. A result is
 //! checked before its time counts: every engine must give the same answer, and the Normal programs the answers
@@ -43,19 +43,19 @@ const BENCHMARKS: [Benchmark; 7] = [
     Benchmark {
         name: "nbody",
         title: "n-body, 100,000 steps",
-        tests: "float maths, records",
+        tests: "`BinRat` maths, records",
         argument: 100_000,
         expected: "-0.16907985939165887",
-        purpose: "float maths on one record's fields, 5,000,000 times, with nothing called or allocated",
+        purpose: "`BinRat` maths on one record's fields, 5,000,000 times, with nothing called or allocated",
         purpose_argument: 5_000_000,
     },
     Benchmark {
         name: "spectral",
         title: "spectral-norm, size 200",
-        tests: "loops, arrays, floats",
+        tests: "loops, arrays, `BinRat`s",
         argument: 200,
         expected: "1.2742236013532107",
-        purpose: "a loop over a list of 1,000 floats, 20,000 times",
+        purpose: "a loop over a list of 1,000 `BinRat`s, 20,000 times",
         purpose_argument: 20_000,
     },
     Benchmark {
@@ -116,7 +116,7 @@ struct NumberBenchmark {
     gmpy2: bool,
 }
 
-/// trace: D155, D159. Fixed once written, as D57's are: more may be added, none swapped or dropped. `money.float` is
+/// trace: D155, D159. Fixed once written, as D57's are: more may be added, none swapped or dropped. `money.BinRat` is
 /// a yardstick for what exactness costs, with no goal.
 const NUMBER_BENCHMARKS: [NumberBenchmark; 7] = [
     NumberBenchmark {
@@ -168,8 +168,8 @@ const NUMBER_BENCHMARKS: [NumberBenchmark; 7] = [
         gmpy2: false,
     },
     NumberBenchmark {
-        name: "money.float",
-        title: "the money sums in `Float`s, as a yardstick",
+        name: "money.binrat",
+        title: "the money sums in `BinRat`s, as a yardstick",
         argument: 1_000_000,
         expected: "6786395",
         python: false,
@@ -180,7 +180,7 @@ const NUMBER_BENCHMARKS: [NumberBenchmark; 7] = [
 /// trace: D184. How many days the pandemic simulator runs for each germ.
 const PANDEMIC_DAYS: i64 = 200;
 
-/// trace: D243, D245. The programs that hold a `HugeDecimal`, whose type no decision says how to write, so Wax can't run
+/// trace: D243, D245. The programs that hold a `HugeDecimal`, whose type no decision says how to write, so Lohk can't run
 /// them for now. Their rows say so.
 const WAITING: [&str; 3] = ["interest.normal", "money.huge", "bignum.hugedecimal"];
 
@@ -311,7 +311,7 @@ fn bytes(value: u64) -> String {
     }
 }
 
-/// The engines other than Wax: its name in the report, its program, its flags, and its scripts' extension.
+/// The engines other than Lohk: its name in the report, its program, its flags, and its scripts' extension.
 struct Engine {
     name: &'static str,
     program: &'static str,
@@ -340,8 +340,8 @@ struct Report {
     root: PathBuf,
     scratch: PathBuf,
     runs: usize,
-    wax: String,
-    /// Other builds of Wax's benchmark host: the kind each stands for, and where it is.
+    lohk: String,
+    /// Other builds of Lohk's benchmark host: the kind each stands for, and where it is.
     variants: Vec<(String, String)>,
     out: String,
     /// Each Normal row's mean time, by benchmark and engine, for the goals.
@@ -363,11 +363,11 @@ impl Report {
         }
     }
 
-    fn wax_row(&self, binary: &str, program: &Path, argument: i64) -> Result<Measured, String> {
+    fn lohk_row(&self, binary: &str, program: &Path, argument: i64) -> Result<Measured, String> {
         measure(
             binary,
             &[
-                "wax".to_owned(),
+                "lohk".to_owned(),
                 program.display().to_string(),
                 argument.to_string(),
                 "2".to_owned(),
@@ -381,7 +381,7 @@ impl Report {
     }
 
     /// A program run by the driver `bench/drivers/DRIVER.EXTENSION`, which plays the host's part. The pandemic
-    /// simulator's driver is handed the germs, written from the same table Wax's door gives (D184).
+    /// simulator's driver is handed the germs, written from the same table Lohk's door gives (D184).
     fn driven_row(&self, engine: &Engine, program: &Path, argument: i64, driver: &str) -> Result<Measured, String> {
         let source = std::fs::read_to_string(program).map_err(|_| format!("`{}` can't be read", program.display()))?;
         let driver = std::fs::read_to_string(self.root.join(format!("bench/drivers/{driver}.{}", engine.extension)))
@@ -483,18 +483,18 @@ impl Report {
             _ => ("ceil", benchmark.argument),
         };
         let mut rows: Vec<(String, String, Measured, u64, String, String)> = Vec::new();
-        // Wax, in this kind's build.
+        // Lohk, in this kind's build.
         let binaries: Vec<(String, String)> = if kind.starts_with("Ceil") {
-            let mut binaries = vec![("Ceil.source".to_owned(), self.wax.clone())];
+            let mut binaries = vec![("Ceil.source".to_owned(), self.lohk.clone())];
             binaries.extend(self.variants.iter().filter(|(label, _)| label.starts_with("Ceil.")).cloned());
             binaries
         } else {
-            vec![(kind.to_owned(), self.wax.clone())]
+            vec![(kind.to_owned(), self.lohk.clone())]
         };
-        if let Some((program, stand_in)) = self.program_or_normal(benchmark.name, program_kind, "wax") {
+        if let Some((program, stand_in)) = self.program_or_normal(benchmark.name, program_kind, "lohk") {
             let size = std::fs::metadata(&program).map_or(0, |metadata| metadata.len());
             for (label, binary) in &binaries {
-                match self.wax_row(binary, &program, argument) {
+                match self.lohk_row(binary, &program, argument) {
                     Ok(measured) => {
                         let warm = measured.numbers.get("load_warm").copied().unwrap_or(0.0);
                         let cold = measured.numbers.get("load").copied().unwrap_or(0.0);
@@ -505,13 +505,13 @@ impl Report {
                         let counted = measured.numbers.get("memory").map_or(0, |memory| *memory as u64);
                         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a count of bytes
                         let code = measured.numbers.get("code").map_or(0, |code| *code as u64);
-                        let mut note = format!("{} counted by Wax; {} compiled", bytes(counted), bytes(code));
+                        let mut note = format!("{} counted by Lohk; {} compiled", bytes(counted), bytes(code));
                         if stand_in {
                             note.push_str("; the Normal program stands in");
                         }
-                        rows.push(("Wax".to_owned(), label.clone(), measured, size, load, note));
+                        rows.push(("Lohk".to_owned(), label.clone(), measured, size, load, note));
                     }
-                    Err(why) => self.problems.push(format!("{} {label} on Wax: {why}", benchmark.name)),
+                    Err(why) => self.problems.push(format!("{} {label} on Lohk: {why}", benchmark.name)),
                 }
             }
         }
@@ -574,7 +574,7 @@ impl Report {
         }
     }
 
-    /// trace: D184. The pandemic simulator, Normal against Normal, with no goal: Wax with its germs' door, and the
+    /// trace: D184. The pandemic simulator, Normal against Normal, with no goal: Lohk with its germs' door, and the
     /// engines that run the Luau program as it is. Every day's counts are checked against the answer written in
     /// `bench/programs/pandemic.answer.txt` before any time is written (D58).
     #[allow(clippy::too_many_lines)] // the benchmark's germs, epidemics and rows, in the order they're read
@@ -582,7 +582,7 @@ impl Report {
         let _ = writeln!(self.out, "\n## The pandemic simulator (D184), Normal, with no goal\n");
         let _ = writeln!(
             self.out,
-            "Tests: records, `match`, lists of lists, a door, random numbers and small float maths, together, as a \
+            "Tests: records, `match`, lists of lists, a door, random numbers and small `BinRat` maths, together, as a \
              game's scripts mix them. A town of {} people, made from a seed, lives through {PANDEMIC_DAYS} days of each \
              of three germs. Each day people move on a 100 by 100 grid, the infected may pass the germ to people in \
              their own and the eight cells around, at odds from its catchiness and the other person's immune \
@@ -596,7 +596,7 @@ impl Report {
         );
         let _ = writeln!(
             self.out,
-            "The germs, handed over by the host, through a door for Wax and by the driver for Luau:\n"
+            "The germs, handed over by the host, through a door for Lohk and by the driver for Luau:\n"
         );
         let _ = writeln!(self.out, "| Germ | Catchiness | Days before symptoms | Deadliness | Days immunity lasts |");
         let _ = writeln!(self.out, "|---|---|---|---|---|");
@@ -650,7 +650,7 @@ impl Report {
         );
         let _ = writeln!(self.out, "|---|---|---|---|---|---|---|---|---|---|");
         let mut rows: Vec<(String, Measured, u64, String, String)> = Vec::new();
-        if let Some(program) = self.program("pandemic", "normal", "wax") {
+        if let Some(program) = self.program("pandemic", "normal", "lohk") {
             let size = std::fs::metadata(&program).map_or(0, |metadata| metadata.len());
             let arguments = [
                 "pandemic".to_owned(),
@@ -659,21 +659,21 @@ impl Report {
                 "2".to_owned(),
                 self.runs.to_string(),
             ];
-            match measure(&self.wax, &arguments) {
+            match measure(&self.lohk, &arguments) {
                 Ok(measured) => {
                     let warm = measured.numbers.get("load_warm").copied().unwrap_or(0.0);
                     let cold = measured.numbers.get("load").copied().unwrap_or(0.0);
-                    let whole = Self::cold_load(&self.wax, &["pandemic"], &program)
+                    let whole = Self::cold_load(&self.lohk, &["pandemic"], &program)
                         .map_or_else(String::new, |wall| format!("; {} as a whole process", seconds(wall)));
                     let load = format!("{} cold, {} warm{whole}", seconds(cold), seconds(warm));
                     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a count of bytes
                     let counted = measured.numbers.get("memory").map_or(0, |memory| *memory as u64);
                     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a count of bytes
                     let code = measured.numbers.get("code").map_or(0, |code| *code as u64);
-                    let note = format!("{} counted by Wax; {} compiled", bytes(counted), bytes(code));
-                    rows.push(("Wax".to_owned(), measured, size, load, note));
+                    let note = format!("{} counted by Lohk; {} compiled", bytes(counted), bytes(code));
+                    rows.push(("Lohk".to_owned(), measured, size, load, note));
                 }
-                Err(why) => self.problems.push(format!("pandemic on Wax: {why}")),
+                Err(why) => self.problems.push(format!("pandemic on Lohk: {why}")),
             }
         }
         for engine in ENGINES.iter().filter(|engine| engine.extension == "luau") {
@@ -703,11 +703,11 @@ impl Report {
             }
         }
         let time = |engine: &str| self.normal.get(&("pandemic".to_owned(), engine.to_owned())).copied();
-        if let (Some(wax), Some(luau)) = (time("Wax"), time("Luau (interpreter)")) {
+        if let (Some(lohk), Some(luau)) = (time("Lohk"), time("Luau (interpreter)")) {
             let _ = writeln!(
                 self.out,
-                "\nWax takes {} of Luau's interpreter's time here, for reference: D184 sets no goal.",
-                share(wax / luau)
+                "\nLohk takes {} of Luau's interpreter's time here, for reference: D184 sets no goal.",
+                share(lohk / luau)
             );
         }
     }
@@ -737,9 +737,9 @@ impl Report {
              paused in its patrol; then every one is resumed {} times, and then a procedure of each is called {} \
              times. Purpose isolates pausing: one script, resumed {} times. Each row is {} whole processes. Loading is timed three \
              ways: every script from a text of its own, so that nothing compiled is reused; every script from the \
-             same text, where Wax reuses what it compiled, and the other engines compile once and make each script from \
-             that; and every script from a compiled file of its own, a `.waxc` for Wax and `string.dump`'s bytecode, as \
-             `luajit -b` writes it, for LuaJIT (D171). Wax frees each script loaded from a text or a \
+             same text, where Lohk reuses what it compiled, and the other engines compile once and make each script from \
+             that; and every script from a compiled file of its own, a `.lohkc` for Lohk and `string.dump`'s bytecode, as \
+             `luajit -b` writes it, for LuaJIT (D171). Lohk frees each script loaded from a text or a \
              file of its own inside its timing, before loading the next.\n",
             PATROL.1, PATROL.1, PATROL_PURPOSE.1, self.runs
         );
@@ -748,15 +748,15 @@ impl Report {
             "| Engine | Kind | Load, each from its own text | Load, each from the same text | Load, each from a compiled file (D141) | Resume, each | Call, each | Memory, each script | Peak memory | Notes |"
         );
         let _ = writeln!(self.out, "|---|---|---|---|---|---|---|---|---|---|");
-        let script = self.root.join("bench/programs/patrol.normal.wax");
+        let script = self.root.join("bench/programs/patrol.normal.lohk");
         for (kind, (count, rounds)) in [("Purpose", PATROL_PURPOSE), ("Normal", PATROL), ("Ceil", PATROL)] {
             let wanted = (count + 2 * count * rounds).to_string();
             let mut binaries: Vec<(String, String)> = Vec::new();
             if kind == "Ceil" {
-                binaries.push(("Ceil.source".to_owned(), self.wax.clone()));
+                binaries.push(("Ceil.source".to_owned(), self.lohk.clone()));
                 binaries.extend(self.variants.iter().filter(|(label, _)| label.starts_with("Ceil.")).cloned());
             } else {
-                binaries.push((kind.to_owned(), self.wax.clone()));
+                binaries.push((kind.to_owned(), self.lohk.clone()));
             }
             let stand_in = if kind == "Ceil" { "the Normal program stands in" } else { "" };
             let mut rows = Vec::new();
@@ -764,8 +764,8 @@ impl Report {
                 let arguments =
                     ["patrol".to_owned(), script.display().to_string(), count.to_string(), rounds.to_string()];
                 match self.patrol_runs(&binary, &arguments) {
-                    Ok(run) => rows.push(("Wax".to_owned(), label, run, "counted by Wax".to_owned())),
-                    Err(why) => self.problems.push(format!("patrol {label} on Wax: {why}")),
+                    Ok(run) => rows.push(("Lohk".to_owned(), label, run, "counted by Lohk".to_owned())),
+                    Err(why) => self.problems.push(format!("patrol {label} on Lohk: {why}")),
                 }
             }
             for engine in ENGINES.iter().filter(|engine| !engine.name.contains("warmed")) {
@@ -820,10 +820,10 @@ impl Report {
                 };
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a count of bytes
                 let memory = numbers.get("memory_each").map_or(0, |values| mean(values) as u64);
-                // Wax times loading from a text of its own apart, and reuses what it compiled for the same text. The
+                // Lohk times loading from a text of its own apart, and reuses what it compiled for the same text. The
                 // others compile each time unless told otherwise, and time the compiled-once way apart.
                 let (own_text, same_text) =
-                    if engine == "Wax" { ("load_fresh_each", "load_each") } else { ("load_each", "load_shared_each") };
+                    if engine == "Lohk" { ("load_fresh_each", "load_each") } else { ("load_each", "load_shared_each") };
                 if label == "Normal" {
                     for (name, kept_as) in [
                         (own_text, "load_own_text"),
@@ -857,17 +857,17 @@ impl Report {
         }
     }
 
-    /// What Wax's checks cost (D58): the Normal programs on builds with a check left out, for measuring only.
+    /// What Lohk's checks cost (D58): the Normal programs on builds with a check left out, for measuring only.
     fn checks(&mut self) {
         let builds: Vec<(String, String)> =
             self.variants.iter().filter(|(label, _)| label.starts_with("Checks.")).cloned().collect();
         if builds.is_empty() {
             return;
         }
-        let _ = writeln!(self.out, "\n## What Wax's checks cost (Purpose)\n");
+        let _ = writeln!(self.out, "\n## What Lohk's checks cost (Purpose)\n");
         let _ = writeln!(
             self.out,
-            "D58 asks for the cost of Wax's checks to be measured, not guessed. Each row runs a Normal program on a \
+            "D58 asks for the cost of Lohk's checks to be measured, not guessed. Each row runs a Normal program on a \
              build of the VM with one kind of check left out. Those builds exist only for this table: a script never \
              runs without its checks (D17).\n"
         );
@@ -878,12 +878,12 @@ impl Report {
         );
         let _ = writeln!(self.out, "|---|---|{}", "---|".repeat(builds.len()));
         for benchmark in &BENCHMARKS {
-            let Some(program) = self.program(benchmark.name, "normal", "wax") else { continue };
-            let Ok(usual) = self.wax_row(&self.wax, &program, benchmark.argument) else { continue };
+            let Some(program) = self.program(benchmark.name, "normal", "lohk") else { continue };
+            let Ok(usual) = self.lohk_row(&self.lohk, &program, benchmark.argument) else { continue };
             let base = mean(&usual.times);
             let mut cells = Vec::new();
             for (_, binary) in &builds {
-                cells.push(match self.wax_row(binary, &program, benchmark.argument) {
+                cells.push(match self.lohk_row(binary, &program, benchmark.argument) {
                     Ok(measured) if base > 0.0 => {
                         let time = mean(&measured.times);
                         format!("{} ({:+.1}%)", seconds(time), (time / base - 1.0) * 100.0)
@@ -913,26 +913,26 @@ impl Report {
         Ok(program.display().to_string())
     }
 
-    /// trace: D136, D152. A script calling a host door in a loop, through Wax's C API and with a Rust door, beside
+    /// trace: D136, D152. A script calling a host door in a loop, through Lohk's C API and with a Rust door, beside
     /// `LuaJIT`'s C API calling a C function from a Lua loop. Every engine's calls are added up and checked.
     fn doors(&mut self) {
         let _ = writeln!(self.out, "\n## Door calls through C (D136, D152), Purpose\n");
         let _ = writeln!(
             self.out,
             "A loop calling a host door {} times, each call handing it two integers it multiplies and adds \
-             to a total; the time is the best of seven runs, divided by the calls. Wax's door is written in C, through \
-             Wax's C API (`crates/wax-c/tests/api_test.c`), and in Rust, which the C API aims to match. `LuaJIT`'s is \
-             a C function registered with its C API, reading its numbers with `luaL_checkinteger`, as Wax's door checks \
+             to a total; the time is the best of seven runs, divided by the calls. Lohk's door is written in C, through \
+             Lohk's C API (`crates/lohk-c/tests/api_test.c`), and in Rust, which the C API aims to match. `LuaJIT`'s is \
+             a C function registered with its C API, reading its numbers with `luaL_checkinteger`, as Lohk's door checks \
              their kinds (`bench/drivers/doors.luajit.c`). Luau's C library isn't installed here, so it has no row.\n",
             grouped(DOOR_CALLS)
         );
         let _ = writeln!(self.out, "| Engine | Door written in | Each call | Notes |");
         let _ = writeln!(self.out, "|---|---|---|---|");
-        let library = self.root.join("target/release/libwax_c.a");
-        let include = self.root.join("crates/wax-c/include");
-        let wax_c = self.build_c(
-            "doors-wax-c",
-            &[self.root.join("crates/wax-c/tests/api_test.c"), library],
+        let library = self.root.join("target/release/liblohk_c.a");
+        let include = self.root.join("crates/lohk-c/include");
+        let lohk_c = self.build_c(
+            "doors-lohk-c",
+            &[self.root.join("crates/lohk-c/tests/api_test.c"), library],
             &["-I", &include.display().to_string()],
         );
         let luajit = self.build_c(
@@ -942,8 +942,8 @@ impl Report {
         );
         let count = DOOR_CALLS.to_string();
         let runs: [(&str, &str, &str, Result<Run, String>); 4] = [
-            ("Wax", "C", "doors.c", wax_c.map(|program| (program, vec!["bench".to_owned(), count.clone()]))),
-            ("Wax", "Rust", "doors.rust", Ok((self.wax.clone(), vec!["doors".to_owned(), count.clone()]))),
+            ("Lohk", "C", "doors.c", lohk_c.map(|program| (program, vec!["bench".to_owned(), count.clone()]))),
+            ("Lohk", "Rust", "doors.rust", Ok((self.lohk.clone(), vec!["doors".to_owned(), count.clone()]))),
             (
                 "LuaJIT `-joff`",
                 "C",
@@ -963,7 +963,7 @@ impl Report {
             match measured {
                 Ok(measured) if measured.result == expected => {
                     let Some(&each) = measured.numbers.get("door_call_each") else { continue };
-                    self.normal.insert((kept_as.to_owned(), "Wax".to_owned()), each);
+                    self.normal.insert((kept_as.to_owned(), "Lohk".to_owned()), each);
                     let _ = writeln!(self.out, "| {engine} | {language} | {} | |", seconds(each));
                 }
                 Ok(measured) => {
@@ -980,8 +980,8 @@ impl Report {
         }
     }
 
-    /// trace: D155, D159. The big number types on Wax, Python's built-ins and `gmpy2`, every answer checked.
-    /// trace: D155, D187, D188. The fixed set: each big number type, one operation at a time at each size, on Wax,
+    /// trace: D155, D159. The big number types on Lohk, Python's built-ins and `gmpy2`, every answer checked.
+    /// trace: D155, D187, D188. The fixed set: each big number type, one operation at a time at each size, on Lohk,
     /// Python's `int` or `decimal`, and `gmpy2` for `Int`. Every engine must give the same checksum before its
     /// time is written (D58).
     fn big_number_set(&mut self) {
@@ -989,14 +989,14 @@ impl Report {
         let _ = writeln!(
             self.out,
             "The fixed set of the big-number speed job: each type's operations on numbers of each size, over and over, \
-             with the same programs in Wax (`bench/programs/bignum.TYPE.wax`), in Python (`bignum.TYPE.py`, with \
+             with the same programs in Lohk (`bench/programs/bignum.TYPE.lohk`), in Python (`bignum.TYPE.py`, with \
              `int`, or `decimal` set to decimal128's rules for `Decimal` and with room for every digit for \
              `HugeDecimal`) and, for `Int`, in `gmpy2` for reference. Sizes are in digits; a `Decimal` holds 34 at \
              most. Python is the bar; `gmpy2` has no target.\n"
         );
         let _ = writeln!(
             self.out,
-            "| Type | Operation | Digits | Wax mean | Wax least | Python mean | Python least | `gmpy2` mean | Wax's share of Python's time |"
+            "| Type | Operation | Digits | Lohk mean | Lohk least | Python mean | Python least | `gmpy2` mean | Lohk's share of Python's time |"
         );
         let _ = writeln!(self.out, "|---|---|---|---|---|---|---|---|---|");
         for (name, title, gmpy2, sizes) in BIG_NUMBER_SET {
@@ -1004,22 +1004,22 @@ impl Report {
                 let _ = writeln!(self.out, "| {title} | every operation | | {WAITS} | | | | | |");
                 continue;
             }
-            let program = self.root.join(format!("bench/programs/bignum.{name}.wax"));
+            let program = self.root.join(format!("bench/programs/bignum.{name}.lohk"));
             for (operation, what) in (1i64..).zip(BIG_NUMBER_OPERATIONS) {
                 for &digits in sizes {
                     let row = operation * 100_000 + digits;
-                    let wax = self.wax_row(&self.wax, &program, row);
+                    let lohk = self.lohk_row(&self.lohk, &program, row);
                     let python = self.python_row(&format!("bignum.{name}"), row);
                     let gmp = gmpy2.then(|| self.python_row(&format!("bignum.{name}.gmpy2"), row));
-                    let (wax, python) = match (wax, python) {
-                        (Ok(wax), Ok(python)) if same_answer(&wax.result, &python.result) => (wax, python),
-                        (Ok(wax), Ok(python)) => {
+                    let (lohk, python) = match (lohk, python) {
+                        (Ok(lohk), Ok(python)) if same_answer(&lohk.result, &python.result) => (lohk, python),
+                        (Ok(lohk), Ok(python)) => {
                             let _ = writeln!(
                                 self.out,
-                                "| {title} | {what} | {digits} | **wrong answer**: Wax `{}` where Python gives `{}` | | | | | |",
-                                wax.result, python.result
+                                "| {title} | {what} | {digits} | **wrong answer**: Lohk `{}` where Python gives `{}` | | | | | |",
+                                lohk.result, python.result
                             );
-                            self.problems.push(format!("bignum.{name} row {row}: Wax gave a wrong answer"));
+                            self.problems.push(format!("bignum.{name} row {row}: Lohk gave a wrong answer"));
                             continue;
                         }
                         (Err(why), _) | (_, Err(why)) => {
@@ -1042,11 +1042,11 @@ impl Report {
                     let _ = writeln!(
                         self.out,
                         "| {title} | {what} | {digits} | {} | {} | {} | {} | {gmp} | {} |",
-                        seconds(mean(&wax.times)),
-                        seconds(least(&wax.times)),
+                        seconds(mean(&lohk.times)),
+                        seconds(least(&lohk.times)),
                         seconds(mean(&python.times)),
                         seconds(least(&python.times)),
-                        share(mean(&wax.times) / mean(&python.times)),
+                        share(mean(&lohk.times) / mean(&python.times)),
                     );
                 }
             }
@@ -1060,11 +1060,11 @@ impl Report {
             "Python's built-ins are the bar: `int` for `Int`, and `decimal` for `Decimal` (set to decimal128's \
              rules) and `HugeDecimal` (with room for every digit, so it's exact). `gmpy2`, Python's binding to GMP, is \
              shown for reference, with no target; it has no decimal type, so it runs the `Int` programs only. \
-             The `Float` row shows what exactness costs.\n"
+             The `BinRat` row shows what exactness costs.\n"
         );
         let _ = writeln!(
             self.out,
-            "| Program | Wax mean | Wax deviation | Wax least | Wax peak memory | Python mean | Python least | `gmpy2` mean |"
+            "| Program | Lohk mean | Lohk deviation | Lohk least | Lohk peak memory | Python mean | Python least | `gmpy2` mean |"
         );
         let _ = writeln!(self.out, "|---|---|---|---|---|---|---|---|");
         for benchmark in &NUMBER_BENCHMARKS {
@@ -1072,7 +1072,7 @@ impl Report {
                 let _ = writeln!(self.out, "| {} | {WAITS} | | | | | | |", benchmark.title);
                 continue;
             }
-            let program = self.root.join(format!("bench/programs/{}.wax", benchmark.name));
+            let program = self.root.join(format!("bench/programs/{}.lohk", benchmark.name));
             let checked = |engine: &str, measured: Result<Measured, String>, problems: &mut Vec<String>| match measured
             {
                 Ok(measured) if same_answer(&measured.result, benchmark.expected) => Some(measured),
@@ -1088,8 +1088,8 @@ impl Report {
                     None
                 }
             };
-            let wax = self.wax_row(&self.wax, &program, benchmark.argument);
-            let wax = checked("Wax", wax, &mut self.problems);
+            let lohk = self.lohk_row(&self.lohk, &program, benchmark.argument);
+            let lohk = checked("Lohk", lohk, &mut self.problems);
             let python =
                 if benchmark.python { Some(self.python_row(benchmark.name, benchmark.argument)) } else { None };
             let python = python.and_then(|measured| checked("Python", measured, &mut self.problems));
@@ -1103,19 +1103,19 @@ impl Report {
             let time = |measured: &Option<Measured>, of: fn(&[f64]) -> f64| {
                 measured.as_ref().map_or_else(|| "–".to_owned(), |measured| seconds(of(&measured.times)))
             };
-            let peak = wax.as_ref().and_then(|measured| measured.peak).map_or_else(|| "?".to_owned(), bytes);
+            let peak = lohk.as_ref().and_then(|measured| measured.peak).map_or_else(|| "?".to_owned(), bytes);
             let _ = writeln!(
                 self.out,
                 "| {} | {} | {} | {} | {peak} | {} | {} | {} |",
                 benchmark.title,
-                time(&wax, mean),
-                time(&wax, deviation),
-                time(&wax, least),
+                time(&lohk, mean),
+                time(&lohk, deviation),
+                time(&lohk, least),
                 time(&python, mean),
                 time(&python, least),
                 time(&gmpy2, mean),
             );
-            for (engine, measured) in [("Wax", &wax), ("Python", &python)] {
+            for (engine, measured) in [("Lohk", &lohk), ("Python", &python)] {
                 if let Some(measured) = measured {
                     self.normal.insert((benchmark.name.to_owned(), engine.to_owned()), mean(&measured.times));
                 }
@@ -1123,7 +1123,7 @@ impl Report {
         }
     }
 
-    /// Java's interpreter beside Wax, Normal against Normal, for reference: Tankun asked for it measured, and no goal
+    /// Java's interpreter beside Lohk, Normal against Normal, for reference: Tankun asked for it measured, and no goal
     /// is set against it.
     fn java_reference(&self) -> String {
         let mut out = String::new();
@@ -1134,21 +1134,27 @@ impl Report {
             "HotSpot's bytecode interpreter alone (`java -Xint`), each program compiled by `javac` before it runs, \
              with Luau's interpreter beside it. No goal is set against Java; these are measured only.\n"
         );
-        let _ = writeln!(out, "| Benchmark | Wax | Java `-Xint` | Luau (interpreter) | Wax's share of Java's time |");
+        let _ = writeln!(out, "| Benchmark | Lohk | Java `-Xint` | Luau (interpreter) | Lohk's share of Java's time |");
         let _ = writeln!(out, "|---|---|---|---|---|");
         let shown = |value: Option<f64>| value.map_or_else(|| "?".to_owned(), seconds);
         for benchmark in &BENCHMARKS {
-            let (wax, java, luau) = (
-                time(benchmark.name, "Wax"),
+            let (lohk, java, luau) = (
+                time(benchmark.name, "Lohk"),
                 time(benchmark.name, JAVA_INTERPRETER),
                 time(benchmark.name, "Luau (interpreter)"),
             );
-            let ratio = match (wax, java) {
-                (Some(wax), Some(java)) => share(wax / java),
+            let ratio = match (lohk, java) {
+                (Some(lohk), Some(java)) => share(lohk / java),
                 _ => "?".to_owned(),
             };
-            let _ =
-                writeln!(out, "| {} | {} | {} | {} | {ratio} |", benchmark.title, shown(wax), shown(java), shown(luau));
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} | {} | {ratio} |",
+                benchmark.title,
+                shown(lohk),
+                shown(java),
+                shown(luau)
+            );
         }
         out
     }
@@ -1158,13 +1164,13 @@ impl Report {
         let mut out = String::new();
         let time = |benchmark: &str, engine: &str| self.normal.get(&(benchmark.to_owned(), engine.to_owned())).copied();
         let _ = writeln!(out, "## D57's goals, judged Normal against Normal (D58)\n");
-        let _ = writeln!(out, "| Goal | Benchmark | Wax | Against | Verdict |");
+        let _ = writeln!(out, "| Goal | Benchmark | Lohk | Against | Verdict |");
         let _ = writeln!(out, "|---|---|---|---|---|");
-        let verdict = |wax: Option<f64>, other: Option<f64>, limit: f64| match (wax, other) {
-            (Some(wax), Some(other)) if wax < other * limit => {
-                format!("**met**: Wax takes {} of its time", share(wax / other))
+        let verdict = |lohk: Option<f64>, other: Option<f64>, limit: f64| match (lohk, other) {
+            (Some(lohk), Some(other)) if lohk < other * limit => {
+                format!("**met**: Lohk takes {} of its time", share(lohk / other))
             }
-            (Some(wax), Some(other)) => format!("**not met**: Wax takes {} of its time", share(wax / other)),
+            (Some(lohk), Some(other)) => format!("**not met**: Lohk takes {} of its time", share(lohk / other)),
             _ => "not measured".to_owned(),
         };
         let shown = |value: Option<f64>| value.map_or_else(|| "?".to_owned(), seconds);
@@ -1180,25 +1186,25 @@ impl Report {
         for (bar, engine) in [("Luau's interpreter", "Luau (interpreter)"), ("LuaJIT's interpreter", "LuaJIT `-joff`")]
         {
             for benchmark in &BENCHMARKS {
-                let (wax, other) = (time(benchmark.name, "Wax"), time(benchmark.name, engine));
+                let (lohk, other) = (time(benchmark.name, "Lohk"), time(benchmark.name, engine));
                 let _ = writeln!(
                     out,
                     "| 1. Faster than {bar} | {} | {} | {} | {} |",
                     benchmark.title,
-                    shown(wax),
+                    shown(lohk),
                     shown(other),
-                    verdict(wax, other, 1.0)
+                    verdict(lohk, other, 1.0)
                 );
             }
-            let (wax, other) = (whole_run("Wax"), whole_run(engine));
+            let (lohk, other) = (whole_run("Lohk"), whole_run(engine));
             let _ = writeln!(
                 out,
                 "| 1. Faster than {bar} | patrolling scripts, the whole run: loading {} from one text, resuming each {} times | {} | {} | {} |",
                 PATROL.0,
                 PATROL.1,
-                shown(wax),
+                shown(lohk),
                 shown(other),
-                verdict(wax, other, 1.0)
+                verdict(lohk, other, 1.0)
             );
             for (part, what) in [
                 ("resume_each", "resuming each"),
@@ -1206,53 +1212,53 @@ impl Report {
                 ("load_own_text", "loading each from a text of its own"),
             ] {
                 let name = format!("patrol.{part}");
-                let (wax, other) = (time(&name, "Wax"), time(&name, engine));
+                let (lohk, other) = (time(&name, "Lohk"), time(&name, engine));
                 // trace: D150. Loading from a text of its own is judged against Luau alone; LuaJIT's is for reference.
                 let judged = if part == "load_own_text" && engine.starts_with("LuaJIT") {
                     "for reference, no target (D150)".to_owned()
                 } else {
-                    verdict(wax, other, 1.0)
+                    verdict(lohk, other, 1.0)
                 };
                 let _ = writeln!(
                     out,
                     "| 1. Faster than {bar} | patrolling scripts, {what} | {} | {} | {judged} |",
-                    shown(wax),
+                    shown(lohk),
                     shown(other),
                 );
             }
         }
         // trace: D141, D171, D176. Loading a compiled file, checks and all, is met within twice LuaJIT's time for
         // loading its own bytecode, as `luajit -b` writes it, which it doesn't check.
-        let (wax, luajit) = (time("patrol.load_compiled", "Wax"), time("patrol.load_compiled", "LuaJIT `-joff`"));
+        let (lohk, luajit) = (time("patrol.load_compiled", "Lohk"), time("patrol.load_compiled", "LuaJIT `-joff`"));
         let _ = writeln!(
             out,
             "| D171, D176. Within twice LuaJIT loading its own bytecode | patrolling scripts, loading each from a compiled file of its own | {} | {} | {} |",
-            shown(wax),
+            shown(lohk),
             shown(luajit),
-            verdict(wax, luajit, 2.0),
+            verdict(lohk, luajit, 2.0),
         );
         // trace: D176. The same file loaded again reuses what was verified the first time; for reference.
         let _ = writeln!(
             out,
-            "| D176. Loading the same compiled file again | patrolling scripts, each loaded from one `.waxc` file, reusing what was verified | {} | | for reference, no target |",
-            shown(time("patrol.load_same_file", "Wax")),
+            "| D176. Loading the same compiled file again | patrolling scripts, each loaded from one `.lohkc` file, reusing what was verified | {} | | for reference, no target |",
+            shown(time("patrol.load_same_file", "Lohk")),
         );
         // trace: D169, D171. A signed file's first load checks its signature: shown for reference, since LuaJIT has none,
         // and paid once per file or bundle in a run.
         let _ = writeln!(
             out,
-            "| D171. Checking a `.waxc` file's signature, once per file | patrolling scripts, loading each signed file of its own, signature checked | {} | | for reference, no target |",
-            shown(time("patrol.load_signed", "Wax")),
+            "| D171. Checking a `.lohkc` file's signature, once per file | patrolling scripts, loading each signed file of its own, signature checked | {} | | for reference, no target |",
+            shown(time("patrol.load_signed", "Lohk")),
         );
         // trace: D152. A door call through C aims at a Rust door's speed; LuaJIT's C API is beside it.
-        let (c, rust) = (time("doors.c", "Wax"), time("doors.rust", "Wax"));
+        let (c, rust) = (time("doors.c", "Lohk"), time("doors.rust", "Lohk"));
         let _ = writeln!(
             out,
             "| D152. A door call through C as fast as a Rust door | {} door calls from a loop | {} | a Rust door: {}; LuaJIT's C API: {} | {} |",
             grouped(DOOR_CALLS),
             shown(c),
             shown(rust),
-            shown(time("doors.luajit_joff", "Wax")),
+            shown(time("doors.luajit_joff", "Lohk")),
             match (c, rust) {
                 (Some(c), Some(rust)) if rust > 0.0 =>
                     format!("an aim, no target: {:.1}× a Rust door's time", c / rust),
@@ -1261,14 +1267,14 @@ impl Report {
         );
         // trace: D155, D159
         for benchmark in NUMBER_BENCHMARKS.iter().filter(|benchmark| benchmark.python) {
-            let (wax, python) = (time(benchmark.name, "Wax"), time(benchmark.name, "Python"));
+            let (lohk, python) = (time(benchmark.name, "Lohk"), time(benchmark.name, "Python"));
             let _ = writeln!(
                 out,
                 "| D155. Faster than Python's built-ins | {} | {} | {} | {} |",
                 benchmark.title,
-                shown(wax),
+                shown(lohk),
                 shown(python),
-                verdict(wax, python, 1.0)
+                verdict(lohk, python, 1.0)
             );
         }
         for (name, limit, goal) in [
@@ -1278,16 +1284,16 @@ impl Report {
             ("textbuild", 2.0, "2. Within twice V8 `--jitless`"),
         ] {
             let title = BENCHMARKS.iter().find(|benchmark| benchmark.name == name).map_or(name, |found| found.title);
-            let (wax, node) = (time(name, "Wax"), time(name, "Node `--jitless`"));
+            let (lohk, node) = (time(name, "Lohk"), time(name, "Node `--jitless`"));
             let _ = writeln!(
                 out,
                 "| {goal} | {title} | {} | {} | {} |",
-                shown(wax),
+                shown(lohk),
                 shown(node),
-                verdict(wax, node, limit)
+                verdict(lohk, node, limit)
             );
         }
-        let (resume, call) = (time("patrol.resume_each", "Wax"), time("patrol.call_each", "Wax"));
+        let (resume, call) = (time("patrol.resume_each", "Lohk"), time("patrol.call_each", "Lohk"));
         let _ = writeln!(
             out,
             "| 6. Pausing costs about as much as a call | patrolling scripts | resume {} | host call {} | {} |",
@@ -1299,7 +1305,7 @@ impl Report {
                 _ => "not measured".to_owned(),
             }
         );
-        if let Some(memory) = time("patrol.memory_each", "Wax") {
+        if let Some(memory) = time("patrol.memory_each", "Lohk") {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a count of bytes
             let each = bytes(memory as u64);
             let _ = writeln!(
@@ -1396,16 +1402,16 @@ pub fn report(options: &[&str]) -> Result<String, String> {
     }
     let root = std::env::current_dir().map_err(|error| error.to_string())?;
     if !root.join("bench/programs").exists() {
-        return Err("run `wax-bench report` from the repository's folder".to_owned());
+        return Err("run `lohk-bench report` from the repository's folder".to_owned());
     }
-    let wax = std::env::current_exe().map_err(|error| error.to_string())?.display().to_string();
-    let scratch = std::env::temp_dir().join(format!("wax-bench-{}", std::process::id()));
+    let lohk = std::env::current_exe().map_err(|error| error.to_string())?.display().to_string();
+    let scratch = std::env::temp_dir().join(format!("lohk-bench-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).map_err(|error| error.to_string())?;
     let mut report = Report {
         root,
         scratch: scratch.clone(),
         runs,
-        wax,
+        lohk,
         variants,
         out: String::new(),
         normal: BTreeMap::new(),
@@ -1436,15 +1442,15 @@ pub fn report(options: &[&str]) -> Result<String, String> {
         report.doors();
     }
     // D57's fourth goal: a 10,000-line script checked and compiled in under 100 ms.
-    let lines = measure(&report.wax, &["lines".to_owned(), "10000".to_owned()]).ok();
+    let lines = measure(&report.lohk, &["lines".to_owned(), "10000".to_owned()]).ok();
     let busy_after = system("vm.loadavg");
     let _ = std::fs::remove_dir_all(&scratch);
 
     let mut text = String::new();
-    let _ = writeln!(text, "# Wax's benchmark results\n");
+    let _ = writeln!(text, "# Lohk's benchmark results\n");
     let _ = writeln!(
         text,
-        "Written by `wax-bench report` (see `bench/run.sh`). The benchmarks are D57's and D184's, run by D58's rules: every \
+        "Written by `lohk-bench report` (see `bench/run.sh`). The benchmarks are D57's and D184's, run by D58's rules: every \
          benchmark in every kind, every number saying its kind, and every answer checked before its time counts.\n"
     );
     let _ = writeln!(text, "## Setup\n");
@@ -1459,7 +1465,7 @@ pub fn report(options: &[&str]) -> Result<String, String> {
         writeln!(text, "- **System:** macOS {} ({}).", version("sw_vers", "-productVersion"), system("kern.osrelease"));
     let _ = writeln!(
         text,
-        "- **Wax:** this repository, built by `{}`, release profile (optimised, link-time optimisation, one code unit).",
+        "- **Lohk:** this repository, built by `{}`, release profile (optimised, link-time optimisation, one code unit).",
         version("rustc", "--version")
     );
     let _ = writeln!(
@@ -1501,11 +1507,11 @@ pub fn report(options: &[&str]) -> Result<String, String> {
     );
     let _ = writeln!(
         text,
-        "- **Peak memory** is the whole process's, as the system reports it. **Load** is how long loading the script takes: inside the process for Wax (cold, then warm, when Wax reuses what it compiled for the same text), and as a whole process that starts, loads and stops for every engine."
+        "- **Peak memory** is the whole process's, as the system reports it. **Load** is how long loading the script takes: inside the process for Lohk (cold, then warm, when Lohk reuses what it compiled for the same text), and as a whole process that starts, loads and stops for every engine."
     );
     let _ = writeln!(
         text,
-        "- **Kinds:** Purpose isolates one thing; Normal is written plainly; Ceil is tuned. `Ceil.source` runs the tuned program on the usual build. `Ceil.machine` builds Wax's VM for this exact CPU, `Ceil.program` builds it with a profile of the benchmarks' own run, and `Ceil.machine.program` does both; a script is never compiled for a CPU (D46), so those apply to the VM. Luau, LuaJIT, Node and Java are the installed builds in every kind.\n"
+        "- **Kinds:** Purpose isolates one thing; Normal is written plainly; Ceil is tuned. `Ceil.source` runs the tuned program on the usual build. `Ceil.machine` builds Lohk's VM for this exact CPU, `Ceil.program` builds it with a profile of the benchmarks' own run, and `Ceil.machine.program` does both; a script is never compiled for a CPU (D46), so those apply to the VM. Luau, LuaJIT, Node and Java are the installed builds in every kind.\n"
     );
     text.push_str(&report.goals());
     if let Some(lines) = lines {

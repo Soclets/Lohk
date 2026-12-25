@@ -1,0 +1,35 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:12:13, line 12 column 13
+12 |     name4 = name4 * (name4 + 19);
+   |             ^^^^^^^^^^^^^^^^^^^^
+ what:    the result is too big for a `Whole`
+ when:    26030750486630400 * 26030750486630419
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc check_0[bag1: Whole] -> Whole
+    return bag1;
+end proc check_0
+
+proc.main
+    if true
+        var name2: Whole = check_0(check_0(14));
+        name2 = name2;
+    end if
+    var name4: Whole = check_0(15) * (896336 * 12);
+    name4 = name4 * name4;
+    name4 = name4 * (name4 + 19);
+    let speed5: Whole = check_0(check_0(70056));
+    let bag6: Whole = check_0(check_0(3));
+    var step7: Whole = 0;
+    while step7 < 3
+        var gold8: Text = be.Text(speed5 + step7);
+        gold8 = gold8;
+        step7 = step7 + 1;
+    end while
+    let gold9: Bool = false;
+    var level10: Text = "value {gold9} = {bag6} ";
+    level10 = level10;
+end proc.main
+

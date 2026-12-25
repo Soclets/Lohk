@@ -1,0 +1,60 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:36:14, line 36 column 14
+36 |     speed3 = speed3 * score7;
+   |              ^^^^^^^^^^^^^^^
+ what:    the result is too small for a `Whole`
+ when:    1475789056 * -507078576930
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc check_0
+end proc check_0
+
+proc check_1[bag1: Whole]
+    show_msg("bag1: {bag1}");
+end proc check_1
+
+proc.main
+    let note2: Bool = true;
+    show_msg("note2: {note2}");
+    var speed3: Whole = 0;
+    while speed3 < 2
+        let note4: Text = " 7";
+        show_msg("note4: {note4}");
+        speed3 = speed3 + 1;
+    end while
+    var flag5: Bool = true;
+    let flag6: Whole = speed3;
+    show_msg("flag6: {flag6}");
+    var score7: Whole = speed3;
+    var name8: Bool = true;
+    var total9: Bool = (be.Whole("") ?? 9) at_most (speed3 - speed3);
+    score7 = score7 + 712093;
+    if true
+        speed3 = speed3 - 16;
+        var total10: Whole = 0;
+        while total10 < 3
+            speed3 = speed3 * speed3;
+            total10 = total10 + 1;
+        end while
+    end if
+    score7 = score7 - (score7 * score7);
+    var name12: Bool = true;
+    let count13: Whole = speed3;
+    show_msg("count13: {count13}");
+    speed3 = speed3 * score7;
+    if true
+        var note16: Whole = 0;
+        while note16 < 2
+            var score17: Whole = note16;
+            score17 = score17;
+            note16 = note16 + 1;
+        end while
+    end if
+    flag5 = flag5;
+    name8 = name8;
+    total9 = total9;
+    name12 = name12;
+end proc.main
+

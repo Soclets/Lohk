@@ -1,0 +1,168 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Lohk",
+  "scopeName": "source.lohk",
+  "comment": "Colouring before the language server answers, and in hovers and docs. The language server's kinds of code (D7) take over once it's running.",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#note"
+    },
+    {
+      "include": "#text"
+    },
+    {
+      "include": "#exact"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#conversion"
+    },
+    {
+      "include": "#counting"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#type"
+    },
+    {
+      "include": "#label"
+    },
+    {
+      "include": "#call"
+    },
+    {
+      "include": "#method"
+    },
+    {
+      "include": "#part"
+    },
+    {
+      "include": "#name"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.double-slash.lohk",
+      "match": "//.*$"
+    },
+    "note": {
+      "comment": "A checked note after `end` or a line that makes a name (D102, D208), coloured like a comment.",
+      "name": "comment.line.note.lohk",
+      "match": "\\\\\\\\.*?(?=\\s//|$)"
+    },
+    "text": {
+      "name": "string.quoted.double.lohk",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.lohk",
+          "match": "\\\\."
+        },
+        {
+          "name": "meta.embedded.braces.lohk",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.lohk"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.lohk"
+            }
+          },
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        }
+      ]
+    },
+    "number": {
+      "name": "constant.numeric.lohk",
+      "match": "~?\\b[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][-+]?[0-9]+)?\\b"
+    },
+    "keyword": {
+      "name": "keyword.control.lohk",
+      "match": "\\b(mut|unused|if|elif|else|end|while|break|for_each|for|in|at|proc|return|fail|record|one_of|match|case|otherwise|instead|ignore|crash|labels|defaults|as|kinds|and|or|not|eq|not_eq|at_least|at_most|div|rem|comment|true|false)\\b"
+    },
+    "type": {
+      "name": "entity.name.type.lohk",
+      "match": "\\??\\b[A-Z][A-Za-z0-9]*\\b"
+    },
+    "label": {
+      "name": "variable.parameter.label.lohk",
+      "match": "(?<=[({,]\\s?)\\b[a-z_][a-z0-9_]*(?=:\\s)"
+    },
+    "call": {
+      "name": "entity.name.function.lohk",
+      "match": "\\b[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*(?=\\()"
+    },
+    "method": {
+      "name": "entity.name.function.member.lohk",
+      "match": "(?<=\\|>\\s)[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*\\b",
+      "comment": "D233: a method, or a procedure, after `|>`; `.` never calls a method."
+    },
+    "name": {
+      "name": "variable.other.lohk",
+      "match": "\\b[a-z_][a-z0-9_]*\\b"
+    },
+    "counting": {
+      "comment": "D172: on a `for` line, `from`, `to`, `before` and `step_by` are the line's own words.",
+      "begin": "^(?=\\s*for\\b)",
+      "end": "$",
+      "patterns": [
+        {
+          "name": "keyword.control.lohk",
+          "match": "\\b(for|from|to|before|step_by)\\b"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "exact": {
+      "comment": "D240: `exactly` in front of a number that must be exact.",
+      "match": "\\b(exactly)\\b",
+      "captures": {
+        "1": {
+          "name": "keyword.control.lohk"
+        }
+      }
+    },
+    "conversion": {
+      "comment": "D248, D250, D262: `as`, with the way after its dot.",
+      "match": "\\b(as)(?:\\.(floor|ceil|trunc|nearest\\.even|nearest|shown))?\\b",
+      "captures": {
+        "1": {
+          "name": "keyword.control.lohk"
+        },
+        "2": {
+          "name": "keyword.control.lohk"
+        }
+      }
+    },
+    "part": {
+      "comment": "D263: a part of a value, as `hp` in `goblin'hp`.",
+      "match": "(')([a-z_][a-z0-9_]*)\\b",
+      "captures": {
+        "1": {
+          "name": "punctuation.accessor.lohk"
+        },
+        "2": {
+          "name": "variable.other.member.lohk"
+        }
+      }
+    }
+  }
+}

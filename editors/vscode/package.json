@@ -1,13 +1,13 @@
 {
-  "name": "wax",
-  "displayName": "Wax",
-  "description": "Wax, the sandboxed scripting language for game mods: its language server, colouring, a Run button and a debugger.",
-  "version": "0.5.0",
+  "name": "lohk",
+  "displayName": "Lohk",
+  "description": "Lohk, the sandboxed scripting language for game mods: its language server, colouring, a Run button and a debugger.",
+  "version": "0.6.0",
   "publisher": "Soclets",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Soclets/Wax-lang"
+    "url": "https://github.com/Soclets/Lohk"
   },
   "engines": {
     "vscode": "^1.91.0"
@@ -18,7 +18,7 @@
     "Themes"
   ],
   "keywords": [
-    "wax",
+    "lohk",
     "scripting",
     "modding",
     "games"
@@ -28,22 +28,22 @@
   "contributes": {
     "languages": [
       {
-        "id": "wax",
+        "id": "lohk",
         "aliases": [
-          "Wax",
-          "wax"
+          "Lohk",
+          "lohk"
         ],
         "extensions": [
-          ".wax"
+          ".lohk"
         ],
         "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
       {
-        "language": "wax",
-        "scopeName": "source.wax",
-        "path": "./syntaxes/wax.tmLanguage.json"
+        "language": "lohk",
+        "scopeName": "source.lohk",
+        "path": "./syntaxes/lohk.tmLanguage.json"
       }
     ],
     "themes": [
@@ -78,29 +78,29 @@
     "semanticTokenModifiers": [
       {
         "id": "unio",
-        "description": "Wax's code under Solarized while Unio's colours are on there (D216)."
+        "description": "Lohk's code under Solarized while Unio's colours are on there (D216)."
       }
     ],
     "semanticTokenScopes": [
       {
-        "language": "wax",
+        "language": "lohk",
         "scopes": {
           "narrowing": [
-            "entity.name.function.wax"
+            "entity.name.function.lohk"
           ],
           "door": [
-            "entity.name.function.wax"
+            "entity.name.function.lohk"
           ],
           "label": [
-            "variable.parameter.label.wax"
+            "variable.parameter.label.lohk"
           ]
         }
       }
     ],
     "configuration": {
-      "title": "Wax",
+      "title": "Lohk",
       "properties": {
-        "wax.typeNotes": {
+        "lohk.typeNotes": {
           "type": "string",
           "enum": [
             "off",
@@ -113,69 +113,69 @@
             "A `\\\\ Type` note is written after every line that makes a name."
           ],
           "default": "off",
-          "markdownDescription": "Whether the editor writes a checked `\\\\ Type` note after a line that makes a name, as `` potions = stock[key: \"potion\"] ?? 0 \\\\ `0` `` (D208). Every note in a file is checked whatever this says."
+          "markdownDescription": "Whether the editor writes a checked `\\\\ Type` note after a line that makes a name, as `potions = stock[key: \"potion\"] ?? 0 \\\\ Int` (D208). Every note in a file is checked whatever this says."
         },
-        "wax.blockNotes": {
+        "lohk.blockNotes": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "Whether the editor writes a checked note after each `end` naming its block, as `end \\\\ if` (D102, D208). Every note in a file is checked whatever this says."
         },
-        "wax.unioColoursUnderSolarized": {
+        "lohk.unioColoursUnderSolarized": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Under the Solarized Dark and Solarized Light themes, colour `.wax` files with Unio's colours, so procedures, names, doors, methods, types and labels each look different, where Solarized gives procedures and names one blue (D216). Only Wax's code changes; the rest of the editor stays Solarized. Off gives Solarized's own colours. Other themes are never changed (D78)."
+          "markdownDescription": "Under the Solarized Dark and Solarized Light themes, colour `.lohk` files with Unio's colours, so procedures, names, doors, methods, types and labels each look different, where Solarized gives procedures and names one blue (D216). Only Lohk's code changes; the rest of the editor stays Solarized. Off gives Solarized's own colours. Other themes are never changed (D78)."
         },
-        "wax.languageServer.path": {
+        "lohk.languageServer.path": {
           "type": "string",
           "default": "",
-          "description": "The Wax language server program to run. Empty runs the one that comes with the extension."
+          "description": "The Lohk language server program to run. Empty runs the one that comes with the extension."
         },
-        "wax.command.path": {
+        "lohk.command.path": {
           "type": "string",
           "default": "",
-          "description": "The `wax` command the Run and Debug buttons use. Empty uses the one that comes with the extension."
+          "description": "The `lohk` command the Run and Debug buttons use. Empty uses the one that comes with the extension."
         }
       }
     },
     "commands": [
       {
-        "command": "wax.run",
-        "title": "Run Wax Script",
-        "category": "Wax",
+        "command": "lohk.run",
+        "title": "Run Lohk Script",
+        "category": "Lohk",
         "icon": "$(play)"
       },
       {
-        "command": "wax.debug",
-        "title": "Debug Wax Script",
-        "category": "Wax",
+        "command": "lohk.debug",
+        "title": "Debug Lohk Script",
+        "category": "Lohk",
         "icon": "$(debug-alt)"
       }
     ],
     "menus": {
       "editor/title/run": [
         {
-          "command": "wax.run",
-          "when": "resourceLangId == wax",
+          "command": "lohk.run",
+          "when": "resourceLangId == lohk",
           "group": "navigation@1"
         },
         {
-          "command": "wax.debug",
-          "when": "resourceLangId == wax",
+          "command": "lohk.debug",
+          "when": "resourceLangId == lohk",
           "group": "navigation@2"
         }
       ]
     },
     "breakpoints": [
       {
-        "language": "wax"
+        "language": "lohk"
       }
     ],
     "debuggers": [
       {
-        "type": "wax",
-        "label": "Wax",
+        "type": "lohk",
+        "label": "Lohk",
         "languages": [
-          "wax"
+          "lohk"
         ],
         "configurationAttributes": {
           "launch": {
@@ -185,7 +185,7 @@
             "properties": {
               "program": {
                 "type": "string",
-                "description": "The script to run with `wax run`.",
+                "description": "The script to run with `lohk run`.",
                 "default": "${file}"
               }
             }
@@ -197,7 +197,7 @@
             "properties": {
               "port": {
                 "type": "number",
-                "description": "The port a game that turned Wax's debugger on listens on (D202)."
+                "description": "The port a game that turned Lohk's debugger on listens on (D202)."
               },
               "host": {
                 "type": "string",
@@ -209,16 +209,16 @@
         },
         "initialConfigurations": [
           {
-            "type": "wax",
+            "type": "lohk",
             "request": "launch",
-            "name": "Debug the Wax script",
+            "name": "Debug the Lohk script",
             "program": "${file}"
           }
         ]
       }
     ],
     "configurationDefaults": {
-      "[wax]": {
+      "[lohk]": {
         "editor.formatOnType": true,
         "editor.semanticHighlighting.enabled": true,
         "editor.tabSize": 4,
@@ -230,26 +230,26 @@
         "[Solarized Dark]": {
           "enabled": true,
           "rules": {
-            "keyword.unio:wax": {
+            "keyword.unio:lohk": {
               "foreground": "#859900",
               "bold": true
             },
-            "variable.unio:wax": "#3a95d6",
-            "parameter.unio:wax": "#3a95d6",
-            "property.unio:wax": "#3a95d6",
-            "enumMember.unio:wax": "#3a95d6",
-            "function.unio:wax": "#b58900",
-            "narrowing.unio:wax": "#b58900",
-            "door.unio:wax": "#b58900",
-            "method.unio:wax": "#d7744c",
-            "type.unio:wax": "#de66a0",
-            "label.unio:wax": {
+            "variable.unio:lohk": "#3a95d6",
+            "parameter.unio:lohk": "#3a95d6",
+            "property.unio:lohk": "#3a95d6",
+            "enumMember.unio:lohk": "#3a95d6",
+            "function.unio:lohk": "#b58900",
+            "narrowing.unio:lohk": "#b58900",
+            "door.unio:lohk": "#b58900",
+            "method.unio:lohk": "#d7744c",
+            "type.unio:lohk": "#de66a0",
+            "label.unio:lohk": {
               "foreground": "#8589ce",
               "italic": true
             },
-            "string.unio:wax": "#2aa198",
-            "number.unio:wax": "#2aa198",
-            "comment.unio:wax": {
+            "string.unio:lohk": "#2aa198",
+            "number.unio:lohk": "#2aa198",
+            "comment.unio:lohk": {
               "foreground": "#8f8f8f",
               "italic": true
             }
@@ -258,26 +258,26 @@
         "[Solarized Light]": {
           "enabled": true,
           "rules": {
-            "keyword.unio:wax": {
+            "keyword.unio:lohk": {
               "foreground": "#687700",
               "bold": true
             },
-            "variable.unio:wax": "#2073ae",
-            "parameter.unio:wax": "#2073ae",
-            "property.unio:wax": "#2073ae",
-            "enumMember.unio:wax": "#2073ae",
-            "function.unio:wax": "#8b6900",
-            "narrowing.unio:wax": "#8b6900",
-            "door.unio:wax": "#8b6900",
-            "method.unio:wax": "#c14715",
-            "type.unio:wax": "#c8337c",
-            "label.unio:wax": {
+            "variable.unio:lohk": "#2073ae",
+            "parameter.unio:lohk": "#2073ae",
+            "property.unio:lohk": "#2073ae",
+            "enumMember.unio:lohk": "#2073ae",
+            "function.unio:lohk": "#8b6900",
+            "narrowing.unio:lohk": "#8b6900",
+            "door.unio:lohk": "#8b6900",
+            "method.unio:lohk": "#c14715",
+            "type.unio:lohk": "#c8337c",
+            "label.unio:lohk": {
               "foreground": "#6368b4",
               "italic": true
             },
-            "string.unio:wax": "#207c75",
-            "number.unio:wax": "#207c75",
-            "comment.unio:wax": {
+            "string.unio:lohk": "#207c75",
+            "number.unio:lohk": "#207c75",
+            "comment.unio:lohk": {
               "foreground": "#6e6e6e",
               "italic": true
             }

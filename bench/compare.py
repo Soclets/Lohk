@@ -1,18 +1,20 @@
-"""Runs two builds of Wax's benchmark host one after the other, turn about, and says how much slower the second is.
+"""Runs two builds of Lohk's benchmark host one after the other, turn about, and says how much slower the second is.
 
     python3 bench/compare.py OLD NEW [ROUNDS] [ONLY]
 
-OLD and NEW are folders holding `wax-bench` and `programs/`, each build with programs in the syntax it reads.
+OLD and NEW are folders holding `lohk-bench` and `programs/`, each build with programs in the syntax it reads. A build
+from before D279 has `wax-bench`, and programs ending in `.wax`.
 trace: D251. No benchmark may end up more than 5% slower, loading included. The least time of all the rounds is what's
 compared, since anything else running can only make a run slower; the median is shown beside it.
 """
 
+import os
 import statistics
 import subprocess
 import sys
 
 ROWS = [
-    (f"{name}.{kind}", ["wax", f"{name}.{kind}.wax", str(argument), "2", "5"])
+    (f"{name}.{kind}", ["lohk", f"{name}.{kind}.lohk", str(argument), "2", "5"])
     for name, normal, purpose in [
         ("fib", 32, 1000),
         ("nbody", 100_000, 5_000_000),
@@ -25,16 +27,16 @@ ROWS = [
     for kind, argument in [("normal", normal), ("purpose", purpose)]
 ]
 ROWS += [
-    ("nbody.ceil", ["wax", "nbody.ceil.wax", "100000", "2", "5"]),
-    ("factorial.normal", ["wax", "factorial.normal.wax", "3000", "2", "5"]),
-    ("idle.normal", ["wax", "idle.normal.wax", "20000", "2", "5"]),
-    ("money.normal", ["wax", "money.normal.wax", "1000000", "2", "5"]),
-    ("savings.normal", ["wax", "savings.normal.wax", "1000000", "2", "5"]),
-    ("interest.normal", ["wax", "interest.normal.wax", "2000", "2", "5"]),
-    ("money.huge", ["wax", "money.huge.wax", "1000000", "2", "5"]),
-    ("money.float", ["wax", "money.float.wax", "1000000", "2", "5"]),
-    ("pandemic", ["pandemic", "pandemic.normal.wax", "200", "2", "5"]),
-    ("patrol", ["patrol", "patrol.normal.wax", "1000", "100"]),
+    ("nbody.ceil", ["lohk", "nbody.ceil.lohk", "100000", "2", "5"]),
+    ("factorial.normal", ["lohk", "factorial.normal.lohk", "3000", "2", "5"]),
+    ("idle.normal", ["lohk", "idle.normal.lohk", "20000", "2", "5"]),
+    ("money.normal", ["lohk", "money.normal.lohk", "1000000", "2", "5"]),
+    ("savings.normal", ["lohk", "savings.normal.lohk", "1000000", "2", "5"]),
+    ("interest.normal", ["lohk", "interest.normal.lohk", "2000", "2", "5"]),
+    ("money.huge", ["lohk", "money.huge.lohk", "1000000", "2", "5"]),
+    ("money.binrat", ["lohk", "money.binrat.lohk", "1000000", "2", "5"]),
+    ("pandemic", ["pandemic", "pandemic.normal.lohk", "200", "2", "5"]),
+    ("patrol", ["patrol", "patrol.normal.lohk", "1000", "100"]),
     ("a 10,000-line script", ["lines", "10000"]),
     ("a door call", ["doors", "1000000"]),
 ]
@@ -42,7 +44,7 @@ ROWS += [
 for kind, sizes in [("decimal", [6, 34]), ("hugeint", [18, 300, 3000]), ("hugedecimal", [18, 300, 3000])]:
     for operation, what in enumerate(["add", "multiply", "divide", "power", "show"], start=1):
         for digits in sizes:
-            ROWS.append((f"{kind} {what} {digits}", ["wax", f"bignum.{kind}.wax", str(operation * 100_000 + digits), "0", "2"]))
+            ROWS.append((f"{kind} {what} {digits}", ["lohk", f"bignum.{kind}.lohk", str(operation * 100_000 + digits), "0", "2"]))
 
 # A load is timed once in a process, so each script's is run many times over.
 LOADS = ["fib", "nbody", "spectral", "fannkuch", "wordcount", "textbuild", "trees"]
@@ -50,8 +52,12 @@ LOADS = ["fib", "nbody", "spectral", "fannkuch", "wordcount", "textbuild", "tree
 
 def run(folder, arguments):
     """Each thing the host timed, with every time it took, in seconds, and the answer."""
-    arguments = [f"{folder}/programs/{part}" if part.endswith(".wax") else part for part in arguments]
-    done = subprocess.run([f"{folder}/wax-bench", *arguments], capture_output=True, text=True, check=False)
+    name = "lohk" if os.path.exists(f"{folder}/lohk-bench") else "wax"
+    arguments = [
+        f"{folder}/programs/{part.removesuffix('lohk')}{name}" if part.endswith(".lohk") else part for part in arguments
+    ]
+    arguments = [name if part == "lohk" else part for part in arguments]
+    done = subprocess.run([f"{folder}/{name}-bench", *arguments], capture_output=True, text=True, check=False)
     if done.returncode != 0:
         return None, done.stderr.strip()[:300]
     times, answer = {}, ""
@@ -71,7 +77,7 @@ def main():
     rounds = int(sys.argv[3]) if len(sys.argv) > 3 else 5
     only = sys.argv[4] if len(sys.argv) > 4 else ""
     rows = [(name, arguments, rounds) for name, arguments in ROWS]
-    rows += [(f"loading {name}", ["load", f"{name}.normal.wax"], rounds * 12) for name in LOADS]
+    rows += [(f"loading {name}", ["load", f"{name}.normal.lohk"], rounds * 12) for name in LOADS]
     print(f"{'benchmark':38} {'old least':>12} {'new least':>12} {'change':>8} {'median':>8}")
     for name, arguments, times_over in rows:
         if only not in name:

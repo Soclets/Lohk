@@ -1,0 +1,46 @@
+proc work_0(level1 : Bool, total2 : Text, speed3 : Int)
+    show_msg("level1: {level1}")
+    show_msg("total2: {total2}")
+    show_msg("speed3: {speed3}")
+end
+proc work_1(count4 : Int, bag5 : Int, step6 : Text)
+    flag7 = false
+    show_msg("count4: {count4}")
+    show_msg("bag5: {bag5}")
+    show_msg("step6: {step6}")
+    show_msg("flag7: {flag7}")
+end
+mut total9 <- 10 * (7 + 0)
+mut speed10 <- 381924 - total9
+total9 <- _ - (total9 * total9)
+name11 = true
+mut level12 <- speed10
+mut total13 <- total9
+mut name14 <- "x"
+mut hp15 <- 0
+while hp15 < 2
+    mut note16 <- " 7"
+    note16 <- note16
+    hp15 <- _ + 1
+end
+name17 = 19
+mut level18 <- 0
+while level18 < 2
+    speed10 <- _ * -52
+    level18 <- _ + 1
+end
+level12 <- (total9 * 14) * -35
+mut step19 <- true
+if name11
+    speed10 <- speed10 * (level12 - level18) // a note
+    speed10 <- _ * (total9 - level18)
+end
+if true
+    speed21 = "got: {name14} {name17} value {step19} "
+    if true
+    end
+    show_msg("speed21: {speed21}")
+end
+total13 <- total13
+name14 <- name14
+step19 <- step19

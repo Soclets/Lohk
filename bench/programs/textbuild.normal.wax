@@ -1,9 +1,0 @@
-proc run(count `0`) `""`
-    mut text <- ""
-    mut number <- 0
-    while number < count
-        text <- "{text}{number},"
-        number <- number + 1
-    end
-    return text
-end

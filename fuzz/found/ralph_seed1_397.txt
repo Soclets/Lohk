@@ -1,0 +1,61 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:39:19, line 39 column 19
+39 |         speed10 = speed10 * (total9 - level18);
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ what:    the result is too small for a `Whole`
+ when:    2443694297240768 * -4832
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc work_0[level1: Bool, total2: Text, speed3: Whole]
+    show_msg("level1: {level1}");
+    show_msg("total2: {total2}");
+    show_msg("speed3: {speed3}");
+end proc work_0
+
+proc work_1[count4: Whole, bag5: Whole, step6: Text]
+    let flag7: Bool = false;
+    show_msg("count4: {count4}");
+    show_msg("bag5: {bag5}");
+    show_msg("step6: {step6}");
+    show_msg("flag7: {flag7}");
+end proc work_1
+
+proc.main
+    var total9: Whole = 10 * (7 + 0);
+    var speed10: Whole = 381924 - total9;
+    total9 = total9 - (total9 * total9);
+    let name11: Bool = true;
+    var level12: Whole = speed10;
+    var total13: Whole = total9;
+    var name14: Text = "x";
+    var hp15: Whole = 0;
+    while hp15 < 2
+        var note16: Text = " 7";
+        note16 = note16;
+        hp15 = hp15 + 1;
+    end while
+    let name17: Whole = 19;
+    var level18: Whole = 0;
+    while level18 < 2
+        speed10 = speed10 * -52;
+        level18 = level18 + 1;
+    end while
+    level12 = (total9 * 14) * -35;
+    var step19: Bool = true;
+    if name11
+        speed10 = speed10 * (level12 - level18);
+        speed10 = speed10 * (total9 - level18);
+    end if
+    if true
+        let speed21: Text = "got: {name14} {name17} value {step19} ";
+        if true
+        end if
+        show_msg("speed21: {speed21}");
+    end if
+    total13 = total13;
+    name14 = name14;
+    step19 = step19;
+end proc.main
+

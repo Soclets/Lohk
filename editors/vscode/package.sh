@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the Wax extension's installable packages, one .vsix for each kind of computer, with Wax's language server
-# and `wax` command built for it, on 3 cores (Building rule 13), in its bin/ folder:
+# Builds the Lohk extension's installable packages, one .vsix for each kind of computer, with Lohk's language server
+# and `lohk` command built for it, on 3 cores (Building rule 13), in its bin/ folder:
 #   sh package.sh                 this Mac's own
 #   sh package.sh darwin-x64      Intel Macs (Rust target x86_64-apple-darwin)
 #   sh package.sh win32-x64       Windows (x86_64-pc-windows-gnu, linked with mingw-w64)
@@ -24,11 +24,11 @@ package() {
     linux-x64) rust_target=x86_64-unknown-linux-musl; exe="" ;;
     *) echo "package.sh: no package for $vsce_target" >&2; exit 2 ;;
   esac
-  (cd ../.. && cargo build -q -j 3 --release --target "$rust_target" -p wax-language-server -p wax-command)
+  (cd ../.. && cargo build -q -j 3 --release --target "$rust_target" -p lohk-language-server -p lohk-command)
   rm -rf bin
   mkdir -p bin
-  cp "../../target/$rust_target/release/wax-language-server$exe" "../../target/$rust_target/release/wax$exe" bin/
-  npx vsce package --target "$vsce_target" --out "wax-$vsce_target.vsix"
+  cp "../../target/$rust_target/release/lohk-language-server$exe" "../../target/$rust_target/release/lohk$exe" bin/
+  npx vsce package --target "$vsce_target" --out "lohk-$vsce_target.vsix"
 }
 
 case "${1:-}" in

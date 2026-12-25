@@ -1,0 +1,8 @@
+// Purpose: joining text. One text grows by two characters, `count` times.
+proc run(count : Int) -> Text
+    mut text <- ""
+    for unused piece from 1 to count
+        text <- "{text}ab"
+    end
+    return text
+end

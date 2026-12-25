@@ -1,0 +1,31 @@
+// Written by the host from its doors each time it builds (D189), so changes made here by hand are lost.
+scripts {"enemies/*.lohk"}
+
+/// A person or monster in the world.
+record Character
+    name : Text
+    hp : Int
+end
+
+/// Moves a character, stopping at walls.
+proc move(who : Character, by : BinRat[unit: px]) ! {blocked}
+    labels {by as by}
+end
+
+/// Waits for a while, letting the rest of the game carry on.
+proc wait(time : BinRat[unit: secs])
+    labels {time as secs}
+    pauses
+end
+
+/// The character nearest this one.
+proc nearest -> Character
+end
+
+/// Shows a line above the character's head.
+kinds.proc say
+    say(text : Text)
+    end
+    say.loudly(text : Text)
+    end
+end

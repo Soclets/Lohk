@@ -1,0 +1,30 @@
+proc pick_1 -> Int
+    mut level2 <- 0
+    while level2 < 3
+        level2 <- level2 + 1
+    end // a note
+    return 643099
+end
+if true
+    mut note5 <- 17 + (13 + 3)
+    if true
+        note5 <- note5 + pick_1() // a note
+    end
+end
+note7 = 5
+if false
+end
+mut note8 <- true
+mut name9 <- note7 - pick_1()
+if true // a note
+    mut hp11 <- 0
+    while hp11 < 3
+        name12 = "value "
+        name9 <- _ * pick_1()
+        show_msg("name12: {name12}")
+        hp11 <- hp11 + 1
+    end
+end
+note15 = ("Hello, World!" as Int ?? -92)
+note8 <- (name9 * note7) eq (note15 - note15)
+note8 <- note8

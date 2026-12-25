@@ -1,0 +1,60 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:31:18, line 31 column 18
+31 |         flag12 = flag12 * (flag9 * flag9);
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^
+ what:    the result is too big for a `Whole`
+ when:    13 * 1176642618005001744
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc check_0[bag1: Bool] -> Text
+    show_msg("bag1: {bag1}");
+    return "42";
+end proc check_0
+
+proc check_1[count2: Whole, speed3: Whole] -> Whole
+    var name4: Text = "= got: {count2} got: {speed3} ";
+    name4 = name4;
+    return 13;
+end proc check_1
+
+proc.main
+    var note5: Bool = true;
+    let level6: Bool = true;
+    let level7: Bool = note5;
+    var name8: Text = " 7";
+    var flag9: Whole = 9;
+    flag9 = flag9 * flag9;
+    flag9 = flag9 + (flag9 * flag9);
+    var step10: Text = "Hello, World!";
+    let name11: Whole = 1;
+    var flag12: Whole = check_1(check_1(10, name11), check_1(5, flag9));
+    flag9 = flag9 * (flag9 - 169956);
+    let count13: Text = "Mia";
+    show_msg("count13: {count13}");
+    let speed14: Text = be.Text(flag12 < flag12);
+    show_msg("speed14: {speed14}");
+    var note15: Bool = name11 > check_1(0, name11);
+    var gold16: Bool = level6;
+    if level7
+        flag12 = flag12 * (flag9 * flag9);
+    end if
+    let score17: Whole = 18 + check_1(name11, 4);
+    show_msg("score17: {score17}");
+    var gold18: Whole = 11;
+    note15 = true;
+    let hp19: Text = "is {name8} = {name11} ";
+    var gold20: Whole = check_1(gold18, 127538);
+    let flag21: Text = "42";
+    note5 = note5;
+    name8 = name8;
+    step10 = step10;
+    gold16 = gold16;
+    gold18 = gold18;
+    gold20 = gold20;
+    show_msg("note15: {note15}");
+    show_msg("hp19: {hp19}");
+    show_msg("flag21: {flag21}");
+end proc.main
+

@@ -1,6 +1,6 @@
 # Getting started with Lohk
 
-Lohk was named Wax until 2026-12-25. The packages and the command below still carry that name until the code is renamed.
+Lohk was named Wax until 2026-12-25.
 
 How to run a script, and how to embed Lohk in a Rust program. What Lohk is, and its rules, are in the
 [README](../README.md) and the [standard](../standard/README.md).
@@ -13,25 +13,25 @@ Run a script with the test host, which opens `show_msg`, `ask`, `rand` and `wait
 `calls.txt` beside the script:
 
 ```
-cargo run --release -p wax-command -- run tests/d004_host_calls/program.lohk
+cargo run --release -p lohk-command -- run tests/d004_host_calls/program.lohk
 ```
 
 Check a script without running it:
 
 ```
-cargo run --release -p wax-command -- check tests/d004_host_calls/program.lohk
+cargo run --release -p lohk-command -- check tests/d004_host_calls/program.lohk
 ```
 
 Build, lint and test everything, the fuzzer and the comparison with Ralph included:
 
 ```
-cargo run --release -p wax-check-all
+cargo run --release -p lohk-check-all
 ```
 
 ## Using it from a Rust program
 
 ```rust
-use wax::{Doors, Limits, Script};
+use lohk::{Doors, Limits, Script};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = std::fs::read_to_string("goblin.lohk")?;
@@ -51,4 +51,4 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 A fuller example, a small game host with records, failures and a door that pauses, is in
-[crates/wax/tests/host.rs](../crates/wax/tests/host.rs).
+[crates/lohk/tests/host.rs](../crates/lohk/tests/host.rs).

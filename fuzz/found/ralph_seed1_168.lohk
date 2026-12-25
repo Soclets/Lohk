@@ -1,0 +1,38 @@
+mut step1 <- 19
+mut gold2 <- 0
+while gold2 < 3
+    total3 = not (1 at_least step1)
+    show_msg("total3: {total3}")
+    if false
+        gold4 = 17 // a note
+        show_msg("gold4: {gold4}")
+    elif true
+        step1 <- step1 * (step1 + 6)
+    else
+        mut step5 <- 0
+        while step5 < 1
+            mut flag6 <- -94
+            flag6 <- flag6
+        end
+        step5 <- step5
+    end
+    gold2 <- _ + 1
+end
+gold2 <- gold2 * step1
+mut name7 <- 0
+while name7 < 4
+    count8 = 1
+    show_msg("count8: {count8}")
+    mut name9 <- 0
+    while name9 < 0
+    end
+    name9 <- name9
+    name7 <- _ + 1
+end
+score10 = "\{x} "
+show_msg("score10: {score10}")
+hp11 = 12 > 15
+bag12 = not (name7 not_eq step1)
+gold2 <- gold2 * (step1 * name7)
+show_msg("hp11: {hp11}")
+show_msg("bag12: {bag12}")

@@ -1,5 +1,5 @@
 [package]
-name = "wax-fuzzer"
+name = "lohk-fuzzer"
 edition.workspace = true
 version.workspace = true
 rust-version.workspace = true
@@ -10,5 +10,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-wax = { package = "wax-lang", path = "../crates/wax" }
-wax-to-unio = { path = "../crates/wax-to-unio" }
+lohk = { package = "lohk", path = "../crates/lohk" }
+lohk-to-unio = { path = "../crates/lohk-to-unio" }

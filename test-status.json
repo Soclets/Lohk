@@ -1,6 +1,6 @@
 {
-  "passed": 53,
-  "failed": 0,
+  "passed": 58,
+  "failed": 12,
   "tests": {
     "d002_mut_and_unused": { "status": "pass" },
     "d004_guessing_game": { "status": "pass" },
@@ -48,12 +48,29 @@
     "d238_range_is_a_name": { "status": "pass" },
     "d239_names_without_types": { "status": "pass" },
     "d240_exactly": { "status": "pass" },
+    "d243_whole_numbers_grow": { "status": "pass" },
     "d244_units_on_exact_numbers": { "status": "pass" },
     "d246_units_cancel": { "status": "pass" },
-    "d247_types_in_backticks": { "status": "pass" },
     "d248_rounding_with_as": { "status": "pass" },
     "d249_brackets_next_to_as": { "status": "pass" },
     "d250_float_to_exact": { "status": "pass" },
-    "d253_comparison_is_a_value": { "status": "pass" }
+    "d253_comparison_is_a_value": { "status": "pass" },
+    "d255_digits_in_threes": { "status": "pass" },
+    "d256_limits_on_exact_numbers": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d257_as_keeps_the_unit": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d258_text_as_any_number": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d259_handles_a_conversion": { "status": "fail", "why": "exit status 3, expected 0" },
+    "d262_types_by_name": { "status": "pass" },
+    "d267_maths_on_units": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d268_comment_after_code_in_brackets": { "status": "pass" },
+    "d269_closing_bracket_lines_up": { "status": "pass" },
+    "d270_brackets_inside_brackets": { "status": "pass" },
+    "d274_units_named_by_prefix": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d276_uses": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d277_one_script_several_files": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d280_files_run_in_order": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d281_folders": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d282_record_defaults": { "status": "fail", "why": "exit status 1, expected 0" },
+    "d283_break_a_named_loop": { "status": "fail", "why": "exit status 1, expected 0" }
   }
 }

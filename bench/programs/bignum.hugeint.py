@@ -1,4 +1,4 @@
-# trace: D155, D188. The fixed set's `HugeInt` rows in Python's `int`, line for line as `bignum.hugeint.wax`.
+# trace: D155, D188. The fixed set's `HugeInt` rows in Python's `int`, line for line as `bignum.hugeint.lohk`.
 def operands(digits):
     top = 10 ** digits - 1
     return [top // 7, top // 13]

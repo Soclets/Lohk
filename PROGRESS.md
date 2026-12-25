@@ -1,23 +1,37 @@
-# Wax's implementation: progress
+# Lohk's implementation: progress
 
 Kept by the building session, Wax Ngin1 Claude, for carrying on after a compaction and for answering Tankun. Read this,
-`test-status.json` and `git log`. How each earlier job went, step by step, and its draft wordings are in this file's own
-history, up to 2a732a5.
+`test-status.json` and `git log`. The language was called Wax until 2026-12-25 (D279). How each earlier job went, step by
+step, and its draft wordings are in this file's own history, up to 5c68214.
 
-**The one command** for the whole build, lint and test run: `cargo run -q -j 3 --release -p wax-check-all`. It checks
+**The one command** for the whole build, lint and test run: `cargo run -q -j 3 --release -p lohk-check-all`. It checks
 formatting, lints with warnings as errors, builds, runs the packages' own tests, the fuzzer and the comparison with
 Ralph, and every test in `tests/`, from text and from compiled files, and writes `test-status.json`. Push only when its
-last line is `everything passed`.
+last line is `everything passed`, or when the only tests failing are ones for what isn't built yet.
 
-**The benchmarks:** `sh bench/run.sh` runs every benchmark on Wax, Luau, LuaJIT, Node and Python, checks every answer and
+**The benchmarks:** `sh bench/run.sh` runs every benchmark on Lohk, Luau, LuaJIT, Node and Python, checks every answer and
 writes `bench/RESULTS.md`. `python3 bench/compare.py OLD NEW [ROUNDS] [ONLY]` runs two builds turn about, each a folder with
-`wax-bench` and its `programs/`, and marks what's more than 5% slower (D251). The build from before D235 is kept in
-`target/before-d235/`.
+`lohk-bench` and its `programs/`, and marks what's more than 5% slower (D251). The build from before D254 to D285 is kept in
+`target/before-lohk/`; `sh target/now.sh` puts today's in `target/now/`.
 
-## Where things stand (2026-12-22)
+## The job of 2026-12-25: Lohk (D254 to D285)
 
-D1 to D253 are built, but for what's under "Not designed yet" and "Not built yet". All 53 tests in `tests/` pass. The
-extension is version 0.5.0, packaged for four kinds of computer and not installed: Tankun doesn't want to try a build yet.
+Its prompt is in `design/`. The steps, in order: (1) the name and the new spelling; (2) D257 to D259, D272, D282, D283; (3)
+units, D267 and D273 to D275; (4) scripts in several files, D276 to D278, D280, D281; (5) limits on exact numbers, D256, then
+D254, measured first; (6) spectral-norm under Luau 0.751 at `-O2` (D264), then all of `bench/run.sh`; (7) a look at x86. Then
+the extension packaged and one message to the design session.
+
+**Done:** step 1.
+
+**What was chosen where the decisions left it open:**
+
+- The crates are `lohk`, `lohk-derive`, `lohk-command`, `lohk-language-server`, `lohk-to-unio`, `lohk-check-all` and `lohk-c`.
+- A comment on a line of its own right before a closing bracket is indented like the items, one level deeper than the bracket,
+  as one before `end` is.
+- A type still written in backticks, or with no ` : ` or `->`, is refused with the line written the new way as the fix
+  (`syntax/backticks.rs`). So are `Float`, `HugeInt`, a type's unit after its limits, and every `.` and `'` that should be the
+  other, all of one expression's at once.
+- `_` behind a number's point stops as not designed yet, as D255 leaves it.
 
 ## The job of 2026-12-22: names, types and numbers (D235 to D253)
 

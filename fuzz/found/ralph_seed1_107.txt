@@ -1,0 +1,38 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:16:13, line 16 column 13
+16 |     gold4 = gold4 * gold4;
+   |             ^^^^^^^^^^^^^
+ what:    the result is too big for a `Whole`
+ when:    3235663452025 * 3235663452025
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc mix_0[level1: Text, level2: Whole]
+    let step3: Bool = true;
+    show_msg("step3: {step3}");
+    show_msg("level1: {level1}");
+    show_msg("level2: {level2}");
+end proc mix_0
+
+proc.main
+    var gold4: Whole = 5;
+    gold4 = gold4 * (be.Whole("Hello, World!") ?? 359759);
+    if true
+        gold4 = gold4 * gold4;
+        let bag5: Bool = 15 > (13 - gold4);
+        show_msg("bag5: {bag5}");
+    end if
+    gold4 = gold4 * gold4;
+    let name6: Whole = 4 + 0;
+    let total7: Bool = (gold4 - 5) at_least (name6 * 739504);
+    if false
+        let total8: Bool = total7;
+        show_msg("total8: {total8}");
+        if true
+        end if
+    end if
+    let hp9: Text = "\{x} ";
+    show_msg("hp9: {hp9}");
+end proc.main
+

@@ -1,0 +1,176 @@
+// The pandemic simulator (D184): a town of people, each with their own health and immune system, and a germ the host
+// hands over. Each day people move on a grid, the infected may pass the germ to people in nearby cells, the sick get
+// better or worse by their health, and immunity fades. The answer is each day's count of healthy, infected, recovered
+// and dead, per germ.
+
+one_of State
+    healthy
+    infected{days : Int}
+    recovered{days_left : Int}
+    dead
+end
+
+record Person
+    health : BinRat
+    immunity : BinRat
+    age : Int
+    x : Int
+    y : Int
+    state : State
+end
+
+people_count = 10000
+side = 100
+
+// The script's own random numbers, so every language plays the same epidemic: the "minimal standard" generator of
+// Park and Miller, whose numbers stay below 2^47.
+mut seed <- 1
+
+proc random_int -> Int
+    seed <- seed * 48271 rem.floor 2147483647
+    return seed
+end
+
+proc random_float -> BinRat
+    return (random_int() as BinRat) / 2147483647.0
+end
+
+proc make_town -> List<Person>
+    mut people <- {}
+    for unused i from 1 to people_count
+        health = 0.5 + 0.5 * random_float()
+        immunity = random_float()
+        age = random_int() rem.floor 90
+        x = random_int() rem.floor side
+        y = random_int() rem.floor side
+        people |> add(Person{health: health, immunity: immunity, age: age, x: x, y: y, state: State.healthy})
+    end
+    for i from 1 to 10
+        people[pos: i]'state <- State.infected{days: 1}
+    end
+    return people
+end
+
+proc move(people : List<Person>) -> List<Person>
+    mut town <- people
+    for i from 1 to town'len
+        if town[pos: i]'state not_eq State.dead
+            way = random_int() rem.floor 5
+            if way eq 1 and town[pos: i]'x > 0
+                town[pos: i]'x <- town[pos: i]'x - 1
+            elif way eq 2 and town[pos: i]'x < side - 1
+                town[pos: i]'x <- town[pos: i]'x + 1
+            elif way eq 3 and town[pos: i]'y > 0
+                town[pos: i]'y <- town[pos: i]'y - 1
+            elif way eq 4 and town[pos: i]'y < side - 1
+                town[pos: i]'y <- town[pos: i]'y + 1
+            end
+        end
+    end
+    return town
+end
+
+proc place_on_grid(people : List<Person>) -> List<List<Int>>
+    mut cells <- {}
+    for unused cell from 1 to side * side
+        cells |> add({})
+    end
+    for_each person at pos i in people
+        if person'state not_eq State.dead
+            cells[pos: person'y * side + person'x + 1] |> add(i)
+        end
+    end
+    return cells
+end
+
+proc spread(people : List<Person>, cells : List<List<Int>>, germ : Germ) -> List<Person>
+    mut town <- people
+    for i from 1 to town'len
+        person = town[pos: i]
+        match person'state
+            case infected{days}
+                if days at_least 1
+                    for y from max(person'y - 1, 0) to min(person'y + 1, side - 1)
+                        for x from max(person'x - 1, 0) to min(person'x + 1, side - 1)
+                            for_each j in cells[pos: y * side + x + 1]
+                                if town[pos: j]'state eq State.healthy
+                                    if random_float() < germ'catchiness * (1.0 - town[pos: j]'immunity)
+                                        town[pos: j]'state <- State.infected{days: 0}
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            case healthy
+            case recovered
+            case dead
+        end
+    end
+    return town
+end
+
+proc progress(people : List<Person>, germ : Germ) -> List<Person>
+    mut town <- people
+    for i from 1 to town'len
+        person = town[pos: i]
+        match person'state
+            case infected{days}
+                if days at_least germ'days_before_symptoms
+                    risk = germ'deadliness * (1.0 - person'health) * (person'age as BinRat) / 50.0
+                    roll = random_float()
+                    if roll < risk
+                        town[pos: i]'state <- State.dead
+                    elif roll < risk + ~0.05 + person'health * ~0.2
+                        town[pos: i]'state <- State.recovered{days_left: germ'immunity_days}
+                    else
+                        town[pos: i]'state <- State.infected{days: days + 1}
+                        town[pos: i]'health <- max(person'health - germ'deadliness * 0.25, 0.0)
+                    end
+                else
+                    town[pos: i]'state <- State.infected{days: days + 1}
+                end
+            case recovered{days_left}
+                if days_left at_most 1
+                    town[pos: i]'state <- State.healthy
+                else
+                    town[pos: i]'state <- State.recovered{days_left: days_left - 1}
+                end
+            case healthy
+            case dead
+        end
+    end
+    return town
+end
+
+proc run(day_count : Int) -> Text
+    mut answer <- ""
+    for_each germ in germs()
+        seed <- 20261129
+        mut people <- make_town()
+        for day from 1 to day_count
+            people <- move(people)
+            cells = place_on_grid(people)
+            people <- spread(people, cells, germ)
+            people <- progress(people, germ)
+            mut healthy <- 0
+            mut infected <- 0
+            mut recovered <- 0
+            mut dead <- 0
+            for_each person in people
+                match person'state
+                    case healthy
+                        healthy <- healthy + 1
+                    case infected
+                        infected <- infected + 1
+                    case recovered
+                        recovered <- recovered + 1
+                    case dead
+                        dead <- dead + 1
+                end
+            end
+            answer <- "{answer}{germ'name} {day} {healthy} {infected} {recovered} {dead}{newln}"
+        end
+    end
+    return answer
+end

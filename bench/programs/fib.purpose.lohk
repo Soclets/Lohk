@@ -1,0 +1,16 @@
+// Purpose: calls. A procedure calls itself `depth` deep, 20,000 times over, and does nothing else.
+proc down(depth : Int) -> Int
+    if depth eq 0
+        return 0
+    else
+        return 1 + down(depth - 1)
+    end
+end
+
+proc run(depth : Int) -> Int
+    mut total <- 0
+    for unused round from 1 to 20000
+        total <- total + down(depth)
+    end
+    return total
+end

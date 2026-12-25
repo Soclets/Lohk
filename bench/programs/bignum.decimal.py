@@ -1,5 +1,5 @@
 # trace: D155, D159. The fixed set's `Decimal` rows in Python's `decimal`, set to decimal128's rules, line for line
-# as `bignum.decimal.wax`.
+# as `bignum.decimal.lohk`.
 import decimal
 from decimal import Decimal
 decimal.setcontext(decimal.Context(prec=34, Emax=6144, Emin=-6143, rounding=decimal.ROUND_HALF_EVEN, clamp=1))

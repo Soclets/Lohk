@@ -1,0 +1,39 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:9:12, line 9 column 12
+ 9 |     return note5 * note5;
+   |            ^^^^^^^^^^^^^
+ what:    the result is too big for a `Whole`
+ when:    -152850894480 * -152850894480
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc check_0[step1: Text, total2: Bool]
+    show_msg("step1: {step1}");
+    show_msg("total2: {total2}");
+end proc check_0
+
+proc mix_1[count3: Bool, gold4: Text, note5: Whole] -> Whole
+    show_msg("count3: {count3}");
+    show_msg("gold4: {gold4}");
+    return note5 * note5;
+end proc mix_1
+
+proc.main
+    let hp6: Bool = true;
+    var hp7: Whole = -19;
+    var score8: Whole = mix_1(hp6, "x", hp7) * mix_1(hp6, "x", hp7);
+    score8 = score8 - mix_1(hp6, " 7", score8);
+    var total9: Whole = mix_1(true, " 7", 8);
+    var flag11: Whole = score8 * 9;
+    let score13: Whole = mix_1(true, "= = {flag11} {flag11} ", be.Whole("Hello, World!") ?? 0);
+    show_msg("score13: {score13}");
+    let level14: Bool = true;
+    check_0(be.Text(level14), level14);
+    hp7 = hp7 - mix_1(false, "Hello, World!", flag11);
+    flag11 = flag11 - total9;
+    let step16: Whole = mix_1(hp6, "is = ", 12);
+    show_msg("step16: {step16}");
+    total9 = total9;
+end proc.main
+

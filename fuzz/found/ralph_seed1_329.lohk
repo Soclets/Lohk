@@ -1,0 +1,27 @@
+proc work_1
+end
+proc check_2(level1 : Text, flag2 : Int, total3 : Text) -> Int
+    show_msg("level1: {level1}")
+    show_msg("flag2: {flag2}")
+    show_msg("total3: {total3}")
+    return -98
+end
+total4 = true
+mut note5 <- 2
+mut gold6 <- (((true as Text)) as Int ?? 15)
+mut score7 <- "value {total4} "
+note5 <- _ - (7 - 489173)
+note5 <- _ * ("" as Int ?? 582462)
+score8 = check_2("Mia", note5, score7) > check_2(score7, note5, score7)
+note5 <- note5 * note5
+step9 = "{total4} "
+if gold6 eq gold6
+end
+if total4
+    if score8
+    end
+end // a note
+bag11 = step9
+gold6 <- gold6
+score7 <- score7
+show_msg("bag11: {bag11}")

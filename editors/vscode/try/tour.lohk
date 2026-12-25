@@ -1,0 +1,29 @@
+// A tour of Lohk in VS Code. Each comment says what to try on the lines under it.
+
+// Hover: rest the mouse on `heal`, then on `hp`, to see what each is, its type and its note.
+mut hp <- 40
+
+/// Heals by `amount`.
+proc heal(amount : Int)
+    hp <- _ + amount
+end
+
+// The dropdown: delete `len` after the `'` below, and the dropdown shows what fits there, best first.
+bag = {"sword", "potion"}
+show_msg("{bag'len} things in the bag")
+
+// A refusal and its fix: change the `=` below to `<-`. Only a `mut` name takes its value with `<-`, so it's underlined
+// in red; click the light bulb and pick the fix to put it back.
+gold = 10
+
+// Spacing: delete the spaces around `<-` and `+` below, then click another line. Lohk puts them back.
+hp <- hp + 5
+
+// Run: press ▶ at the top right. The script runs in the terminal, as `lohk run` runs it.
+// Debug: click left of the `heal(round)` line's number to put a red dot there, then press the bug beside ▶.
+// When it stops, look at `hp` in Variables, press Continue, then Step Back (the arrow curving back) to go back
+// a line. Double-click `hp` in Variables and type 100 to change it, then Continue to the end.
+for round from 1 to 3
+    heal(round)
+end
+show_msg("hp {hp}, gold {gold}")

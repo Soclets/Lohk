@@ -1,0 +1,24 @@
+proc mix_0(level1 : Text, level2 : Int)
+    step3 = true
+    show_msg("step3: {step3}")
+    show_msg("level1: {level1}")
+    show_msg("level2: {level2}")
+end
+mut gold4 <- 5
+gold4 <- gold4 * ("Hello, World!" as Int ?? 359759)
+if true // a note
+    gold4 <- gold4 * gold4
+    bag5 = 15 > (13 - gold4)
+    show_msg("bag5: {bag5}")
+end
+gold4 <- gold4 * gold4
+name6 = 4 + 0
+total7 = (gold4 - 5) at_least (name6 * 739504)
+if false
+    total8 = total7
+    show_msg("total8: {total8}")
+    if true
+    end
+end
+hp9 = "\{x} "
+show_msg("hp9: {hp9}")

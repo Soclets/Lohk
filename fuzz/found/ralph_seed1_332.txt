@@ -1,0 +1,46 @@
+Lohk ends with `ok`, and Ralph with status 4
+--- Lohk says
+--- Ralph says
+check failed: program.unio:28:14, line 28 column 14
+28 |     flag11 = flag11 * (flag11 * flag11);
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+ what:    the result is too big for a `Whole`
+ when:    4137783 * 17121248155089
+ why:     a `Whole` holds whole numbers from -9223372036854775808 to 9223372036854775807.
+--- the Unio program
+proc mix_0[gold1: Whole, count2: Whole, level3: Text]
+    var flag4: Whole = 9;
+    let hp5: Whole = 12;
+    show_msg("gold1: {gold1}");
+    show_msg("count2: {count2}");
+    show_msg("level3: {level3}");
+    flag4 = flag4;
+    show_msg("hp5: {hp5}");
+end proc mix_0
+
+proc work_1[total6: Whole, speed7: Whole]
+    show_msg("total6: {total6}");
+    show_msg("speed7: {speed7}");
+end proc work_1
+
+proc pick_2[speed8: Text] -> Whole
+    let count9: Text = be.Text(true);
+    let score10: Bool = 17 not_eq 0;
+    show_msg("speed8: {speed8}");
+    show_msg("count9: {count9}");
+    show_msg("score10: {score10}");
+    return 17;
+end proc pick_2
+
+proc.main
+    var flag11: Whole = pick_2("got: is ");
+    flag11 = flag11 * 243399;
+    flag11 = flag11 * (flag11 * flag11);
+    var total12: Text = "\{x} {flag11} ";
+    total12 = "is is {total12} ";
+    var count13: Text = total12;
+    if true
+        count13 = "\{x} value {count13} got: {count13} ";
+    end if
+end proc.main
+

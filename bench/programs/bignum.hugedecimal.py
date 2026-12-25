@@ -1,5 +1,5 @@
 # trace: D155, D159. The fixed set's `HugeDecimal` rows in Python's `decimal`, with room for every digit, so nothing is
-# ever rounded (an inexact step would stop it), line for line as `bignum.hugedecimal.wax`.
+# ever rounded (an inexact step would stop it), line for line as `bignum.hugedecimal.lohk`.
 import decimal
 from decimal import Decimal
 decimal.setcontext(decimal.Context(prec=decimal.MAX_PREC, Emax=decimal.MAX_EMAX, Emin=decimal.MIN_EMIN, traps=[decimal.Inexact, decimal.Overflow, decimal.InvalidOperation]))

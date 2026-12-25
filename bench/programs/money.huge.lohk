@@ -1,0 +1,14 @@
+// trace: D116, D127, D155. The sums of `money.normal.lohk`, kept exactly in a `HugeDecimal`.
+proc run(n : Int) -> Int
+    mut total : HugeDecimal = 0.00
+    mut tax : HugeDecimal = 0.00
+    mut i : _ = 0
+    while i < n
+        price : HugeDecimal = 4.99
+        total = total + price * (i rem.floor 7 + 1)
+        tax = tax + price * 0.08
+        i = i + 1
+    end
+    share : _ = (total + tax) div.floor 3
+    return be.Int.floor(share) ?? 0
+end

@@ -1,0 +1,18 @@
+[package]
+name = "lohk-language-server"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lohk = { package = "lohk", path = "../lohk" }
+# The `lohk` command's own doors, which a script no `.d.lohk` file covers is checked against (D200).
+lohk-command = { path = "../lohk-command" }
+
+[dev-dependencies]
+lohk = { package = "lohk", path = "../lohk" }
