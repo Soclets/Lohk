@@ -127,7 +127,7 @@ on one line or split over several, and one left out between two items is refused
 
 ## Files
 
-A script is one file ending in `.wax` (D25).
+A script is one file ending in `.lohk` (D25).
 
 **A script can use others, on its first line** (D276). `uses {…}` lists them, and in each one's `{ }`, what's taken out of it:
 
@@ -143,7 +143,7 @@ sword = make_item("Sword")
 
 - **What's taken out is written bare,** as the script's own names are. `as` gives one another name, which settles a clash (D248,
   D71).
-- **The game decides what each name gives,** through a door of its own. Usually it's the file of that name, without `.wax`. A game
+- **The game decides what each name gives,** through a door of its own. Usually it's the file of that name, without `.lohk`. A game
   that opens no such door refuses `uses`.
 
 - **A script and everything it uses are one script, written in several files** (D277). Each file is there once, however many of the

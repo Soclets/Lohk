@@ -1,6 +1,6 @@
-# Wax's decisions (named Seal until D183)
+# Lohk's decisions (named Seal until D183, and Wax until D279)
 
-Every design choice for Seal, with what was weighed and why it won, in the order made. Tankun designs Seal with the
+Every design choice for Lohk, with what was weighed and why it won, in the order made. Tankun designs Seal with the
 design session; the choices are Tankun's. Seal is inspired by Unio, so many entries point to the Unio decision
 (`Unio D…`) they follow or differ from.
 
@@ -5686,6 +5686,8 @@ small or not languages.
 
 (Changed by D234: the engine is NginSeal again.)
 
+(Changed by D279: the language is renamed Lohk.)
+
 ## D184. A pandemic simulator joins the benchmarks, measured against Luau's interpreter, with no goal yet
 
 2026-11-29.
@@ -8804,3 +8806,34 @@ priv mut made_so_far <- 0
 
 **Tankun's words.** Tankun: "So, pub by default?" Tankun: "So, how to mark one that's not pub? `priv`?" Tankun: "Luau calls it
 `local`, right? What's more accurate" Asked "Take `priv`?", the owner chose: "Y"
+
+## D279. Wax is renamed Lohk
+
+2026-12-25.
+
+**Chosen.** The language is renamed **Lohk**, said "loke", one syllable. It's the Thai word for the world, โลก. Lua is Portuguese for
+the moon, and the moon goes around the world. A sealed script is a small world of its own too, with doors as the only way out.
+
+- **Its repository becomes `Soclets/Lohk`,** the same one renamed, with its history. No `-lang` is needed, since nothing else has the
+  name.
+- **Scripts end in `.lohk`,** in place of `.wax` (D183), compiled files in `.lohkc`, and a host's description in `.d.lohk` (D190).
+- **Its home becomes `lohk.dev`,** which Tankun registered the same day, in place of `wax-lang.com`.
+- **The command becomes `lohk`,** and the crates' new names stay the building session's to choose, as in D183. `lohk` is free on
+  crates.io.
+- **Ngin1 and NginSeal keep their names** (D178, D234).
+
+Decisions before this one keep the name Wax, or Seal, as written at the time.
+
+**Weighed.**
+- Keeping Wax. Two other languages and a crate with millions of downloads have the name (D183), and it's hard to search for.
+  Nothing had been released under it: no crate, no extension in a store, no release.
+- `lok`, the official way to write โลก in English letters. A small hobby language had it, archived in 2020. The `h` shows that the o
+  is long.
+- The costs: it can't be spelled from hearing it, so people will type `loke` or `lok`; `lokh`, one swap away, is an insult in
+  Russian; and the wax seal on the site and in the logo no longer goes with the name.
+
+**Why this won.** It means something, it can be found, and it comes from where the language does, as Lua's name does.
+
+**Tankun's words.** On registering `lohk.dev`, typed with a Thai keyboard: a wish to rename it to that, lol, with Mult's Claude to
+explain the name. Mult's Claude said it was Wax, and not Friend. Tankun: "Same repo just rename?" Asked "Rename it to **Lohk**, like
+that?", the owner chose: "Y"

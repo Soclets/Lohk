@@ -13,7 +13,7 @@ end
 ```
 
 - **No `:`** after `if`, `elif` or `else` (D9), **one `end`** for the whole `if` (D20).
-- **`elif`** is short for "else if" (D10, D40). Unio writes `else if`, and Wax's `elif` is a deliberate difference.
+- **`elif`** is short for "else if" (D10, D40). Unio writes `else if`, and Lohk's `elif` is a deliberate difference.
 - **A condition must be a `Bool`:** `if lives` is refused, with `if lives not_eq 0` as the fix (D16, Unio D187).
 
 ## Comparisons and logic
@@ -73,7 +73,7 @@ As in Unio (D22, Unio D171 to D174):
   top-level name can't pause; copying it into a name of its own first is the fix (D69).
 - **`break` leaves it.**
 
-Unio's standard, chapter 5, has the rules in full, except for `range`, which Wax doesn't have (D238).
+Unio's standard, chapter 5, has the rules in full, except for `range`, which Lohk doesn't have (D238).
 
 `for_each` goes through a text by graphemes, what a person sees as one character (D65, D66).
 
@@ -94,7 +94,7 @@ end
 ```
 
 - **`to` includes the last number, `before` stops short of it,** and `step_by` is optional, counting by 1, negative to
-  count down. A step of 0, or one pointing away from the end, is refused where Wax can see it and stops with a failed
+  count down. A step of 0, or one pointing away from the end, is refused where Lohk can see it and stops with a failed
   check otherwise (D172).
 - **The counter is a new immutable variable for each pass,** ending with the loop; `break` leaves it.
 - **`for_each` goes through items; `for` counts.** There's no `range` (D238): `for_each i in range(from: 1, to: 3)`, as

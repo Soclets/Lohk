@@ -22,7 +22,7 @@ first three make a variable; the last changes one.
   second one's fix (D237).
 - **`<-` has a space on each side,** as every operator has (D63), so `hp <-5` is refused and never mistaken for
   `hp < -5` (D237).
-- **A name never has its type written** (D239). Wax works the type out from the value before the script runs, and checks
+- **A name never has its type written** (D239). Lohk works the type out from the value before the script runs, and checks
   it just as strictly: `hp = 30` makes a whole number, and `hp + names` is refused where `names` is a list.
 - **An empty `{}` or `{:}` takes its type from its first use,** as `mut bag <- {}` and then `bag |> add("Gem")` make a
   list of text, and `bag |> add(5)` is refused after that, pointing back at the line that settled it. Where nothing in
@@ -55,7 +55,7 @@ unused saved = save(game) ?? 0
 
 ## `_`: the one assumed here
 
-`_` stands for the one Wax assumes from where it stands, and is allowed only in these places, each with one fixed
+`_` stands for the one Lohk assumes from where it stands, and is allowed only in these places, each with one fixed
 direction to look in; anywhere else it's refused (D179):
 
 | Where | What `_` assumes | Example |
@@ -78,7 +78,7 @@ hp <- clamp(_ + heal, low: 0, high: max_hp)
 enemies[pos: i]'hp <- _ - 1
 ```
 
-- **It works with anything,** maths, calls or facts, so Wax has no `+=` and its kin.
+- **It works with anything,** maths, calls or facts, so Lohk has no `+=` and its kin.
 - **The left side is worked out once,** positions and keys included, and `_` reads it.
 - **It can appear more than once,** as `x <- _ * _`.
 - **It's refused where nothing is being changed:** when a name is being made, with `=` or `<-`. The name must be `mut`, as for any
@@ -96,11 +96,11 @@ beyond plain English, as in `café`, are refused in any name for now (D93).
 - **A name can't be a keyword:** `mut if <- 3` is refused (D7).
 - **A name can't be `all`,** since `{all: 5}` would read both as a list of 5s and as a `Dict` keyed by the name (D83,
   Unio D207).
-- **Colours and font are recommended, never forced:** Wax's docs show code in Unio's colours and font (Unio D194,
-  D197, D198), and Wax's editor extension offers Unio's colours as a theme, suggested once when it's installed. The
-  language server only says what each piece of code is, for any theme, and a host shows Wax's messages however
-  it likes (D7, D78). The extension is "Wax" by Soclets, in VS Code's Marketplace and Open VSX (D193).
-- **Under Solarized Dark and Solarized Light, `.wax` files take Unio's colours by default,** with a setting to turn
+- **Colours and font are recommended, never forced:** Lohk's docs show code in Unio's colours and font (Unio D194,
+  D197, D198), and Lohk's editor extension offers Unio's colours as a theme, suggested once when it's installed. The
+  language server only says what each piece of code is, for any theme, and a host shows Lohk's messages however
+  it likes (D7, D78). The extension is "Lohk" by Soclets, in VS Code's Marketplace and Open VSX (D193).
+- **Under Solarized Dark and Solarized Light, `.lohk` files take Unio's colours by default,** with a setting to turn
   it off; other themes are left alone (D216).
 - **The editor's suggestions put what fits first:** names, procedures, doors and built-ins in reach; after a `'`,
   fields and facts; after a `.`, narrowings; after `|>`, methods first; a type's cases; a call's labels. Those of the wanted type come first, and nothing is
@@ -116,7 +116,7 @@ beyond plain English, as in `café`, are refused in any name for now (D93).
 - **The extension suggests Auto Save once,** when it's installed and Auto Save is off; "No" means it never asks
   again (D197).
 - **The dropdown is the only way the editor suggests:** no grey text ahead of the cursor for Tab to accept (D198).
-- **VS Code's ▶ button saves a script and runs it with `wax run`;** a script that uses a game's doors is told to run
+- **VS Code's ▶ button saves a script and runs it with `lohk run`;** a script that uses a game's doors is told to run
   from its game (D200).
 - **The editor goes to a name's definition, finds every use, and renames it everywhere,** checking the new name;
   doors, a host's types and built-ins aren't renamed (D201).
@@ -125,14 +125,14 @@ beyond plain English, as in `café`, are refused in any name for now (D93).
   shadowing (D71). A procedure can't take a built-in's or a door's name either (D93).
 - **The host's doors and their narrowings follow the same spelling,** checked when the host opens them (D24).
 
-**Not decided:** letters beyond English; Wax's full list of keywords.
+**Not decided:** letters beyond English; Lohk's full list of keywords.
 
 ## Values
 
 Every name owns its own value: after `b = a`, changing `b` never touches `a`, lists included. No reference can be
 kept, so nothing dangles, nothing leaks, and no cycles form (D15, Unio D130).
 
-- **There's no garbage collector.** Wax counts the holders of each big value, copies one only when it's written while
+- **There's no garbage collector.** Lohk counts the holders of each big value, copies one only when it's written while
   shared (copy-on-write), and frees it the moment its last holder ends (D15).
 - **A name that's never read again lets go of its value right after its last read,** so a value then changed through
   another name isn't copied on its account (D186).

@@ -3,9 +3,9 @@
 **Changing, once measured:** past 34 digits a `Decimal` rounds only behind the point, never in front, and `HugeDecimal` goes,
 if no benchmark gets more than 5% slower (D254, D251). Until then this chapter holds.
 
-Wax's types are Unio's, with Unio's rules for them (D16), except that Unio's `Whole` is called `Int` in Wax (D187) and its
+Lohk's types are Unio's, with Unio's rules for them (D16), except that Unio's `Whole` is called `Int` in Lohk (D187) and its
 `Float` `BinRat` (D266). Unio's standard, chapter 7, has them in full; read its
-examples in Wax's syntax (README).
+examples in Lohk's syntax (README).
 
 ## Writing a type
 
@@ -51,7 +51,7 @@ max_hp = 30
 
 - **`_` can split a number into groups of three digits,** counted leftwards from its end or its point, as `1_000_000` and
   `exactly 1_250_000.50`. It's only spelling, as in a name, so `1_000_000` is `1000000` (D255). Any other grouping is
-  refused, with the right one as the fix. Wax shows numbers without it, and text such as `"1_000"` isn't a number.
+  refused, with the right one as the fix. Lohk shows numbers without it, and text such as `"1_000"` isn't a number.
 - **A number never starts with a leading zero,** as `007`; `0` itself and `0.5` are fine (D93).
 - **`BinRat` is short for binary rational** (D266). It counts in twos: `0.5` is 1/2 and `0.75` is 3/4, so they fit exactly,
   and `0.1` is 1/10, so only the nearest one does, `~0.1`. It's what other languages call a float or a double. `Decimal`
@@ -76,7 +76,7 @@ max_hp = 30
   D119).
 - **Text counts graphemes by default,** what a person sees as one character: `'len` counts them, and `[pos:]`,
   `[offset:]` and `for_each` each give one grapheme as a `Text`. `'len.ucp` counts Unicode code points and `'len.bytes`
-  UTF-8 bytes. Each Wax version pins one Unicode version (D65, D66).
+  UTF-8 bytes. Each Lohk version pins one Unicode version (D65, D66).
 - **`|> split(by: t)` gives a `List<Text>`,** keeping empty pieces, and `|> split.no_empty(by: t)` drops them (D65,
   D233).
 - **Splitting by empty text is refused while loading** wherever the empty text can be seen, as `split(by: "")`; one
@@ -87,7 +87,7 @@ max_hp = 30
   length and their items in order; `Dict`s by their keys, each with an equal value, whatever order they were added in; and
   `one_of`s by their case and its values.
 - **Text is written in double quotes, and joined only by filling it in with braces,** as in `"{first} {last}"` (D16,
-  D75, D77, Unio D21, D201). Wax has no operator for joining text: `&` is refused, and so is `+` on text, each with
+  D75, D77, Unio D21, D201). Lohk has no operator for joining text: `&` is refused, and so is `+` on text, each with
   the braces form as the fix.
 - **Maths:** `+`, `-`, `*`, `/`, `div.floor`, `div.trunc`, `rem` and `sqrt` (D22, Unio D27, D70, D71, D185). BinRats
   are checked after every operation (D18).
@@ -156,9 +156,9 @@ total = 2 secs + 500 ms                  // 2500 ms
   exist, so `kilopx` is refused.
 - **Nine prefixes are built in** (D274): `micro`, `milli`, `centi`, `kilo`, `mega` and `giga`, which are metric, and `kibi`
   (1,024), `mebi` and `gibi`, which are binary. A script makes its own with `group.prefix`, as `_::dozen = 12` (D273).
-- **Showing a unit follows Cyborg's units** where Wax hasn't decided its own (D111).
+- **Showing a unit follows Cyborg's units** where Lohk hasn't decided its own (D111).
 
-Wax's own unit groups are (D113):
+Lohk's own unit groups are (D113):
 
 | Group | Units |
 |---|---|
@@ -197,7 +197,7 @@ mut speed[min: 0.0, max: 12.5] <- 0.0
 ```
 
 - **`min:` and `max:` are hard limits:** storing a value outside them stops the script with a failed check, and one
-  Wax can see while loading, as `gold[min: 0] = -5`, is refused (D18, D54, D107).
+  Lohk can see while loading, as `gold[min: 0] = -5`, is refused (D18, D54, D107).
 - **`min.clamp:` and `max.clamp:` pull a value back to that edge** each time one is stored, so `hp <- hp - 150` leaves
   `hp` at 0. Each edge chooses for itself (D107).
 - **A ranged number is its type plus a check:** a plain `Int` goes into a `0[min: 0]` freely, checked or pulled
@@ -346,7 +346,7 @@ end
 
 ## `Maybe`
 
-Wax has no `nil`, `null` or `None`: a name of a type always holds a real value of that type (D38). "Might not be
+Lohk has no `nil`, `null` or `None`: a name of a type always holds a real value of that type (D38). "Might not be
 there" is `Maybe<T>`, a built-in `one_of` with the cases `none` and `some{value T}`, read with `match` or given a
 fallback with `??`, and Rust's `Option<T>` at the doors (D38):
 
@@ -378,7 +378,7 @@ show_msg("Correct! You got it in {tries} tries")
 
 - **Braces hold a name, which may be followed by its fields and facts,** as `{goblin'name}` and `{names'len}`, never
   a calculation or a call; a name, field or fact that doesn't exist is refused at load time (D12, D28, Unio D29).
-- **Every value shows as it's written in Wax,** a list, record, `Dict` or `one_of` included, with text inside in its
+- **Every value shows as it's written in Lohk,** a list, record, `Dict` or `one_of` included, with text inside in its
   quotes and a `BinRat` with its `~` when it isn't exact: `"{bag}"` with `{"Gem", "Key"}` shows `{"Gem", "Key"}`, and
   `as Text` gives the same (D100, D247, Unio D155).
 - **`{newln}` and `{tab}` give a line break and a tab,** built-in names filled in like any other, as

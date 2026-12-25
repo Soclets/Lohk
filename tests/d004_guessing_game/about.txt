@@ -1,1 +1,1 @@
-Tankun's guessing game in final Wax form: the top level runs once, with mut, elif, bare ends, braces in text and the test host's doors. D2, D4, D8 to D12, D20, D56, D75, D102.
+Tankun's guessing game in final Lohk form: the top level runs once, with mut, elif, bare ends, braces in text and the test host's doors. D2, D4, D8 to D12, D20, D56, D75, D102.

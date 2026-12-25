@@ -30,7 +30,7 @@ end
   D84).
 - **The line has no `:`** (D9).
 
-Wax has no contracts, `requires` or `ensures`, for now (D39).
+Lohk has no contracts, `requires` or `ensures`, for now (D39).
 
 A procedure that takes nothing has no brackets, and every call writes `()`: `proc on_tick`, called as `on_tick()`
 (D60, Unio D4).
@@ -90,7 +90,7 @@ end
   A type's method matches a listed one when its name, the types it takes (with `?Self` as the type), their labels,
   its result and its failures are the same; its parameters' names and its body are its own.
 - **A record or `one_of` meets a script's requirement only by saying so,** with `meets { … }` as its first line, as
-  `meets {Scored}`; Wax checks there that it has every method the requirement lists (D167). Nothing meets one by
+  `meets {Scored}`; Lohk checks there that it has every method the requirement lists (D167). Nothing meets one by
   accident.
 
 - **A procedure can be generic over a unit,** with a unit to be filled in, `?U`, after the number, rates

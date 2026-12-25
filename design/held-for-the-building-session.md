@@ -3,7 +3,11 @@
 ## For Wax Ngin1 Claude's next prompt (from 2026-12-23), held by Tankun: "It should be a prompt, I think. Just not now, let's design more"
 
 All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, there's one more
-thing we found, and two things from before change. D254 to D278 are pushed, with tests where there's something to test:
+thing we found, and two things from before change. D254 to D279 are pushed, with tests where there's something to test:
+
+**The language is renamed Lohk: D279.** The command, the crates, the extension, `.lohk`, `.lohkc` and `.d.lohk`, every message, and
+the `bench/` and `editors/` scripts are its part. The standard, the README and `tests/` are done, so every test is `program.lohk`
+and fails until the runner reads it. `docs/getting-started.md` still shows the old package names, and needs the new ones.
 
 0. **Types go by their names again: D262.** `hp : Int`, `loot : List<Text>[len.max: 3]`, `proc is_alive(enemy : Enemy) ->
    Bool`, and `answer as Int`. The backticks go (D245, D247). Everything else from D235 to D253 stays, names without types
