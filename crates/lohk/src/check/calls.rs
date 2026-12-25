@@ -1186,7 +1186,7 @@ impl<'a> Checker<'a> {
                 ExpressionKind::Variable(variable) => self.variable(*variable).is_some_and(|variable| {
                     variable.top_level
                         && self.plain_names.get(variable.name.as_str()).is_some_and(
-                            |value| matches!(&value.kind, syntax::ExpressionKind::Text(text) if text.is_empty()),
+                            |plain| matches!(&plain.value.kind, syntax::ExpressionKind::Text(text) if text.is_empty()),
                         )
                 }),
                 _ => false,

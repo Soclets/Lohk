@@ -18,6 +18,7 @@
 
 mod generate;
 mod ralph;
+mod split;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -48,8 +49,11 @@ pub struct Run {
     pub broken: Option<String>,
 }
 
-fn doors(output: &Arc<Mutex<String>>) -> Result<Doors, Message> {
+/// The doors a script runs with, and the script's own text, the files after it given by the door for them (D276).
+fn doors(output: &Arc<Mutex<String>>, source: &str) -> Result<(Doors, String), Message> {
     let mut doors = Doors::new();
+    let (first, rest) = split::files_in(source);
+    doors.open_files(move |path| rest.get(&path.join("/")).cloned().ok_or(lohk::FileProblem::Missing))?;
     let shown = Arc::clone(output);
     doors.add("show_msg", move |text: String| {
         if let Ok(mut output) = shown.lock()
@@ -74,7 +78,7 @@ fn doors(output: &Arc<Mutex<String>>) -> Result<Doors, Message> {
     doors.add("huge_decimal", |digits: String| {
         lohk::decimal::HugeDecimal::from_text(&digits).unwrap_or_else(|| lohk::decimal::HugeDecimal::from_int(0))
     })?;
-    Ok(doors)
+    Ok((doors, first))
 }
 
 fn ending_of(error: &Error) -> (String, String, Option<String>) {
@@ -141,8 +145,8 @@ fn tamper(bytes: &mut [u8], seed: u64) {
 /// trace: D141. A built script's file with a byte changed and its checksum left as it was is always refused.
 fn damage_is_refused(source: &str, seed: u64) -> Option<String> {
     let output = Arc::new(Mutex::new(String::new()));
-    let doors = doors(&output).ok()?;
-    let mut bytes = lohk::build(&[("fuzz.lohk", source)], &doors).ok()?;
+    let (doors, source) = doors(&output, source).ok()?;
+    let mut bytes = lohk::build(&[("fuzz.lohk", source.as_str())], &doors).ok()?;
     let mut random = Random::new(seed);
     let length = bytes.len();
     if random.chance(1, 4) {
@@ -169,8 +173,8 @@ fn signed_change_is_refused(source: &str, seed: u64) -> Option<String> {
         [lohk::host::signing::keys_from_seed(&[42; 32]), lohk::host::signing::keys_from_seed(&[43; 32])]
     });
     let output = Arc::new(Mutex::new(String::new()));
-    let plain_doors = doors(&output).ok()?;
-    let built = lohk::build(&[("fuzz.lohk", source)], &plain_doors).ok()?;
+    let (plain_doors, source) = doors(&output, source).ok()?;
+    let built = lohk::build(&[("fuzz.lohk", source.as_str())], &plain_doors).ok()?;
     let mut doors = plain_doors.clone();
     doors.require_signature(public).ok()?;
     let randomness = [u8::try_from(seed % 256).unwrap_or(0); 32];
@@ -221,13 +225,13 @@ fn run_here(source: &str, call_procedures: bool, strict_memory: bool, how: Loadi
         messages,
         broken,
     };
-    let doors = match doors(&output) {
-        Ok(doors) => doors,
+    let (doors, source) = match doors(&output, source) {
+        Ok(opened) => opened,
         Err(message) => {
             return finish("host".to_owned(), message.text(), Some("the fuzzer's own doors were refused".to_owned()));
         }
     };
-    let loaded = load(source, &doors, how);
+    let loaded = load(&source, &doors, how);
     // A tampered file that loads may mean anything; all that holds is that the host comes to no harm: no crash, no
     // freeze, nothing past the memory cap. Its own bookkeeping, and Lohk's messages about it, aren't judged.
     let tampered = matches!(how, Loading::Tampered(_));
@@ -249,8 +253,10 @@ fn run_here(source: &str, call_procedures: bool, strict_memory: bool, how: Loadi
             Some(format!("after loading, the holder counts are off: {why}")),
         );
     }
-    let names: Vec<String> =
+    let mut names: Vec<String> =
         if call_procedures { script.procedures().iter().map(|name| (*name).to_owned()).collect() } else { Vec::new() };
+    // The same order however the script's split into files.
+    names.sort_unstable();
     for name in names {
         let before = script.memory_in_use();
         // Most procedures take other things than one integer; those calls are refused, which must be safe too.
@@ -396,6 +402,26 @@ fn letting_go_early_agrees(source: &str, early: &Run) -> Option<String> {
     ))
 }
 
+/// trace: D277. A script split into files does what it did in one, unless it reaches a limit: files' code comes in another
+/// order, which costs a little more or less.
+fn split_agrees(whole: &str, split: &str) -> Option<String> {
+    let (one, several) = (run_strictly(whole), run_strictly(split));
+    if several.broken.is_some() {
+        return several.broken;
+    }
+    let limited = |run: &Run| run.ending == "limit reached";
+    if one.ending == "refused" || limited(&one) || limited(&several) {
+        return None;
+    }
+    if one.output == several.output && one.ending == several.ending {
+        return None;
+    }
+    Some(format!(
+        "in several files, the script gave different results:\n--- in one ({})\n{}{}\n--- in several ({})\n{}{}",
+        one.ending, one.output, one.messages, several.ending, several.output, several.messages
+    ))
+}
+
 /// Everything wrong with how a script ran, if anything is.
 fn judge(source: &str, generated: bool) -> Option<String> {
     let first = if generated { run_strictly(source) } else { run(source) };
@@ -508,6 +534,7 @@ fn count(tally: &mut Tally, ending: &str) {
     }
 }
 
+#[allow(clippy::too_many_lines)] // each kind of script made, run and counted in turn
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let option = |name: &str| {
@@ -546,6 +573,8 @@ fn main() -> ExitCode {
     let mut valid = Tally::default();
     let mut changed = Tally::default();
     let mut soups = Tally::default();
+    let mut in_files = Tally::default();
+    let mut changed_in_files = Tally::default();
     let mut reasons: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
     let mut found = 0u64;
     let mut round = 0u64;
@@ -555,6 +584,10 @@ fn main() -> ExitCode {
         let script = Generator::new(script_seed, Dialect::Lohk).script();
         let mutated = mutate(&script, &mut random);
         let soup = soup(&mut random);
+        // The files a script comes apart into have their own random numbers, so the scripts stay the ones they were.
+        let mut own_random = Random::new(script_seed);
+        let in_several = split::split(&script, &mut own_random);
+        let changed_several = in_several.as_ref().map(|script| mutate(script, &mut own_random));
         if show {
             // Every script and how it went, so two builds' runs can be compared line by line.
             for (kind, source) in [("valid", &script), ("changed", &mutated), ("soup", &soup)] {
@@ -564,8 +597,22 @@ fn main() -> ExitCode {
             }
             continue;
         }
+        if let Some(several) = &in_several
+            && let Some(why) = split_agrees(&script, several)
+        {
+            found += 1;
+            in_files.found += 1;
+            let name = format!("seed{seed}_{round}_split");
+            save(&name, several, &why);
+            println!("FOUND {name}: {why}\n{several}");
+        }
+        let several =
+            [("files", &in_several, &mut in_files), ("changed_files", &changed_several, &mut changed_in_files)];
+        let several = several.into_iter().filter_map(|(kind, source, tally)| Some((kind, source.as_ref()?, tally)));
         for (kind, source, tally) in
             [("valid", &script, &mut valid), ("changed", &mutated, &mut changed), ("soup", &soup, &mut soups)]
+                .into_iter()
+                .chain(several)
         {
             let first = run(source);
             let ending = first.ending;
@@ -580,7 +627,7 @@ fn main() -> ExitCode {
                 *reasons.entry(format!("{ending}: {what}")).or_insert(0u64) += 1;
             }
             count(tally, &ending);
-            let generated = kind == "valid";
+            let generated = matches!(kind, "valid" | "files");
             if let Some(why) = judge(source, generated) {
                 found += 1;
                 tally.found += 1;
@@ -595,9 +642,16 @@ fn main() -> ExitCode {
             }
         }
     }
-    for (name, tally) in [("valid", &valid), ("changed", &changed), ("soup", &soups)] {
+    let tallies = [
+        ("valid", &valid),
+        ("changed", &changed),
+        ("soup", &soups),
+        ("files", &in_files),
+        ("changed files", &changed_in_files),
+    ];
+    for (name, tally) in tallies {
         println!(
-            "{name:8} {} scripts: {} ran to their end, {} refused, {} not designed or built yet, {} stopped while running, {} broke a rule",
+            "{name:13} {} scripts: {} ran to their end, {} refused, {} not designed or built yet, {} stopped while running, {} broke a rule",
             tally.scripts, tally.ok, tally.refused, tally.undecided, tally.stopped, tally.found
         );
     }

@@ -73,6 +73,33 @@ impl Place {
     }
 }
 
+/// trace: D277. One file's part of a script in several: its name, the lines of the whole script's text before it, and where
+/// its own text is in that.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FilePart {
+    /// The file's name, as the host gave it for the one it loads, and beside that one for the rest.
+    pub name: String,
+    /// The folders it's in and its own name, counted from the top folder, as a `uses` line writes them (D281).
+    pub path: Vec<String>,
+    pub lines_before: u32,
+    pub start: usize,
+    pub end: usize,
+}
+
+impl FilePart {
+    /// The file's own text, out of the whole script's.
+    #[must_use]
+    pub fn text<'t>(&self, whole: &'t str) -> &'t str {
+        whole.get(self.start..self.end).unwrap_or("")
+    }
+
+    /// The file a line of the whole script is in.
+    #[must_use]
+    pub fn holding(parts: &[FilePart], line: u32) -> Option<&FilePart> {
+        parts.iter().filter(|part| part.lines_before < line).max_by_key(|part| part.lines_before)
+    }
+}
+
 /// The earlier place a message comes from, shown after `because:` (Unio D54).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Because {
@@ -251,6 +278,31 @@ impl Message {
         if let Some(because) = &mut self.because {
             because.source_line = source_line(source, because.place.line);
         }
+    }
+
+    /// trace: D277. Fills in the file's name and the source lines as [`Message::locate`] does, for a script in several files,
+    /// whose whole text `source` is: each line becomes its own file's, and one in another file says which. With no `parts`,
+    /// the script is in one file, `name`.
+    pub fn locate_in(&mut self, parts: &[FilePart], name: &str, source: &str) {
+        let Some(part) = FilePart::holding(parts, self.place.line) else {
+            self.locate(name, source);
+            return;
+        };
+        self.locate(&part.name, source);
+        let line = self.place.line;
+        self.place.line -= part.lines_before;
+        for place in &mut self.more_places {
+            place.line = place.line.saturating_sub(part.lines_before);
+        }
+        let Some(because) = &mut self.because else { return };
+        let Some(other) = FilePart::holding(parts, because.place.line) else { return };
+        let written = format!("line {}", because.place.line);
+        because.place.line -= other.lines_before;
+        let mut own = format!("line {}", because.place.line);
+        if FilePart::holding(parts, line).is_some_and(|part| part.lines_before != other.lines_before) {
+            own = format!("{own} of `{}`", other.name);
+        }
+        because.sentence = because.sentence.replacen(&written, &own, 1);
     }
 
     /// The message as ready-made text, in Unio's layout (D26, Unio D54, D86).

@@ -1102,3 +1102,169 @@ fn d225_the_editor_marks_what_a_call_can_change() {
         .collect();
     assert_eq!(spots, [(15, 5, 11), (16, 0, 6), (17, 0, 13)], "{}", changes.write());
 }
+
+/// A game's scripts, in a folder and a folder in it, for the tests of a script in several files.
+fn game(name: &str) -> (Editor, std::path::PathBuf) {
+    let root = folder(name);
+    let _ = std::fs::create_dir_all(root.join("mobs"));
+    write(
+        &root.join("mobs").join("goblin.lohk"),
+        "uses {base{bonus}}\n\n/// A small green one.\nrecord Goblin\n    hp : Int\n\n    proc heal(mut goblin : Goblin)\n        goblin'hp <- _ + bonus\n    end\nend\n\nproc make(hp : Int) -> Goblin\n    return Goblin{hp: hp}\nend\n\npriv secret = 3\nmut total <- secret\n\nproc count\n    total <- _ + 1\nend\n",
+    );
+    write(&root.join("base.lohk"), "bonus = 2\n");
+    (Editor::start_in(Some(&root)), root)
+}
+
+const PLAY: &str = "uses {mobs{goblin{Goblin, make as make_goblin, total}}}\n\nmut gob <- make_goblin(30)\ngob |> heal()\nspare = Goblin{hp: total}\nshow_msg(\"{gob'hp} {spare'hp}\")\n";
+
+/// Where an LSP location is: its file's name, and its line and first character.
+fn placed(location: &Json) -> (String, u32, u32) {
+    let uri = location.get("uri").text().unwrap_or("");
+    (
+        uri.rsplit('/').next().unwrap_or("").to_owned(),
+        location.at(&["range", "start", "line"]).count().unwrap_or(99),
+        location.at(&["range", "start", "character"]).count().unwrap_or(99),
+    )
+}
+
+// trace: D276, D277, D281, D201. What a script takes out of others is known in it: checked, gone to, and shown on hover.
+#[test]
+fn d277_the_editor_follows_a_name_into_the_file_that_makes_it() {
+    let (mut editor, root) = game("files-go");
+    let play = write(&root.join("play.lohk"), PLAY);
+    editor.open(&play, PLAY);
+    assert_eq!(editor.marks(&play), []);
+    let mut go = |line, character| placed(&editor.at("textDocument/definition", &play, line, character));
+    // The file itself, a type, what's taken out under another name, where it's used, a method and a field.
+    assert_eq!(go(0, 12), ("goblin.lohk".to_owned(), 0, 0));
+    assert_eq!(go(0, 19), ("goblin.lohk".to_owned(), 3, 7));
+    assert_eq!(go(0, 28), ("goblin.lohk".to_owned(), 11, 5));
+    assert_eq!(go(2, 14), ("goblin.lohk".to_owned(), 11, 5));
+    assert_eq!(go(3, 8), ("goblin.lohk".to_owned(), 6, 9));
+    assert_eq!(go(4, 20), ("goblin.lohk".to_owned(), 16, 4));
+    assert_eq!(go(5, 16), ("goblin.lohk".to_owned(), 4, 4));
+    let shown = editor.at("textDocument/hover", &play, 0, 19);
+    assert!(shown.at(&["contents", "value"]).text().unwrap_or("").contains("A small green one."), "{}", shown.write());
+}
+
+// trace: D277, D206. A mistake in a file that's used shows in it, and on the `uses` line of the scripts that use it, as each
+// is typed.
+#[test]
+fn d277_a_mistake_in_a_used_file_is_marked_where_its_used() {
+    let (mut editor, root) = game("files-marks");
+    let play = write(&root.join("play.lohk"), PLAY);
+    let base = uri_of(&root.join("base.lohk"));
+    editor.open(&play, PLAY);
+    editor.open(&base, "bonus = 2\n");
+    // Used by another file, so never reading it here is no mistake (D276).
+    assert_eq!(editor.marks(&base), []);
+    editor.change(&base, "bonus = \"two\"\n");
+    assert_eq!(editor.marks(&base), []);
+    let marks = editor.marks(&play);
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    assert!(marks[0].1.contains("`mobs/goblin` is refused, so nothing that uses it runs"), "{marks:?}");
+    assert!(marks[0].1.contains("line 8"), "{marks:?}");
+    // One that doesn't read, and one that's gone.
+    editor.change(&base, "bonus = \n");
+    let marks = editor.marks(&play);
+    assert!(marks.len() == 1 && marks[0].1.contains("`mobs/goblin` is refused"), "{marks:?}");
+    editor.change(&base, "bonus = 2\nspare = 3\n");
+    assert_eq!(editor.marks(&play), []);
+    // Nothing takes `spare` out, but another file could.
+    assert_eq!(editor.marks(&base), []);
+    editor.change(&play, "uses {mobs{orc{shout}}}\n\nshout()\n");
+    let marks = editor.marks(&play);
+    assert!(marks.len() == 1 && marks[0].1.contains("the game has no file `mobs/orc`"), "{marks:?}");
+    editor.change(&play, "uses {mobs{goblin{secret}}}\n\nshow_msg(\"{secret}\")\n");
+    let marks = editor.marks(&play);
+    assert!(
+        marks.iter().any(|(line, mark)| *line == 0 && mark.contains("`secret` is `priv` in `mobs/goblin`")),
+        "{marks:?}"
+    );
+}
+
+// trace: D201, D276. Every use of a name is found, and renamed, in every file, one taken out under another name left as it is
+// there.
+#[test]
+fn d276_finding_and_renaming_go_across_files() {
+    let (mut editor, root) = game("files-rename");
+    let play = write(&root.join("play.lohk"), PLAY);
+    let goblin = uri_of(&root.join("mobs").join("goblin.lohk"));
+    editor.open(&play, PLAY);
+    let text = std::fs::read_to_string(root.join("mobs").join("goblin.lohk")).unwrap_or_default();
+    editor.open(&goblin, &text);
+    let mut found: Vec<(String, u32, u32)> =
+        editor.at("textDocument/references", &goblin, 16, 5).list().iter().map(placed).collect();
+    found.sort();
+    let at = |file: &str, line, start| (file.to_owned(), line, start);
+    assert_eq!(
+        found,
+        [at("goblin.lohk", 16, 4), at("goblin.lohk", 19, 4), at("play.lohk", 0, 47), at("play.lohk", 4, 19)]
+    );
+    let mut rename = |uri: &str, line: u32, character: u32, name: &str| {
+        editor.request(
+            "textDocument/rename",
+            object([
+                ("textDocument", object([("uri", uri.into())])),
+                ("position", object([("line", line.into()), ("character", character.into())])),
+                ("newName", name.into()),
+            ]),
+        )
+    };
+    let count = |edit: &Json, uri: &str| edit.get("changes").get(uri).list().len();
+    let edit = rename(&play, 4, 20, "score");
+    assert_eq!((count(&edit, &play), count(&edit, &goblin)), (2, 2), "{}", edit.write());
+    // Its name where it's made, from there: the one it has here stays.
+    let edit = rename(&goblin, 11, 6, "build");
+    assert_eq!((count(&edit, &play), count(&edit, &goblin)), (1, 1), "{}", edit.write());
+    // The one it has here is this file's own.
+    let edit = rename(&play, 2, 14, "new_goblin");
+    assert_eq!((count(&edit, &play), count(&edit, &goblin)), (2, 0), "{}", edit.write());
+    // A type, everywhere it's written.
+    let edit = rename(&goblin, 3, 8, "Gremlin");
+    assert_eq!((count(&edit, &play), count(&edit, &goblin)), (2, 4), "{}", edit.write());
+    // A name the other file has already.
+    let clash = rename(&goblin, 16, 5, "gob");
+    assert!(clash.at(&["error", "message"]).text().unwrap_or("").contains("would be refused"), "{}", clash.write());
+}
+
+// trace: D194, D276, D281. On a `uses` line, the files and folders, then what a file makes; after it, what was taken out by its
+// name here.
+#[test]
+fn d276_a_uses_line_suggests_files_and_what_they_make() {
+    let (mut editor, root) = game("files-suggest");
+    let play = uri_of(&root.join("play.lohk"));
+    let mut labels = |text: &str, line: u32, character: u32| -> Vec<String> {
+        editor.open(&play, text);
+        let mut labels: Vec<String> = editor
+            .at("textDocument/completion", &play, line, character)
+            .list()
+            .iter()
+            .filter_map(|item| item.get("label").text().map(str::to_owned))
+            .collect();
+        labels.sort();
+        labels
+    };
+    assert_eq!(labels("uses {}\n", 0, 6), ["base", "mobs"]);
+    assert_eq!(labels("uses {mobs{}}\n", 0, 11), ["goblin"]);
+    assert_eq!(labels("uses {mobs{goblin{make, }}}\n", 0, 24), ["Goblin", "count", "total"]);
+    let names = labels(&PLAY.replace("spare = Goblin{hp: total}\n", "spare = \n"), 4, 8);
+    for wanted in ["total", "make_goblin", "gob"] {
+        assert!(names.iter().any(|name| name == wanted), "{wanted}: {names:?}");
+    }
+    assert!(!names.iter().any(|name| matches!(name.as_str(), "make" | "secret" | "count" | "bonus")), "{names:?}");
+    let methods = labels(&PLAY.replace("gob |> heal()", "gob |> "), 3, 7);
+    assert!(methods.iter().any(|name| name == "heal"), "{methods:?}");
+}
+
+// trace: D201, D233. A method after `|>` is its value's type's, where two types have one of the same name.
+#[test]
+fn d233_a_method_after_a_pipe_is_its_values_types_own() {
+    let mut editor = Editor::start();
+    let uri = "file:///tmp/lohk-lsp-unsaved/pipes.lohk";
+    let text = "record Cat\n    age : Int\n\n    proc old(cat : Cat) -> Bool\n        return cat'age > 10\n    end\nend\n\nrecord Tree\n    age : Int\n\n    proc old(tree : Tree) -> Bool\n        return tree'age > 100\n    end\nend\n\ntom = Cat{age: 3}\noak = Tree{age: 300}\na = tom |> old()\nb = oak |> old()\nshow_msg(\"{a} {b}\")\n";
+    editor.open(uri, text);
+    assert_eq!(editor.marks(uri), []);
+    assert_eq!(placed(&editor.at("textDocument/definition", uri, 18, 12)).1, 3);
+    assert_eq!(placed(&editor.at("textDocument/definition", uri, 19, 12)).1, 11);
+}

@@ -9,8 +9,9 @@ use super::tree::{
     Assign, BinaryOperator, Block, CaseDeclaration, Conversion, DefaultDeclaration, DescribedDoor, DescriptionTree,
     Entry, Expression, ExpressionKind, Fallback, FieldDeclaration, Handler, HandlerGroup, HandlerUse, Handles, Item,
     Kinds, LabelDeclaration, Marker, MatchCase, OneOfDeclaration, OtherwiseCase, Parameter, PositionKind, PrefixGroup,
-    Procedure, RecordDeclaration, RequirementDeclaration, Script, Settings, SlideStep, Statement, StatementKind,
-    TypeExpression, TypeParameter, UnaryOperator, UnitGroup, UnitMember, UnitName, UnitSize, UnitWritten, Word,
+    Procedure, RecordDeclaration, RequirementDeclaration, Script, Settings, SlideStep, Statement, StatementKind, Taken,
+    TypeExpression, TypeParameter, UnaryOperator, UnitGroup, UnitMember, UnitName, UnitSize, UnitWritten, UsedFile,
+    Word,
 };
 use crate::message::{Message, Place};
 
@@ -29,6 +30,8 @@ struct Parser<'a> {
     tokens: Vec<Token<'a>>,
     /// The script as written, for fixes that show a whole line put right.
     source: &'a str,
+    /// How many lines the script's files before this one have (D277).
+    lines_before: u32,
     line_index: usize,
     /// Where the current line's tokens start and end in `tokens`, kept as the line changes.
     line_start: usize,
@@ -117,25 +120,42 @@ fn wrong_indentation(line: &Line, wanted: u32) -> Message {
 ///
 /// Returns the first thing that can't be read, as a message.
 pub fn parse(source: &str) -> Result<Script<'_>, Message> {
-    parse_lexed(source, lex(source)?, false)
+    parse_lexed(source, lex(source)?, false, (0, 0))
 }
 
-/// trace: D194. Reads a script holding [`super::lexer::CURSOR`] where an editor's cursor is, so the checker can say
-/// what can stand there: as [`parse`], with the cursor read as a name, or as a type where one goes, and a line holding
-/// only the cursor where only a block's closers can stand noted in [`Script::cursor_closers`] and passed over.
+/// trace: D277. Reads one file of a script in several, its places counted on from the `lines_before` in the files before it,
+/// and its expressions from `first_id`, so nothing in one file is taken for something in another.
 ///
 /// # Errors
 ///
 /// As [`parse`].
-pub fn parse_for_cursor(source: &str) -> Result<Script<'_>, Message> {
-    parse_lexed(source, super::lexer::lex_for_cursor(source)?, true)
+pub fn parse_after(source: &str, lines_before: u32, first_id: u32) -> Result<Script<'_>, Message> {
+    parse_lexed(source, super::lexer::lex_after(source, lines_before)?, false, (lines_before, first_id))
 }
 
-fn parse_lexed<'a>(source: &'a str, lexed: super::lexer::Lexed<'a>, cursor: bool) -> Result<Script<'a>, Message> {
+/// trace: D194. Reads a script holding [`super::lexer::CURSOR`] where an editor's cursor is, so the checker can say
+/// what can stand there: as [`parse`], with the cursor read as a name, or as a type where one goes, and a line holding
+/// only the cursor where only a block's closers can stand noted in [`Script::cursor_closers`] and passed over. `first_id` is
+/// how many expressions the files it uses have (D277).
+///
+/// # Errors
+///
+/// As [`parse`].
+pub fn parse_for_cursor(source: &str, first_id: u32) -> Result<Script<'_>, Message> {
+    parse_lexed(source, super::lexer::lex_for_cursor(source)?, true, (0, first_id))
+}
+
+fn parse_lexed<'a>(
+    source: &'a str,
+    lexed: super::lexer::Lexed<'a>,
+    cursor: bool,
+    (lines_before, first_id): (u32, u32),
+) -> Result<Script<'a>, Message> {
     let mut parser = Parser {
         lines: lexed.lines,
         tokens: lexed.tokens,
         source,
+        lines_before: 0,
         line_index: 0,
         line_start: 0,
         line_end: 0,
@@ -154,13 +174,21 @@ fn parse_lexed<'a>(source: &'a str, lexed: super::lexer::Lexed<'a>, cursor: bool
         cursor: false,
     };
     parser.cursor = cursor;
+    parser.lines_before = lines_before;
+    parser.next_id = first_id;
     parser.enter_line();
+    let uses = parser.uses()?;
     let mut items = parser.spare.items();
+    let mut private = Vec::new();
     while parser.line_index < parser.lines.len() {
         let indentation = parser.indentation();
         if indentation != 0 {
             return Err(Message::refused(parser.line_place(), "this line is indented, but it isn't inside a block")
                 .with_why("only a block's body is indented."));
+        }
+        if parser.first_keyword() == Some(Keyword::Priv) {
+            parser.private_mark()?;
+            private.push(items.len());
         }
         items.push(parser.item()?);
     }
@@ -170,7 +198,7 @@ fn parse_lexed<'a>(source: &'a str, lexed: super::lexer::Lexed<'a>, cursor: bool
     let end_notes = parser.end_notes.drain(..).map(|(line, start, name)| (line, format!("{start}{name}"))).collect();
     let cursor_closers = parser.cursor_closers.take();
     let block_lines = std::mem::take(&mut parser.block_lines);
-    Ok(Script { items, expression_count, source, end_notes, cursor_closers, block_lines })
+    Ok(Script { items, uses, private, lines_before, expression_count, source, end_notes, cursor_closers, block_lines })
 }
 
 /// Reads a host's description of its doors, a `.d.lohk` file (D189 to D192): its `scripts { … }` line first, then
@@ -186,6 +214,7 @@ pub fn parse_description(source: &str) -> Result<DescriptionTree<'_>, Message> {
         lines: lexed.lines,
         tokens: lexed.tokens,
         source,
+        lines_before: 0,
         line_index: 0,
         line_start: 0,
         line_end: 0,
@@ -383,7 +412,8 @@ impl<'a> Parser<'a> {
     }
 
     fn first_keyword(&self) -> Option<Keyword> {
-        match self.line().and_then(|line| line.tokens(&self.tokens).first()).map(|token| &token.kind) {
+        let first = if self.line_start < self.line_end { self.tokens.get(self.line_start) } else { None };
+        match first.map(|token| &token.kind) {
             Some(TokenKind::Keyword(keyword)) => Some(*keyword),
             _ => None,
         }
@@ -797,7 +827,7 @@ impl<'a> Parser<'a> {
 
     /// The script's line as written, by its number.
     fn physical_line(&self, number: u32) -> String {
-        let line = self.source.split('\n').nth(number.saturating_sub(1) as usize).unwrap_or("");
+        let line = self.source.split('\n').nth(number.saturating_sub(1 + self.lines_before) as usize).unwrap_or("");
         line.strip_suffix('\r').unwrap_or(line).to_owned()
     }
 
@@ -810,7 +840,133 @@ impl<'a> Parser<'a> {
 
     // ---- the top level ----
 
+    /// trace: D276, D281. A script's first line, `uses { … }`: the files it uses, each with what's taken out of it in its
+    /// `{ }`, and folders, each holding files in its own.
+    fn uses(&mut self) -> Result<Vec<UsedFile<'a>>, Message> {
+        let mut used = Vec::new();
+        if self.at_uses() {
+            self.advance();
+            self.open_list("`uses`")?;
+            self.used_files(&mut Vec::new(), &mut used)?;
+            self.end_line()?;
+        }
+        Ok(used)
+    }
+
+    /// Whether a `uses` line starts here.
+    fn at_uses(&self) -> bool {
+        matches!(self.peek_kind(), Some(TokenKind::Name("uses")))
+            && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::OpenCurly)))
+    }
+
+    /// The files and folders in one `{ }` of a `uses` line, whose `{` is read, `folders` being the ones it's inside. What's
+    /// in a `{ }` of its own says which each one is: a file holds only names, and a folder names with a `{ }` (D281).
+    fn used_files(&mut self, folders: &mut Vec<Word<'a>>, used: &mut Vec<UsedFile<'a>>) -> Result<(), Message> {
+        const HOLDS: &str = "a file on a `uses` line has what's taken out of it in `{ }`, as `items{make_sword}`, and a folder its files, as `mobs{goblin{Goblin}}`.";
+        self.deeper()?;
+        loop {
+            let name = self.expect_name("a file's or a folder's name")?;
+            if !self.at_symbol(Symbol::OpenCurly) {
+                if self.cursor {
+                    return Ok(());
+                }
+                return Err(Message::refused(name.place, format!("nothing says what's taken out of `{}`", name.text))
+                    .with_why(HOLDS));
+            }
+            self.spaced(0, HOLDS)?;
+            self.advance();
+            let holds_files = matches!(self.peek_kind(), Some(TokenKind::Name(_)))
+                && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::OpenCurly)));
+            folders.push(name);
+            if holds_files {
+                self.used_files(folders, used)?;
+            } else {
+                let mut taken = Vec::new();
+                loop {
+                    let name = self.taken_name()?;
+                    let alias = if self.at_keyword(Keyword::As) {
+                        self.advance();
+                        Some(self.alias_of(&name)?)
+                    } else {
+                        None
+                    };
+                    taken.push(Taken { name, alias });
+                    if !self.another(Symbol::CloseCurly)? {
+                        break;
+                    }
+                }
+                if self.at_symbol(Symbol::OpenCurly) {
+                    return Err(Message::refused(
+                        self.here(),
+                        "a file's names and a folder's files aren't in one `{ }`",
+                    )
+                    .with_why(HOLDS));
+                }
+                self.expect_symbol(Symbol::CloseCurly)?;
+                used.push(UsedFile { path: folders.clone(), taken });
+            }
+            folders.pop();
+            if !self.another(Symbol::CloseCurly)? {
+                break;
+            }
+        }
+        self.expect_symbol(Symbol::CloseCurly)?;
+        self.expression_depth -= 1;
+        Ok(())
+    }
+
+    /// Something taken out of a file: a name, or a type's.
+    fn taken_name(&mut self) -> Result<Word<'a>, Message> {
+        match self.peek_kind() {
+            Some(TokenKind::TypeName(_)) => self.expect_type_name(),
+            _ => self.expect_name("the name of something the file makes"),
+        }
+    }
+
+    /// The name something taken out goes by here, after `as`: a type's stays a type's (D24).
+    fn alias_of(&mut self, name: &Word<'a>) -> Result<Word<'a>, Message> {
+        let alias = self.taken_name()?;
+        let is_type = |word: &Word<'a>| word.text.starts_with(|first: char| first.is_ascii_uppercase());
+        if is_type(name) == is_type(&alias) || self.cursor {
+            return Ok(alias);
+        }
+        let (what, spelling) = if is_type(name) { ("a type", "a capital") } else { ("not a type", "no capital") };
+        Err(Message::refused(
+            alias.place,
+            format!("`{}` is {what}, so its name here starts with {spelling} too", name.text),
+        )
+        .with_why("a capital always means a type."))
+    }
+
+    /// trace: D278. `priv` in front of something the top level makes, read past, so the line reads as if it weren't there.
+    fn private_mark(&mut self) -> Result<(), Message> {
+        let mark = self.advance_place();
+        self.line_start += 1;
+        self.position = 0;
+        let makes = match self.first_keyword() {
+            Some(keyword) => matches!(
+                keyword,
+                Keyword::Proc | Keyword::Kinds | Keyword::Record | Keyword::OneOf | Keyword::Mut | Keyword::Unused
+            ),
+            None => match (self.peek_kind(), self.peek_at(1).map(|token| &token.kind)) {
+                (Some(TokenKind::Name("group")), Some(TokenKind::Symbol(Symbol::Dot)))
+                | (Some(TokenKind::Name("requirement")), Some(TokenKind::TypeName(_)))
+                | (Some(TokenKind::Name(_)), Some(TokenKind::Symbol(Symbol::Equals))) => true,
+                _ => self.at_limited_name(),
+            },
+        };
+        if makes || self.cursor {
+            return Ok(());
+        }
+        Err(Message::refused(mark, "`priv` goes in front of something made here, and this line makes nothing")
+            .with_why("`priv` keeps a name, a procedure, a type or a group in its own file, as `priv mut made <- 0`."))
+    }
+
     fn item(&mut self) -> Result<Item<'a>, Message> {
+        if self.at_uses() {
+            return Err(Message::refused(self.line_place(), "`uses` goes on a script's first line")
+                .with_why("the files a script uses run before it, so they're listed before anything else, all in one `uses { … }`."));
+        }
         match self.first_keyword() {
             Some(Keyword::Proc) => Ok(Item::Procedure(self.procedure(false)?)),
             Some(Keyword::Kinds) => Ok(Item::Kinds(self.kinds()?)),
@@ -2016,6 +2172,11 @@ impl<'a> Parser<'a> {
                 )
                 .with_why("procedures, `kinds`, records and `one_of`s are declared at a script's top level only."));
             }
+            Some(Keyword::Priv) => {
+                // trace: D278
+                return Err(Message::refused(place, "`priv` goes only in front of what's made at the top level")
+                    .with_why("nothing made inside a block can be taken out of its file anyway."));
+            }
             Some(keyword @ (Keyword::Labels | Keyword::Defaults)) => {
                 // trace: D41, D42
                 return Err(Message::refused(
@@ -2992,9 +3153,8 @@ impl<'a> Parser<'a> {
     }
 
     fn previous_place(&self) -> Place {
-        self.line()
-            .and_then(|line| line.tokens(&self.tokens).get(self.position.wrapping_sub(1)))
-            .map_or(Place::default(), |token| token.place)
+        let before = (self.line_start + self.position).checked_sub(1);
+        before.and_then(|before| self.tokens.get(before)).map_or(Place::default(), |token| token.place)
     }
 
     /// The entries up to `closer`, which is read too: values, each with a label when it has one.

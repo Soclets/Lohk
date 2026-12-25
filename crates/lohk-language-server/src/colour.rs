@@ -32,7 +32,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::Parameter => "parameter",
         Kind::Procedure | Kind::BuiltIn => "function",
         Kind::Method => "method",
-        Kind::Narrowing => "narrowing",
+        Kind::Narrowing | Kind::File => "narrowing",
         Kind::Door => "door",
         Kind::Record | Kind::OneOf => "type",
         Kind::Case => "enumMember",
@@ -52,6 +52,8 @@ pub fn tokens(analysis: &Analysis) -> Vec<Token> {
         let spans = text::scan(line);
         // How many `(` are open before each piece: a word right before a `:` inside a call is a label (D41).
         let mut open = 0i32;
+        // trace: D276. `uses {`, on a line of its own kind.
+        let uses = line.starts_with("uses {");
         for (index, span) in spans.iter().copied().enumerate() {
             if span.piece == Piece::Symbol {
                 match text::piece_text(line, span).as_str() {
@@ -98,7 +100,7 @@ pub fn tokens(analysis: &Analysis) -> Vec<Token> {
                         }
                         if definition
                             .spot
-                            .is_some_and(|spot| !spot.in_description && spot.line == number && spot.start == span.start)
+                            .is_some_and(|spot| spot.is_own() && spot.line == number && spot.start == span.start)
                         {
                             modifiers |= modifier_bit("declaration");
                         }
@@ -128,6 +130,7 @@ pub fn tokens(analysis: &Analysis) -> Vec<Token> {
                         (kind_name(definition.kind), modifiers, found.length)
                     } else if lohk::syntax::lexer::Keyword::is_keyword(&word)
                         || matches!(word.as_str(), "true" | "false")
+                        || (uses && index == 0)
                         // trace: D172. A `for` line's own words.
                         || (line.trim_start().starts_with("for ")
                             && matches!(word.as_str(), "from" | "to" | "before" | "step_by"))

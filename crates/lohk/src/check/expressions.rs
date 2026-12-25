@@ -93,7 +93,10 @@ impl<'a> Checker<'a> {
                 self.cursor_value(wanted);
                 Expression { type_id: wanted.unwrap_or(super::types::ERROR), ..Self::error(place) }
             }
-            Kind::Name(name) => self.name(name, place),
+            Kind::Name(name) => match self.plain_name(name, wanted, place) {
+                Some(value) => value,
+                None => self.name(name, place),
+            },
             // trace: D147
             Kind::Current => {
                 let Some(current) = self.current.clone() else {
@@ -491,7 +494,13 @@ impl<'a> Checker<'a> {
 
     /// The script's line as written, by its number.
     pub(super) fn source_line(&self, number: u32) -> String {
-        self.script.line(number).to_owned()
+        self.files.get(self.file_of_line(number)).map_or("", |file| file.tree.line(number)).to_owned()
+    }
+
+    /// A line's number in its own file, for a message's sentence.
+    pub(super) fn line_in_file(&self, number: u32) -> u32 {
+        let before = self.files.get(self.file_of_line(number)).map_or(0, |file| file.tree.lines_before);
+        number.saturating_sub(before)
     }
 
     /// trace: Unio D155, D180
@@ -1060,17 +1069,14 @@ impl<'a> Checker<'a> {
             built.push((index_number, value));
         }
         // trace: D282. A field left out takes its default, a value of its own for each record made.
-        if case.is_none()
-            && let Some((&record, _)) = self.record_defaults.get_key_value(type_name)
-        {
+        let record = if case.is_none() { self.record_names.get(type_name).copied() } else { None };
+        if let Some(record) = record.filter(|record| self.record_defaults.contains_key(record)) {
             for (index, (field, field_type)) in fields.iter().enumerate() {
                 let index = u32::try_from(index).unwrap_or(0);
                 if built.iter().any(|(given, _)| *given == index) {
                     continue;
                 }
-                let defaults = self.record_defaults.get(record).copied().unwrap_or(&[]);
-                let Some(known) = defaults.iter().find(|default| default.label.text == field) else { continue };
-                if let Some(value) = self.field_default(record, known.label.text, *field_type, Some(place)) {
+                if let Some(value) = self.field_default(record, field, *field_type, Some(place)) {
                     built.push((index, value));
                 }
             }

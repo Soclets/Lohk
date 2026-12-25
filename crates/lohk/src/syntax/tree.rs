@@ -6,6 +6,12 @@ use crate::message::Place;
 #[derive(Clone, Debug, Default)]
 pub struct Script<'a> {
     pub items: Vec<Item<'a>>,
+    /// The files it uses, on its first line, each with what's taken out of it (D276).
+    pub uses: Vec<UsedFile<'a>>,
+    /// The items marked `priv`, by their places in `items` (D278).
+    pub private: Vec<usize>,
+    /// How many lines the files before this one have, when a script is in several: its places count on from them (D277).
+    pub lines_before: u32,
     /// How many expressions the script has; each has an `id` below this.
     pub expression_count: u32,
     /// The script as written, for fixes that show a whole line put right.
@@ -18,6 +24,29 @@ pub struct Script<'a> {
     pub cursor_closers: Option<Vec<&'static str>>,
     /// Each block's first line and its `end`'s, counting from 1, for an editor's outline and folding.
     pub block_lines: Vec<(u32, u32)>,
+}
+
+/// One file on a `uses` line: the folders it's in and its own name, counted from the top folder (D276, D281), and what's
+/// taken out of it.
+#[derive(Clone, Debug)]
+pub struct UsedFile<'a> {
+    pub path: Vec<Word<'a>>,
+    pub taken: Vec<Taken<'a>>,
+}
+
+/// One name taken out of a file, with the one it goes by here after `as` (D276).
+#[derive(Clone, Debug)]
+pub struct Taken<'a> {
+    pub name: Word<'a>,
+    pub alias: Option<Word<'a>>,
+}
+
+impl<'a> Taken<'a> {
+    /// What it's called in the file that takes it.
+    #[must_use]
+    pub fn here(&self) -> &Word<'a> {
+        self.alias.as_ref().unwrap_or(&self.name)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -207,7 +236,7 @@ impl Script<'_> {
     /// The script's line as written, by its number, counting from 1.
     #[must_use]
     pub fn line(&self, number: u32) -> &str {
-        let line = self.source.split('\n').nth(number.saturating_sub(1) as usize).unwrap_or("");
+        let line = self.source.split('\n').nth(number.saturating_sub(1 + self.lines_before) as usize).unwrap_or("");
         line.strip_suffix('\r').unwrap_or(line)
     }
 }

@@ -21,7 +21,7 @@ units, D267 and D273 to D275; (4) scripts in several files, D276 to D278, D280, 
 D254, measured first; (6) spectral-norm under Luau 0.751 at `-O2` (D264), then all of `bench/run.sh`; (7) a look at x86. Then
 the extension packaged and one message to the design session.
 
-**Done:** steps 1 to 3.
+**Done:** steps 1 to 4.
 
 **What was chosen where the decisions left it open:**
 
@@ -42,6 +42,23 @@ the extension packaged and one message to the design session.
 - `?U` still stands for one unit by itself, as D218 has it, so neither `px per secs` nor `px times px` fills one in.
 - A host's unit can be named with one of Lohk's prefixes too, its size left empty: `("kilograms", "")`.
 - `_` behind a number's point stops as not designed yet, as D255 leaves it.
+- **Scripts in several files (D276 to D281).** The files are one text for the checker, the compiler and a `.lohkc` file, the
+  one the host loads first; a `FilePart` says which lines are whose, and `Message::locate_in` turns a line back into its file's.
+  `host/files.rs` reads them, finds circles and orders them; `check/files.rs` keeps a table of names for each file, and
+  `take_out` copies what's taken into another's. A script with no `uses` line goes the way it always did.
+  - The host's door gives a file's text by its folders and name (`open_files`), or reads a folder (`open_folder`); in C,
+    `lohk_doors_open_files` and `lohk_doors_open_folder`. With neither, `uses` is refused. It's asked again each time a script
+    that uses files is loaded, so a changed file is seen; a `.lohkc` file holds them all and asks for none.
+  - The top folder is the one with the script the host loads. `lohk build` of several scripts takes the nearest folder they're
+    all in. An editor takes the nearest folder that has every file on the line.
+  - The host calls what the file it loads has: what it makes that isn't `priv`, and what it takes out, by the names there.
+  - What a file makes is never "never used" for not being read there, unless it's `priv`. A name taken out and not used isn't
+    refused, nor is a file used for nothing taken out by a later line.
+  - A type's methods come with its values, wherever the value is from. A word brings its narrowings. A unit group, a prefix
+    group, a handler group and a requirement are taken out by name like the rest.
+  - A script may be in 1,000 files, and a plain value in 64 variables, one made from another; past either it stops as not built
+    yet.
+  - The fuzzer splits scripts into files, which must do exactly what they did in one.
 
 ## The job of 2026-12-22: names, types and numbers (D235 to D253)
 

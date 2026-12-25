@@ -52,6 +52,9 @@ fn not_shared<T>(what: &str) -> Translated<T> {
 /// Gives back why not, when the script is refused or uses something Unio doesn't have.
 pub fn translate(source: &str, doors: &[DoorSignature]) -> Translated<String> {
     let tree = lohk::syntax::parser::parse(source).map_err(|message| Untranslatable::Refused(vec![message]))?;
+    if !tree.uses.is_empty() {
+        return not_shared("a script in several files");
+    }
     let program = lohk::check::check(&tree, doors, &[], &[]).map_err(Untranslatable::Refused)?;
     let mut translator = Translator { program: &program, doors, out: String::new(), depth: 0 };
     if program.variables.iter().any(|variable| variable.captured) {

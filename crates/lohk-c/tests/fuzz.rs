@@ -60,7 +60,36 @@ unsafe extern "C" fn wild_door(
     i32::try_from((pick >> 8) % 7).unwrap_or(0)
 }
 
-const SCRIPTS: [&str; 5] = [
+/// What a script uses, handed over at random: files that use others, each other and nothing, broken ones, and anything else.
+unsafe extern "C" fn wild_file(data: *mut c_void, path: *const c_char, text: *mut lohk_arg) -> lohk_status {
+    // SAFETY: the path is a NUL-ended string, valid for the call.
+    assert!(unsafe { std::ffi::CStr::from_ptr(path) }.to_str().is_ok());
+    // SAFETY: as `wild_door`'s, with no arguments and room for the result.
+    let status = unsafe { wild_door(data, std::ptr::null(), 0, text) };
+    // SAFETY: the test's own state, as in `wild_door`.
+    let pick = unsafe { data.cast::<u64>().read() } as usize;
+    if !pick.is_multiple_of(3) {
+        let source = FILES.get(pick / 3 % FILES.len()).copied().unwrap_or("");
+        // SAFETY: a text of its length, and room for the result.
+        unsafe {
+            let value = lohk_c::lohk_value_text(source.as_ptr().cast(), source.len());
+            text.write(lohk_arg { kind: 4, bits: value.addr() as u64 });
+        }
+        return lohk_c::LOHK_OK;
+    }
+    status
+}
+
+const FILES: [&str; 5] = [
+    "a = 1\nproc one -> Int\n    return a\nend\n",
+    "uses {near{a}}\n\nproc one -> Int\n    return a\nend\na_too = a\n",
+    "uses {far{deep{a}}, near{one}}\n\nb = one() + a\n",
+    "priv a = 1\n",
+    "a = \n",
+];
+
+const SCRIPTS: [&str; 6] = [
+    "uses {near{a, one}}\n\nproc run(n : Int) -> Int\n    more = one()\n    return n + a + more\nend\n",
     "proc run(n : Int) -> Int\n    mut total <- 0\n    for i from 1 to n\n        total <- total + poke(i, 2)\n    end\n    return total\nend\n",
     "proc greet(name : Text) -> Text\n    return shout(\"hi {name}\")\nend\n",
     "proc nap\n    rest(1)\nend\n",
@@ -102,8 +131,14 @@ fn d136_random_calls_through_the_c_api_never_harm_the_host() {
                 _ => list.get(random.below(list.len())).copied().unwrap_or(std::ptr::null_mut()),
             }
         };
-        match random.below(12) {
+        match random.below(13) {
             0 => doors.push(lohk_c::lohk_doors_new()),
+            12 => {
+                let target = any_handle(&mut random, &doors, &values);
+                let function: lohk_c::lohk_file_function = if random.below(8) == 0 { None } else { Some(wild_file) };
+                // SAFETY: the function follows the header's rules, and the state outlives every use of it here.
+                let _ = unsafe { lohk_c::lohk_doors_open_files(target, function, (&raw mut door_state).cast()) };
+            }
             1 => {
                 let target = any_handle(&mut random, &doors, &values);
                 let names = ["poke", "shout", "rest", "poke.hard", "Bad", "fmt"];

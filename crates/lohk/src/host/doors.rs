@@ -15,6 +15,7 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::convert::{Failures, FromLohk, IntoLohk, LohkType};
+use super::files::{FileDoor, FileProblem};
 use super::value::Value;
 use crate::compile::bytecode::Compiled;
 use crate::message::{Message, MessageKind, Place};
@@ -248,6 +249,8 @@ struct Inner {
     unit_groups: Vec<HostUnitGroup>,
     /// Notes on the host's records and `one_of`s, by name, for its description (D195).
     type_notes: Vec<(String, String)>,
+    /// What gives the files a script uses, when the host opens it (D276).
+    files: Option<Arc<FileDoor>>,
     /// The scripts compiled against these doors, most recently used last.
     kept: Mutex<std::collections::VecDeque<Loaded>>,
     /// The scripts loaded from `.lohkc` files with these doors, most recently used last (D176).
@@ -595,6 +598,53 @@ impl Doors {
         Ok(())
     }
 
+    /// trace: D11, D276, D281. Opens the door for the files on a script's `uses` line: given the folders a file is in and its
+    /// own name, counted from the top folder, as `["mobs", "goblin"]`, `files` gives its text. Lohk never opens a file
+    /// itself, so with no such door, a script that uses another is refused. It's asked every time a script that uses files
+    /// is loaded, once for each file.
+    ///
+    /// ```
+    /// use lohk::{Doors, FileProblem, Limits, Script};
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let mut doors = Doors::new();
+    /// doors.open_files(|path| match path {
+    ///     ["scores"] => Ok("best = 40\n".to_owned()),
+    ///     _ => Err(FileProblem::Missing),
+    /// })?;
+    /// let source = "uses {scores{best}}\n\nproc beats(score : Int) -> Bool\n    return score > best\nend\n";
+    /// let mut script = Script::load("main.lohk", source, &doors, Limits { steps: 1000, memory: 1 << 16 })?;
+    /// assert_eq!(script.call::<bool>("beats", (41,))?, lohk::Called::Finished(true));
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Only when Lohk itself goes wrong.
+    pub fn open_files<F>(&mut self, files: F) -> Result<(), Message>
+    where
+        F: Fn(&[&str]) -> Result<String, FileProblem> + Send + Sync + 'static,
+    {
+        self.inner_mut()?.files = Some(Arc::new(files));
+        Ok(())
+    }
+
+    /// trace: D276, D281. Opens the door for files with a ready-made one that reads them from a folder on disk, the top one:
+    /// `mobs{goblin{…}}` is `mobs/goblin.lohk` in it. Nothing outside the folder can be named.
+    ///
+    /// # Errors
+    ///
+    /// As [`Doors::open_files`].
+    pub fn open_folder(&mut self, folder: impl Into<std::path::PathBuf>) -> Result<(), Message> {
+        let folder = folder.into();
+        self.open_files(move |path| super::files::from_folder(&folder, path))
+    }
+
+    /// What gives the files a script uses.
+    pub(crate) fn files(&self) -> Option<&Arc<FileDoor>> {
+        self.inner.files.as_ref()
+    }
+
     /// The unit groups the host declares (D111, D123).
     #[must_use]
     pub fn unit_groups(&self) -> &[HostUnitGroup] {
@@ -620,6 +670,7 @@ impl Doors {
                 types: self.inner.types.clone(),
                 unit_groups: self.inner.unit_groups.clone(),
                 type_notes: self.inner.type_notes.clone(),
+                files: self.inner.files.clone(),
                 kept: Mutex::default(),
                 kept_files: Mutex::default(),
                 signatures: OnceLock::new(),
@@ -683,10 +734,17 @@ impl Doors {
     }
 
     /// What a source compiled to the last time it was loaded with these doors, when that's still kept.
-    pub(crate) fn kept(&self, source: &str) -> Option<Loaded> {
+    pub(crate) fn kept(&self, name: &str, source: &str) -> Option<Loaded> {
         let mut kept = self.inner.kept.lock().ok()?;
         // Looked for from the most recently used, which is the likeliest to be loaded again.
-        let position = kept.iter().rposition(|loaded| loaded.source.as_str() == source)?;
+        let position = kept.iter().rposition(|loaded| match loaded.compiled.files.split_first() {
+            None => loaded.source.as_str() == source,
+            // trace: D276. A script in several files is the same only while every one of them is.
+            Some((main, _)) => main.name == name && main.text(loaded.source.as_str()) == source,
+        })?;
+        if !kept.get(position).is_some_and(|loaded| self.files_are_the_same(loaded)) {
+            return None;
+        }
         // Moved to the end, as the most recently used, unless it's there already.
         if position + 1 != kept.len()
             && let Some(loaded) = kept.remove(position)
@@ -694,6 +752,15 @@ impl Doors {
             kept.push_back(loaded);
         }
         kept.back().cloned()
+    }
+
+    /// Whether every file a kept script uses still gives the same text.
+    fn files_are_the_same(&self, loaded: &Loaded) -> bool {
+        loaded.compiled.files.iter().skip(1).all(|part| {
+            let path: Vec<&str> = part.path.iter().map(String::as_str).collect();
+            let now = self.inner.files.as_ref().and_then(|files| files(&path).ok());
+            now.as_deref() == Some(part.text(loaded.source.as_str()))
+        })
     }
 
     /// trace: D176. What a script's block in a `.lohkc` file was read to, when exactly the same block, byte for byte,

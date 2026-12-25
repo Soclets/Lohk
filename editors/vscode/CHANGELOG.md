@@ -12,6 +12,9 @@
 - Big numbers can be split in threes, as `1_000_000` (D255).
 - Units follow the maths, as `px per secs per secs` and `px times px` (D267, D275), and one named with a prefix needs no
   number, as `_::kilograms` (D274).
+- A script can be in several files (D276 to D281): `uses {enemies{make_goblin}}` on its first line takes things out of
+  others. The dropdown on that line has the files and folders, then what a file makes, and going to a definition, finding
+  every use and renaming reach every file. A mistake in a file that's used is marked in it and on the `uses` lines.
 - A record can start with `defaults {…}` (D282), and `break name` leaves the loop that makes that name (D283): the dropdown
   after `break` has the loops around it.
 

@@ -32,8 +32,16 @@ pub fn build(scripts: &[(&str, &str)], doors: &Doors) -> Result<Vec<u8>, Error> 
     for &(name, source) in scripts {
         compiled.push(Script::compile_for_file(name, source, doors)?);
     }
-    let to_write: Vec<ToWrite> =
-        scripts.iter().zip(&compiled).map(|(&(name, source), compiled)| ToWrite { name, source, compiled }).collect();
+    let to_write: Vec<ToWrite> = scripts
+        .iter()
+        .zip(&compiled)
+        // trace: D277. A script in several files is one script, so its file holds all of them.
+        .map(|(&(name, source), (compiled, whole))| ToWrite {
+            name,
+            source: whole.as_deref().unwrap_or(source),
+            compiled,
+        })
+        .collect();
     Ok(file::write(&to_write, doors.file_key()))
 }
 
@@ -74,15 +82,10 @@ impl Cache {
 
 impl Script {
     /// Reads, checks and compiles a script for a file.
-    fn compile_for_file(name: &str, source: &str, doors: &Doors) -> Result<crate::compile::bytecode::Compiled, Error> {
+    fn compile_for_file(name: &str, source: &str, doors: &Doors) -> Result<super::script::Prepared, Error> {
         match catch_unwind(AssertUnwindSafe(|| Self::prepare_for_file(name, source, doors))) {
             Ok(Ok(compiled)) => Ok(compiled),
-            Ok(Err(mut messages)) => {
-                for message in &mut messages {
-                    message.locate(name, source);
-                }
-                Err(Error::Refused(Messages { list: messages }))
-            }
+            Ok(Err(messages)) => Err(Error::Refused(Messages { list: messages })),
             Err(_) => {
                 let mut message = Message::internal("compiling a script went wrong");
                 name.clone_into(&mut message.file);
@@ -148,15 +151,25 @@ impl Script {
         limits: Limits,
         cache: &Cache,
     ) -> Result<Script, Error> {
-        let path = cache.path(source, doors);
+        // trace: D276. A script that uses others is kept by all their texts, so a change in any of them is seen.
+        let whole = if source.lines().any(|line| line.starts_with("uses ")) {
+            Self::prepare_whole(name, source, doors)
+        } else {
+            None
+        };
+        let kept_text = whole.as_deref().unwrap_or(source);
+        let path = cache.path(kept_text, doors);
         if let Ok(bytes) = std::fs::read(&path)
             && let Ok(script) = Self::load_compiled(&bytes, name, doors, limits)
-            && script.source_text() == source
+            && script.source_text() == kept_text
         {
             return Ok(script);
         }
         let script = Script::load(name, source, doors, limits)?;
-        let bytes = file::write(&[ToWrite { name, source, compiled: script.compiled_script() }], doors.file_key());
+        let bytes = file::write(
+            &[ToWrite { name, source: script.source_text(), compiled: script.compiled_script() }],
+            doors.file_key(),
+        );
         // Written beside its place first, then moved there, so a script loading at the same time never reads half
         // of it. A cache that can't be written is only slower.
         let _ = std::fs::create_dir_all(&cache.folder);

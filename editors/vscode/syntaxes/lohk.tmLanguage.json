@@ -26,6 +26,9 @@
       "include": "#counting"
     },
     {
+      "include": "#uses"
+    },
+    {
       "include": "#keyword"
     },
     {
@@ -92,9 +95,14 @@
       "name": "constant.numeric.lohk",
       "match": "~?\\b[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][-+]?[0-9]+)?\\b"
     },
+    "uses": {
+      "comment": "D276: `uses`, on a script's first line; an ordinary name anywhere else.",
+      "name": "keyword.control.lohk",
+      "match": "^uses(?= \\{)"
+    },
     "keyword": {
       "name": "keyword.control.lohk",
-      "match": "\\b(mut|unused|if|elif|else|end|while|break|for_each|for|in|at|proc|return|fail|record|one_of|match|case|otherwise|instead|ignore|crash|labels|defaults|as|kinds|and|or|not|eq|not_eq|at_least|at_most|div|rem|comment|true|false)\\b"
+      "match": "\\b(mut|unused|priv|if|elif|else|end|while|break|for_each|for|in|at|proc|return|fail|record|one_of|match|case|otherwise|instead|ignore|crash|labels|defaults|as|kinds|and|or|not|eq|not_eq|at_least|at_most|div|rem|comment|true|false)\\b"
     },
     "type": {
       "name": "entity.name.type.lohk",

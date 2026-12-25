@@ -101,6 +101,7 @@ impl<'a> Checker<'a> {
                 let place = path.first().map_or(group.place, |word| word.place);
                 // trace: D129. `handles` names any procedure that can fail: the script's, or a door.
                 let can_fail = if let Some(&procedure) = self.procedure_names.get(full.as_str()) {
+                    self.handled.push((group, procedure));
                     self.program.procedure(procedure).is_some_and(|procedure| procedure.can_fail)
                 } else if let Some(door) = self.doors.iter().find(|door| door.name == full) {
                     !door.failures.is_empty()
@@ -119,7 +120,7 @@ impl<'a> Checker<'a> {
                     );
                 }
             }
-            self.handler_groups.insert(name.text, group);
+            self.handler_groups.insert(name.text, super::files::GroupIn { group, file: self.file });
         }
     }
 
@@ -175,6 +176,10 @@ impl<'a> Checker<'a> {
         type_id: TypeId,
         gives_nothing: bool,
     ) -> Option<Vec<(FailureId, Block)>> {
+        let procedure_called = match &call.kind {
+            ExpressionKind::Call { procedure, .. } => Some(*procedure),
+            _ => None,
+        };
         let called = match &call.kind {
             ExpressionKind::Call { procedure, .. } => {
                 self.program.procedure(*procedure).map(|found| found.name.clone())
@@ -188,7 +193,7 @@ impl<'a> Checker<'a> {
         // A handler is named in a message as the script wrote it, with its group or `_`.
         let prefix = using.group.as_ref().map_or("_", |word| word.text);
         let written = format!("{prefix}::{member}");
-        let group: &'a syntax::HandlerGroup<'a> = if let Some(word) = &using.group {
+        let super::files::GroupIn { group, file } = if let Some(word) = &using.group {
             let Some(&group) = self.handler_groups.get(word.text) else {
                 self.refuse(word.place, format!("there's no handler group named `{}`", word.text));
                 return None;
@@ -196,22 +201,27 @@ impl<'a> Checker<'a> {
             group
         } else {
             // trace: D110. A short `_::name` reaches into the groups that handle the procedure just called.
-            let mut handling: Vec<&'a syntax::HandlerGroup<'a>> = self
+            let mut handling: Vec<super::files::GroupIn<'a>> = self
                 .handler_groups
                 .values()
                 .copied()
-                .filter(|group| {
-                    called.as_ref().is_some_and(|called| group.handles.iter().any(|listed| listed.text() == *called))
+                .filter(|group| match procedure_called {
+                    Some(called) => {
+                        self.handled.iter().any(|&(known, id)| std::ptr::eq(known, group.group) && id == called)
+                    }
+                    None => called
+                        .as_ref()
+                        .is_some_and(|called| group.group.handles.iter().any(|listed| listed.text() == *called)),
                 })
                 .collect();
-            handling.sort_by(|first, second| first.name.text.cmp(second.name.text));
-            let with_member: Vec<&'a syntax::HandlerGroup<'a>> = handling
+            handling.sort_by(|first, second| first.group.name.text.cmp(second.group.name.text));
+            let with_member: Vec<super::files::GroupIn<'a>> = handling
                 .iter()
                 .copied()
-                .filter(|group| group.members.iter().any(|known| known.name.text == member))
+                .filter(|group| group.group.members.iter().any(|known| known.name.text == member))
                 .collect();
             match with_member.as_slice() {
-                [only] => only,
+                [only] => *only,
                 [] => {
                     let what = match (&called, handling.is_empty()) {
                         (Some(called), true) => {
@@ -229,7 +239,7 @@ impl<'a> Checker<'a> {
                 }
                 several => {
                     let names: Vec<String> =
-                        several.iter().map(|group| format!("`{}::{member}`", group.name.text)).collect();
+                        several.iter().map(|group| format!("`{}::{member}`", group.group.name.text)).collect();
                     self.refuse_why(
                         using.place,
                         format!("`_::{member}` could be {}", names.join(" or ")),
@@ -261,11 +271,13 @@ impl<'a> Checker<'a> {
             self.refuse_why(using.place, what, JUMP_MARK);
             return None;
         }
-        let key = format!("{}::{member}", group.name.text);
+        let key = format!("{file} {}::{member}", group.name.text);
         if self.handlers_in_use.contains(&key) {
             self.not_designed(using.place, "a handler used inside its own cases");
             return None;
         }
+        // The handler is read among the names of the file that made it, and its arguments among the ones here (D277).
+        let from = self.enter(file);
         // trace: Unio D44. Its parameters, written as a procedure's are, and the arguments given where it's used.
         let parameter_types: Vec<TypeId> = handler
             .parameters
@@ -303,6 +315,7 @@ impl<'a> Checker<'a> {
                 *slot = Some(value);
             }
         }
+        self.enter(from);
         let has_default: Vec<bool> = defaults.iter().map(Option::is_some).collect();
         let bound = self.bind_arguments(
             &written,
@@ -325,6 +338,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        self.enter(file);
         for parameter in &handler.parameters {
             // trace: D71
             self.check_new_name(&parameter.name);
@@ -336,8 +350,14 @@ impl<'a> Checker<'a> {
         self.handlers_in_use.push(key);
         let loops_outside = std::mem::replace(&mut self.context.loops_outside, self.context.loops.len());
         let saved = std::mem::take(&mut self.context.scopes);
-        let around: Vec<super::names::Names<'a, super::tree::VariableId>> =
-            if self.context.procedure.is_none() { saved.first().cloned().into_iter().collect() } else { Vec::new() };
+        let around: Vec<super::names::Names<'a, super::tree::VariableId>> = match (self.context.procedure, file == from)
+        {
+            (Some(_), _) => Vec::new(),
+            // The top level's own scopes: what this file has made so far, after what it takes out of others.
+            (None, true) => saved.iter().take(1 + usize::from(self.in_several_files())).cloned().collect(),
+            // Another file's top level has run already, so all its names are there.
+            (None, false) => vec![self.globals.clone()],
+        };
         let mut read = vec![false; handler.parameters.len()];
         let mut cases: Vec<(FailureId, Block)> = Vec::new();
         for case in &handler.cases {
@@ -391,6 +411,7 @@ impl<'a> Checker<'a> {
         }
         self.context.scopes = saved;
         self.handlers_in_use.pop();
+        self.enter(from);
         self.context.loops_outside = loops_outside;
         for (parameter, was_read) in handler.parameters.iter().zip(read) {
             if !was_read && !parameter.unused {

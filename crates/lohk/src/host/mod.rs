@@ -5,6 +5,7 @@ pub mod compiled;
 pub mod convert;
 pub mod description;
 pub mod doors;
+pub mod files;
 pub mod script;
 pub mod signing;
 pub mod value;
@@ -15,5 +16,6 @@ pub use convert::{
 };
 pub use description::Description;
 pub use doors::{DoorOptions, DoorResult, Doors, IntoDoor, Pause};
+pub use files::{FileProblem, WholeScript};
 pub use script::{Called, Error, Limits, PausedBy, Script, TaskId};
 pub use value::Value;

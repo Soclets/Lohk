@@ -29,16 +29,27 @@ fn step(name: &str, program: &str, arguments: &[&str]) -> bool {
     passed
 }
 
+/// Copies a folder with the folders in it, which hold files a script uses (D281).
+fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            copy_folder(&entry.path(), &to.join(entry.file_name()))?;
+        } else {
+            fs::copy(entry.path(), to.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
 /// trace: D141. Runs one test folder from a compiled file: the folder copied to a scratch place, its script built
 /// into a `.lohkc` there, and run from that. A script that doesn't build is refused as loading its text is, so its
 /// messages and status are what the test expects too.
 fn run_compiled_test(lohk: &Path, folder: &Path, scratch: &Path) -> Option<String> {
     let name = folder.file_name()?;
     let copy = scratch.join(name);
-    let _ = fs::create_dir_all(&copy);
-    for entry in fs::read_dir(folder).ok()?.filter_map(Result::ok) {
-        let _ = fs::copy(entry.path(), copy.join(entry.file_name()));
-    }
+    copy_folder(folder, &copy).ok()?;
     let built = match Command::new(lohk).args(["build", "program.lohk"]).current_dir(&copy).output() {
         Ok(built) => built,
         Err(error) => return Some(format!("lohk couldn't start: {error}")),

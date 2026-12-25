@@ -23,6 +23,8 @@ pub enum Keyword {
     In,
     At,
     Proc,
+    /// `priv`, in front of something made at the top level that only its own file can use (D278).
+    Priv,
     Return,
     Fail,
     Record,
@@ -72,6 +74,7 @@ impl Keyword {
             "in" => Keyword::In,
             "at" => Keyword::At,
             "proc" => Keyword::Proc,
+            "priv" => Keyword::Priv,
             "return" => Keyword::Return,
             "fail" => Keyword::Fail,
             "record" => Keyword::Record,
@@ -127,6 +130,7 @@ impl Keyword {
             Keyword::In => "in",
             Keyword::At => "at",
             Keyword::Proc => "proc",
+            Keyword::Priv => "priv",
             Keyword::Return => "return",
             Keyword::Fail => "fail",
             Keyword::Record => "record",
@@ -407,6 +411,8 @@ struct Lexer<'a> {
     slide_ended: bool,
     /// What's being read: a script, a host's description of its doors, or a script for an editor's suggestions.
     reading: Reading,
+    /// How many lines the script's files before this one have (D277).
+    lines_before: u32,
     /// Whether the statement carries a slide on to its next line, which starts with `|>` (D180).
     carrying: bool,
 }
@@ -427,7 +433,17 @@ enum Reading {
 ///
 /// Returns the first thing that can't be read, as a message.
 pub fn lex(source: &str) -> Result<Lexed<'_>, Message> {
-    lex_as(source, Reading::Script)
+    lex_as(source, Reading::Script, 0)
+}
+
+/// trace: D277. Reads one file of a script as [`lex`] does, its lines counted on from the `lines_before` in the files before
+/// it, so each line of a script in several files has a number of its own.
+///
+/// # Errors
+///
+/// As [`lex`].
+pub fn lex_after(source: &str, lines_before: u32) -> Result<Lexed<'_>, Message> {
+    lex_as(source, Reading::Script, lines_before)
 }
 
 /// Where an editor's cursor is, in a script read for suggestions (D194): a character no script can hold, read as a
@@ -441,7 +457,7 @@ pub const CURSOR: &str = "\u{E000}";
 ///
 /// As [`lex`].
 pub fn lex_for_cursor(source: &str) -> Result<Lexed<'_>, Message> {
-    lex_as(source, Reading::Cursor)
+    lex_as(source, Reading::Cursor, 0)
 }
 
 /// Reads a host's description of its doors, a `.d.lohk` file, as [`lex`] reads a script (D190, D192).
@@ -450,11 +466,11 @@ pub fn lex_for_cursor(source: &str) -> Result<Lexed<'_>, Message> {
 ///
 /// As [`lex`].
 pub fn lex_description(source: &str) -> Result<Lexed<'_>, Message> {
-    lex_as(source, Reading::Description)
+    lex_as(source, Reading::Description, 0)
 }
 
 #[allow(clippy::too_many_lines)] // one pass over a script's lines: each kind of line is dealt with where it's met
-fn lex_as(source: &str, reading: Reading) -> Result<Lexed<'_>, Message> {
+fn lex_as(source: &str, reading: Reading, lines_before: u32) -> Result<Lexed<'_>, Message> {
     let SpareRoom { tokens, lines, mut characters, mut offsets, mut pending_comments, open_brackets } = SPARE_ROOM
         .with(|spare| spare.try_borrow_mut().map(|mut spare| std::mem::take(&mut *spare)).unwrap_or_default());
     let mut lexer = Lexer {
@@ -471,6 +487,7 @@ fn lex_as(source: &str, reading: Reading) -> Result<Lexed<'_>, Message> {
         slide_ended: false,
         carrying: false,
         reading,
+        lines_before,
     };
     lexer.tokens.reserve(source.len() / 3);
     lexer.lines.reserve(source.len() / 24);
@@ -490,7 +507,7 @@ fn lex_as(source: &str, reading: Reading) -> Result<Lexed<'_>, Message> {
     // One line's characters, and where each starts in the line's text, in room that every line reuses.
     let mut physical = physical_lines(source).enumerate().peekable();
     while let Some((index, text)) = physical.next() {
-        let number = u32::try_from(index).unwrap_or(u32::MAX).saturating_add(1);
+        let number = lines_before.saturating_add(u32::try_from(index).unwrap_or(u32::MAX)).saturating_add(1);
         characters.clear();
         offsets.clear();
         // A line of plain ASCII, the usual kind, has a character for each byte, each where its byte is, so it needs
@@ -611,7 +628,7 @@ fn lex_as(source: &str, reading: Reading) -> Result<Lexed<'_>, Message> {
             } else {
                 let mistakes = std::mem::take(&mut lexer.mistakes);
                 if lexer.reading != Reading::Cursor {
-                    check_spacing(&[], &mistakes, source, lexer.reading == Reading::Description)?;
+                    check_spacing(&[], &mistakes, (source, lines_before), lexer.reading == Reading::Description)?;
                 }
             }
             pending_comments.push((number, leading));
@@ -625,7 +642,7 @@ fn lex_as(source: &str, reading: Reading) -> Result<Lexed<'_>, Message> {
             check_comment_indentation(&mut pending_comments, leading, rest)?;
             let mistakes = std::mem::take(&mut lexer.mistakes);
             if lexer.reading != Reading::Cursor {
-                check_spacing(&[], &mistakes, source, lexer.reading == Reading::Description)?;
+                check_spacing(&[], &mistakes, (source, lines_before), lexer.reading == Reading::Description)?;
             }
             comment_block = Some((leading, name, Place::new(number, column_of(leading), 7)));
             continue;
@@ -668,7 +685,7 @@ fn lex_as(source: &str, reading: Reading) -> Result<Lexed<'_>, Message> {
                 };
                 if next_code.is_some_and(|(_, next)| after_indentation(next).starts_with(b"|>")) {
                     if let Some(at) = blank {
-                        let line = u32::try_from(at).unwrap_or(u32::MAX).saturating_add(1);
+                        let line = lines_before.saturating_add(u32::try_from(at).unwrap_or(u32::MAX)).saturating_add(1);
                         return Err(Message::refused(Place::new(line, 1, 1), "this blank line is inside a split slide")
                             .with_why("a slide carries on to the line starting with `|>` and reads as one block, with comment lines between its steps but no blank line."));
                     }
@@ -783,7 +800,12 @@ impl<'a> Lexer<'a> {
     fn finish_line(&mut self, source: &str) -> Result<(), Message> {
         let mistakes = std::mem::take(&mut self.mistakes);
         if self.reading != Reading::Cursor {
-            check_spacing(self.current(), &mistakes, source, self.reading == Reading::Description)?;
+            check_spacing(
+                self.current(),
+                &mistakes,
+                (source, self.lines_before),
+                self.reading == Reading::Description,
+            )?;
         }
         self.type_depth = 0;
         let documented = self.documented.take();
@@ -1468,7 +1490,12 @@ pub fn cook_text(written: &str) -> String {
 ///
 /// Spacing is fixed, as Unio's table has it (D63, Unio D98). Every mistake on a line makes one message, with a `^`
 /// under each gap and the whole corrected line as the fix (Unio D100).
-fn check_spacing(tokens: &[Token], found: &[SpacingMistake], source: &str, description: bool) -> Result<(), Message> {
+fn check_spacing(
+    tokens: &[Token],
+    found: &[SpacingMistake],
+    (source, lines_before): (&str, u32),
+    description: bool,
+) -> Result<(), Message> {
     let mut mistakes = if found.is_empty() { Vec::new() } else { found.to_vec() };
     for (index, pair) in tokens.windows(2).enumerate() {
         let [before, after] = pair else { continue };
@@ -1492,11 +1519,11 @@ fn check_spacing(tokens: &[Token], found: &[SpacingMistake], source: &str, descr
         let after_labels = index == 2
             && matches!(after.kind, TokenKind::Symbol(Symbol::OpenCurly))
             && matches!(tokens.first().map(|token| &token.kind), Some(TokenKind::Keyword(Keyword::Labels)));
-        // trace: D110, D167, D232. `handles { … }`, a handler group's first line, and `meets { … }`, a record's or a
-        // `one_of`'s, are spaced as `labels { … }` is.
+        // trace: D110, D167, D232, D276. `handles { … }`, a handler group's first line, `meets { … }`, a record's or a
+        // `one_of`'s, and `uses { … }`, a script's, are spaced as `labels { … }` is.
         let after_handles = index == 0
             && matches!(after.kind, TokenKind::Symbol(Symbol::OpenCurly))
-            && matches!(&before.kind, TokenKind::Name(word) if *word == "handles" || *word == "meets"
+            && matches!(&before.kind, TokenKind::Name(word) if matches!(*word, "handles" | "meets" | "uses")
                 || (description && *word == "scripts"));
         // trace: D231, D276. A `{` after a name lists a case's parts, touching it, or what's taken out of a script; the
         // parser knows which it reads, and checks the space there.
@@ -1536,7 +1563,7 @@ fn check_spacing(tokens: &[Token], found: &[SpacingMistake], source: &str, descr
     let Some(line) = mistakes.iter().map(|mistake| mistake.line).min() else { return Ok(()) };
     mistakes.retain(|mistake| mistake.line == line);
     mistakes.sort_by_key(|mistake| mistake.column);
-    let written = physical_lines(source).nth(line.saturating_sub(1) as usize).unwrap_or("");
+    let written = physical_lines(source).nth(line.saturating_sub(1 + lines_before) as usize).unwrap_or("");
     let mut corrected: Vec<char> = written.chars().collect();
     // The gaps are put right from the line's end backwards, so the places of the earlier ones stay true.
     for mistake in mistakes.iter().rev() {

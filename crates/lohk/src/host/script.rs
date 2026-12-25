@@ -7,16 +7,21 @@ use super::convert::{Argument, Arguments, FromLohk, IntoLohk};
 use std::sync::Arc;
 
 use super::doors::{Doors, Loaded, ScriptText};
+use super::files::WholeScript;
 use super::value::Value;
-use crate::check::check;
+use crate::check::tree::Program;
+use crate::check::{check, check_files};
 use crate::compile::bytecode::{Compiled, CompiledProcedure, Crossing};
 use crate::compile::compiler::{Shortcuts, compile_taking};
-use crate::message::{Message, MessageKind, Messages, Place};
-use crate::signature::HostType;
+use crate::message::{FilePart, Message, MessageKind, Messages, Place};
+use crate::signature::{DoorSignature, HostType};
 use crate::syntax::parser::parse;
 use crate::vm::crossing::{CrossingError, DEEPEST, describe, plain_slot, plain_value, to_slot, to_value};
 use crate::vm::heap::Heap;
 use crate::vm::machine::{Machine, Outcome, Stop, Task, run};
+
+/// What a script compiled to, with the whole script's text when it's in several files (D277).
+pub(crate) type Prepared = (Compiled, Option<String>);
 
 /// What a host allows a script (D14): how many steps each run between pauses may take (D53), and how many bytes
 /// the whole script may hold, all its tasks together.
@@ -230,6 +235,16 @@ fn refusal(file: &str, what: impl Into<String>) -> Error {
     Error::Refused(Messages::one(message))
 }
 
+/// trace: D4, D278. The procedure a host calls `name`, by its place: any of them, or in a script with `priv` ones or several
+/// files, one the file the host loads has.
+fn find_procedure<'c>(compiled: &'c Compiled, name: &str) -> Option<(usize, &'c CompiledProcedure)> {
+    let Some(callable) = &compiled.callable else {
+        return compiled.procedures.iter().enumerate().find(|(_, found)| same_name(&found.name, name));
+    };
+    let index = callable.iter().find(|(known, _)| same_name(known, name))?.1 as usize;
+    Some((index, compiled.procedures.get(index)?))
+}
+
 /// Whether two names are the same, a short one compared a word at a time rather than through the system's byte
 /// comparison, which costs more than such a name (D140).
 #[inline]
@@ -335,13 +350,12 @@ impl crate::vm::machine::DoorCaller for NoDoors {
 /// works out any line, quietly, in memory of its own: none of the script's names, procedures or doors, which would
 /// reach the paused script's own state, or the game's.
 pub(crate) fn read_debug_value(
-    source: &str,
+    (source, files): (&str, &[FilePart]),
     doors: &Doors,
     limits: Limits,
     written: &str,
     type_text: &str,
 ) -> Result<Value, String> {
-    use crate::syntax::tree::Item;
     if written.contains('\n') || written.trim().is_empty() {
         return Err("a new value is written on one line".to_owned());
     }
@@ -355,15 +369,24 @@ pub(crate) fn read_debug_value(
         }
     };
     // Read together with the script, so its types are known, then kept apart from everything in it that runs.
-    let combined =
-        format!("{}\nproc changed_value -> {type_text}\n    return {}\nend\n", source.trim_end(), written.trim());
-    let mut tree = parse(&combined).map_err(|message| what(&message))?;
-    let Some(value) = tree.items.pop() else { return Err("it can't be read".to_owned()) };
-    tree.items
-        .retain(|item| matches!(item, Item::Record(_) | Item::OneOf(_) | Item::UnitGroup(_) | Item::Requirement(_)));
-    tree.items.push(value);
+    let procedure = format!("proc changed_value -> {type_text}\n    return {}\nend\n", written.trim());
     let signatures = doors.shared_signatures();
-    let inspection = crate::check::inspect(&tree, &signatures, &doors.shared_types(), doors.unit_groups());
+    let (types, units) = (doors.shared_types(), doors.unit_groups());
+    let inspection = if files.is_empty() {
+        let combined = format!("{}\n{procedure}", source.trim_end());
+        let mut tree = parse(&combined).map_err(|message| what(&message))?;
+        let Some(value) = tree.items.pop() else { return Err("it can't be read".to_owned()) };
+        super::files::only_types(&mut tree);
+        tree.items.push(value);
+        crate::check::inspect(&tree, &signatures, &types, units)
+    } else {
+        // trace: D277
+        WholeScript::again(files, source)
+            .and_then(|whole| {
+                whole.with_value(&procedure, |files| crate::check::inspect_files(files, &signatures, &types, units))
+            })
+            .map_err(|message| what(&message))?
+    };
     if let Some(refused) =
         inspection.messages.iter().find(|message| message.concern != crate::message::Concern::NotUsedYet)
     {
@@ -456,12 +479,12 @@ impl Script {
     fn load_as(name: &str, source: &str, doors: &Doors, limits: Limits, shortcuts: Shortcuts) -> Result<Script, Error> {
         let plain = shortcuts != Shortcuts::All;
         // The same text loaded again with the same doors has already been checked and compiled.
-        let prepared = match doors.kept(source).filter(|_| !plain) {
+        let prepared = match doors.kept(name, source).filter(|_| !plain) {
             Some(loaded) => Ok(Ok(loaded)),
             None => catch_unwind(AssertUnwindSafe(|| Self::prepare(name, source, doors, shortcuts))).map(|prepared| {
-                prepared.map(|compiled| {
+                prepared.map(|(compiled, whole)| {
                     let loaded = Loaded {
-                        source: ScriptText::Shared(source.into()),
+                        source: ScriptText::Shared(whole.map_or_else(|| source.into(), Arc::from)),
                         compiled: Arc::new(compiled),
                         name: name.into(),
                     };
@@ -474,12 +497,7 @@ impl Script {
         };
         let loaded = match prepared {
             Ok(Ok(loaded)) => loaded,
-            Ok(Err(mut messages)) => {
-                for message in &mut messages {
-                    message.locate(name, source);
-                }
-                return Err(Error::Refused(Messages { list: messages }));
-            }
+            Ok(Err(messages)) => return Err(Error::Refused(Messages { list: messages })),
             Err(_) => {
                 let mut message = Message::internal("loading a script went wrong");
                 name.clone_into(&mut message.file);
@@ -540,20 +558,14 @@ impl Script {
         limits: Limits,
         debugger: &crate::debug::Debugger,
     ) -> Result<Script, Error> {
-        let prepared = catch_unwind(AssertUnwindSafe(|| -> Result<Compiled, Vec<Message>> {
-            let tree = parse(source).map_err(|message| vec![message])?;
-            let signatures = doors.shared_signatures();
-            let program = check(&tree, &signatures, &doors.shared_types(), doors.unit_groups())?;
-            crate::compile::compiler::compile_for_debugger(&program, &signatures).map_err(|message| vec![message])
+        let prepared = catch_unwind(AssertUnwindSafe(|| {
+            Self::prepare_with(name, source, doors, |program, signatures| {
+                crate::compile::compiler::compile_for_debugger(&program, signatures)
+            })
         }));
-        let compiled = match prepared {
-            Ok(Ok(compiled)) => compiled,
-            Ok(Err(mut messages)) => {
-                for message in &mut messages {
-                    message.locate(name, source);
-                }
-                return Err(Error::Refused(Messages { list: messages }));
-            }
+        let (compiled, whole) = match prepared {
+            Ok(Ok(prepared)) => prepared,
+            Ok(Err(messages)) => return Err(Error::Refused(Messages { list: messages })),
             Err(_) => {
                 let mut message = Message::internal("loading a script went wrong");
                 name.clone_into(&mut message.file);
@@ -563,7 +575,7 @@ impl Script {
         let failures = compiled.built_in_failures;
         let mut script = Script {
             name: Arc::from(name),
-            source: ScriptText::Shared(source.into()),
+            source: ScriptText::Shared(whole.map_or_else(|| source.into(), Arc::from)),
             compiled: Arc::new(compiled),
             doors: doors.clone(),
             machine: Machine { heap: Heap::new(limits.memory), ..Machine::default() },
@@ -593,12 +605,7 @@ impl Script {
     pub fn check(name: &str, source: &str, doors: &Doors) -> Result<(), Error> {
         match catch_unwind(AssertUnwindSafe(|| Self::prepare(name, source, doors, Shortcuts::All))) {
             Ok(Ok(_)) => Ok(()),
-            Ok(Err(mut messages)) => {
-                for message in &mut messages {
-                    message.locate(name, source);
-                }
-                Err(Error::Refused(Messages { list: messages }))
-            }
+            Ok(Err(messages)) => Err(Error::Refused(Messages { list: messages })),
             Err(_) => {
                 let mut message = Message::internal("checking a script went wrong");
                 name.clone_into(&mut message.file);
@@ -608,8 +615,15 @@ impl Script {
     }
 
     /// Reads, checks and compiles a script for a `.lohkc` file (D141).
-    pub(crate) fn prepare_for_file(name: &str, source: &str, doors: &Doors) -> Result<Compiled, Vec<Message>> {
+    pub(crate) fn prepare_for_file(name: &str, source: &str, doors: &Doors) -> Result<Prepared, Vec<Message>> {
         Self::prepare(name, source, doors, Shortcuts::All)
+    }
+
+    /// The whole text of a script and every file it uses, for a cache to know it by, or nothing when one can't be read.
+    pub(crate) fn prepare_whole(name: &str, source: &str, doors: &Doors) -> Option<String> {
+        let files = doors.files().map(|files| |path: &[&str]| files(path));
+        let files = files.as_ref().map(|files| files as super::files::FilesFrom);
+        catch_unwind(AssertUnwindSafe(|| WholeScript::read(name, source, files))).ok()?.ok().map(|whole| whole.text)
     }
 
     /// The script's text, as it was loaded.
@@ -624,14 +638,50 @@ impl Script {
         &self.compiled
     }
 
-    fn prepare(name: &str, source: &str, doors: &Doors, shortcuts: Shortcuts) -> Result<Compiled, Vec<Message>> {
-        let _ = name;
-        let tree = parse(source).map_err(|message| vec![message])?;
+    fn prepare(name: &str, source: &str, doors: &Doors, shortcuts: Shortcuts) -> Result<Prepared, Vec<Message>> {
+        Self::prepare_with(name, source, doors, |program, signatures| compile_taking(program, signatures, shortcuts))
+    }
+
+    /// Reads and checks a script, with every file it uses (D276), and compiles it with `compile`. Every message has its file
+    /// and line.
+    fn prepare_with(
+        name: &str,
+        source: &str,
+        doors: &Doors,
+        compile: impl FnOnce(Program, &[DoorSignature]) -> Result<Compiled, Message>,
+    ) -> Result<Prepared, Vec<Message>> {
+        let located = |parts: &[FilePart], whole: &str, mut messages: Vec<Message>| {
+            for message in &mut messages {
+                message.locate_in(parts, name, whole);
+            }
+            messages
+        };
+        let tree = parse(source).map_err(|message| located(&[], source, vec![message]))?;
         let signatures = doors.shared_signatures();
-        let program = check(&tree, &signatures, &doors.shared_types(), doors.unit_groups());
-        // The tree's lists are kept for the next script loaded on this thread (D140).
-        crate::syntax::spare::recycle(tree);
-        compile_taking(program?, &signatures, shortcuts).map_err(|message| vec![message])
+        if tree.uses.is_empty() {
+            let program = check(&tree, &signatures, &doors.shared_types(), doors.unit_groups());
+            // The tree's lists are kept for the next script loaded on this thread (D140).
+            crate::syntax::spare::recycle(tree);
+            let compiled = program.and_then(|program| compile(program, &signatures).map_err(|message| vec![message]));
+            return compiled.map(|compiled| (compiled, None)).map_err(|messages| located(&[], source, messages));
+        }
+        let files = doors.files().map(|files| |path: &[&str]| files(path));
+        let files = files.as_ref().map(|files| files as super::files::FilesFrom);
+        let whole = WholeScript::read(name, source, files).map_err(|message| vec![message])?;
+        let compiled = whole
+            .checked(false, |files| {
+                check_files(files, &signatures, &doors.shared_types(), doors.unit_groups())
+                    .and_then(|program| compile(program, &signatures).map_err(|message| vec![message]))
+            })
+            .unwrap_or_else(|message| Err(vec![message]));
+        let WholeScript { text, parts, .. } = whole;
+        match compiled {
+            Ok(mut compiled) => {
+                compiled.files = parts;
+                Ok((compiled, Some(text)))
+            }
+            Err(messages) => Err(located(&parts, &text, messages)),
+        }
     }
 
     /// Sets the script's memory up and runs its top level (D4). Under the debugger, stepping back inside the top level
@@ -753,8 +803,9 @@ impl Script {
         let (machine, compiled, doors) = (&mut self.machine, &self.compiled, &self.doors);
         let (failures, source, limits) = (self.failures, &self.source, self.limits);
         // The script's text is read only when the debugger works out a new value (D204).
-        let reader =
-            |written: &str, type_text: &str| read_debug_value(source.as_str(), doors, limits, written, type_text);
+        let reader = |written: &str, type_text: &str| {
+            read_debug_value((source.as_str(), &compiled.files), doors, limits, written, type_text)
+        };
         let script = self.debug_id;
         let debugging = self.debugger.as_ref().map(|debugger| crate::debug::DebugCaller {
             doors,
@@ -836,7 +887,7 @@ impl Script {
                 message
             }
         };
-        message.locate(&self.name, self.source.as_str());
+        message.locate_in(&self.compiled.files, &self.name, self.source.as_str());
         self.stopped = Some(message.clone());
         self.tasks.clear();
         self.machine = Machine::default();
@@ -851,11 +902,7 @@ impl Script {
     }
 
     fn procedure(&self, name: &str) -> Result<(usize, &CompiledProcedure), Error> {
-        self.compiled
-            .procedures
-            .iter()
-            .enumerate()
-            .find(|(_, procedure)| procedure.name == name)
+        find_procedure(&self.compiled, name)
             .ok_or_else(|| refusal(&self.name, format!("`{}` has no procedure named `{name}`", self.name)))
     }
 
@@ -914,9 +961,7 @@ impl Script {
         // Borrowed where it lies, with no hold taken on it, which would cost two atomic operations a call (D140).
         let compiled = &self.compiled;
         // trace: D226. A method is called by its type and name, as `Enemy.take_damage`, with the value first.
-        let Some((index, found)) =
-            compiled.procedures.iter().enumerate().find(|(_, found)| same_name(&found.name, procedure))
-        else {
+        let Some((index, found)) = find_procedure(compiled, procedure) else {
             return Err(refusal(&self.name, format!("`{}` has no procedure named `{procedure}`", self.name)));
         };
         // trace: D161, D226. A generic procedure's types are filled in by the host's arguments, as a script's call
@@ -924,7 +969,7 @@ impl Script {
         let (index, found) = if found.generic {
             let fitting = compiled.procedures.iter().enumerate().find(|(_, instance)| {
                 !instance.generic
-                    && same_name(&instance.name, procedure)
+                    && same_name(&instance.name, &found.name)
                     && instance.parameters.len() == arguments.len()
                     && arguments
                         .iter()
@@ -1486,7 +1531,7 @@ impl Script {
         let thread = self.thread_of(task);
         let quiet = crate::debug::Debugger::quiet(debugger, self.debug_id, stop);
         quiet.begin_run();
-        let replay = Script::load_for_debugger(&self.name, self.source.as_str(), &self.doors, self.limits, &quiet);
+        let replay = self.load_again(&quiet);
         let Ok(mut replay) = replay else { return self.come_back(task, debugger) };
         for action in &self.actions {
             if quiet.stopped_at().is_some() {
@@ -1512,6 +1557,21 @@ impl Script {
         }
     }
 
+    /// The script loaded again from its text, for a debugger replaying the past: with its files as they were (D277), whatever
+    /// has become of them since.
+    fn load_again(&self, quiet: &crate::debug::Debugger) -> Result<Script, Error> {
+        let source = self.source.as_str();
+        let Some(first) = self.compiled.files.first() else {
+            return Script::load_for_debugger(&self.name, source, &self.doors, self.limits, quiet);
+        };
+        let mut doors = self.doors.clone();
+        let (files, text) = (Arc::clone(&self.compiled), source.to_owned());
+        doors
+            .open_files(move |path| super::files::from_parts(&files.files, &text, path))
+            .map_err(|message| Error::Refused(Messages { list: vec![message] }))?;
+        Script::load_for_debugger(&self.name, first.text(source), &doors, self.limits, quiet)
+    }
+
     /// trace: D217. Back from the past to where the thread is paused.
     fn come_back(&mut self, task: TaskId, debugger: &crate::debug::Debugger) {
         let thread = self.thread_of(task);
@@ -1523,8 +1583,10 @@ impl Script {
     /// Answers a request about the past from the replay showing it (D217).
     fn answer_from_past(&mut self, request: &crate::json::Json, thread: u32, debugger: &crate::debug::Debugger) {
         let Script { tasks, machine, compiled, source, doors, limits, top_pause, .. } = self;
-        let (source, doors, limits) = (source.as_str(), &*doors, *limits);
-        let reader = |written: &str, type_text: &str| read_debug_value(source, doors, limits, written, type_text);
+        let (source, files, doors, limits) = (source.as_str(), Arc::clone(compiled), &*doors, *limits);
+        let reader = |written: &str, type_text: &str| {
+            read_debug_value((source, &files.files), doors, limits, written, type_text)
+        };
         let paused = match top_pause {
             Some((task, site)) => Some((task, *site)),
             None => tasks.more.iter_mut().chain(tasks.first.iter_mut()).find_map(|slot| {
@@ -1587,8 +1649,10 @@ impl Script {
             let first = crate::debug::top_thread(self.debug_id).saturating_add(1);
             let task = thread.and_then(|thread| thread.checked_sub(first)).map(|index| index as usize);
             let Script { tasks, machine, compiled, source, doors, limits, .. } = self;
-            let (source, doors, limits) = (source.as_str(), &*doors, *limits);
-            let reader = |written: &str, type_text: &str| read_debug_value(source, doors, limits, written, type_text);
+            let (source, files, doors, limits) = (source.as_str(), Arc::clone(compiled), &*doors, *limits);
+            let reader = |written: &str, type_text: &str| {
+                read_debug_value((source, &files.files), doors, limits, written, type_text)
+            };
             let running = task.and_then(|index| tasks.get_mut(index)).and_then(|slot| slot.running.as_mut());
             match (running, thread) {
                 (Some(running), Some(thread)) if running.debug.is_some() => {
@@ -1683,13 +1747,16 @@ impl Script {
     /// Whether a procedure can pause, as worked out from its body (D52). Nothing when there's no such procedure.
     #[must_use]
     pub fn can_pause(&self, procedure: &str) -> Option<bool> {
-        self.compiled.procedures.iter().find(|found| found.name == procedure).map(|found| found.can_pause)
+        find_procedure(&self.compiled, procedure).map(|(_, found)| found.can_pause)
     }
 
     /// The names of the script's procedures, the ones a host can call (D4).
     #[must_use]
     pub fn procedures(&self) -> Vec<&str> {
-        self.compiled.procedures.iter().map(|procedure| procedure.name.as_str()).collect()
+        match &self.compiled.callable {
+            Some(callable) => callable.iter().map(|(name, _)| name.as_str()).collect(),
+            None => self.compiled.procedures.iter().map(|procedure| procedure.name.as_str()).collect(),
+        }
     }
 
     /// How many bytes of its memory cap the script holds now, in Lohk's own sizes (D14, D50).

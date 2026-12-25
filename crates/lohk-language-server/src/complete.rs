@@ -18,6 +18,9 @@ mod lsp {
     pub const VALUE: u32 = 12;
     pub const ENUM: u32 = 13;
     pub const KEYWORD: u32 = 14;
+    /// A file or a folder on a `uses` line.
+    pub const FILE: u32 = 17;
+    pub const FOLDER: u32 = 19;
     pub const ENUM_MEMBER: u32 = 20;
     pub const STRUCT: u32 = 22;
     pub const TYPE_PARAMETER: u32 = 25;
@@ -87,6 +90,46 @@ fn piped_insert(name: &str, takes_values: bool) -> String {
     if takes_values { format!("{name}($0)") } else { name.to_owned() }
 }
 
+/// What can be on a `uses` line where the cursor is in it (D276, D281).
+#[derive(Clone, Debug)]
+pub enum OnUses {
+    /// Files and folders, by name.
+    Files { files: Vec<String>, folders: Vec<String> },
+    /// What this file makes, each with its kind and its first line or type.
+    Made(Vec<(String, Option<Kind>, String)>),
+}
+
+/// The suggestions on a `uses` line, without what's `written` in the same `{ }` already.
+#[must_use]
+pub fn on_uses(on: &OnUses, written: &[String]) -> Json {
+    let mut suggestions = Vec::new();
+    match on {
+        OnUses::Files { files, folders } => {
+            for (names, kind, what) in [(files, lsp::FILE, "a file"), (folders, lsp::FOLDER, "a folder")] {
+                for name in names {
+                    let mut suggestion = Suggestion::new(name, kind, what);
+                    suggestion.insert = Some(format!("{name}{{$0}}"));
+                    suggestions.push(suggestion);
+                }
+            }
+        }
+        OnUses::Made(made) => {
+            for (name, kind, detail) in made {
+                let kind = match kind {
+                    Some(Kind::Record) => lsp::STRUCT,
+                    Some(Kind::OneOf) => lsp::ENUM,
+                    Some(Kind::Procedure) => lsp::FUNCTION,
+                    Some(_) => lsp::VARIABLE,
+                    None => lsp::NARROWING,
+                };
+                suggestions.push(Suggestion::new(name, kind, detail));
+            }
+        }
+    }
+    suggestions.retain(|suggestion| !written.contains(&suggestion.label));
+    Json::List(suggestions.into_iter().map(item).collect())
+}
+
 /// The suggestions for a place, counting lines and characters from 0.
 #[must_use]
 pub fn completions(text: &str, analysis: &Analysis, doorset: &Doorset, line: u32, character: u32) -> Json {
@@ -94,15 +137,25 @@ pub fn completions(text: &str, analysis: &Analysis, doorset: &Doorset, line: u32
     let written = lines.get(line as usize).copied().unwrap_or("");
     let column = crate::text::character_of(written, character);
     let description = &doorset.description;
-    let Some(place) =
-        lohk::check::cursor::at(text, line, column, &description.doors, &description.types, &description.unit_groups)
-    else {
+    let Some(place) = lohk::check::cursor::at(
+        text,
+        line,
+        column,
+        &description.doors,
+        &description.types,
+        &description.unit_groups,
+        analysis.whole.as_ref(),
+    ) else {
         return Json::List(Vec::new());
     };
     // A word already followed by `(`, as when one is changed in place, keeps its brackets.
     let bracketed =
         written.chars().skip(column as usize).find(|letter| !(letter.is_alphanumeric() || *letter == '_')) == Some('(');
     let mut suggestions = suggest(&place, analysis, doorset);
+    // trace: D276. The one line that comes before everything.
+    if line == 0 && matches!(place.kind, CursorKind::LineStart { .. }) {
+        keywords(&["uses"], &mut suggestions);
+    }
     if bracketed {
         for suggestion in &mut suggestions {
             if suggestion.insert.as_deref().is_some_and(|insert| insert.contains('(')) {

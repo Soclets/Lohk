@@ -1290,6 +1290,12 @@ impl<T: PartialEq + 'static> PartialEq<[T]> for Kept<T> {
 /// A whole script, compiled: what a loaded script runs.
 #[derive(Clone, Debug, Default)]
 pub struct Compiled {
+    /// trace: D277. Each file's part of the script's whole text, the one the host loads first; empty for a script in one
+    /// file.
+    pub files: Vec<crate::message::FilePart>,
+    /// trace: D277, D278. What the host can call, by name, each with its procedure's place in `procedures`: nothing when it's
+    /// every procedure.
+    pub callable: Option<Vec<(String, u32)>>,
     pub code: Vec<Instruction>,
     /// Each instruction's place in the script, for messages (D17).
     pub places: Kept<Place>,

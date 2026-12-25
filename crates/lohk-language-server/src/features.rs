@@ -47,7 +47,7 @@ fn block_end(analysis: &Analysis, line: u32) -> u32 {
 }
 
 fn own_spot(definition: &Definition) -> Option<crate::analysis::Spot> {
-    definition.spot.filter(|spot| !spot.in_description)
+    definition.spot.filter(crate::analysis::Spot::is_own)
 }
 
 /// trace: D7. The outline: the script's procedures, records and `one_of`s, with each one's fields, methods and cases
@@ -223,6 +223,7 @@ pub fn signature(text_now: &str, analysis: &Analysis, doorset: &Doorset, line: u
         &description.doors,
         &description.types,
         &description.unit_groups,
+        analysis.whole.as_ref(),
     ) else {
         return Json::Null;
     };
@@ -312,6 +313,35 @@ pub fn symbols_matching(uri: &str, analysis: &Analysis, query: &str) -> Vec<Json
         found.push(Json::Object(members));
     }
     found
+}
+
+/// trace: D276, D278. What another file can take out of a script: each thing its top level makes that isn't `priv`, with its
+/// kind, where it's a name, a procedure or a type, and its type or first line.
+#[must_use]
+pub fn made_by(analysis: &Analysis) -> Vec<(String, Option<Kind>, String)> {
+    let lines = text::lines(&analysis.text);
+    let mut made = Vec::new();
+    for definition in &analysis.definitions {
+        let Some(spot) = own_spot(definition) else { continue };
+        let written = lines.get(spot.line as usize).copied().unwrap_or("");
+        let wanted = match definition.kind {
+            Kind::Procedure | Kind::Record | Kind::OneOf => true,
+            Kind::Variable | Kind::MutVariable => text::indentation(written) == 0,
+            _ => false,
+        };
+        if wanted && !written.starts_with("priv ") {
+            let detail = definition.first_line.clone().or_else(|| definition.type_text.clone()).unwrap_or_default();
+            made.push((definition.name.clone(), Some(definition.kind), detail));
+        }
+    }
+    for line in lines {
+        for start in ["group.unit ", "group.handler ", "group.prefix ", "requirement "] {
+            if let Some(name) = line.strip_prefix(start) {
+                made.push((name.trim().to_owned(), None, line.to_owned()));
+            }
+        }
+    }
+    made
 }
 
 /// Every Lohk script under a folder, a `.d.lohk` description aside, leaving out hidden folders and build output.

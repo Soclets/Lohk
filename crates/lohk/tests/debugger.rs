@@ -402,3 +402,83 @@ fn d202_one_debugger_follows_a_games_many_scripts() -> Result<(), lohk::Error> {
     assert_eq!(called, Called::Finished(5));
     Ok(())
 }
+
+// trace: D277, D202, D204, D217. In a script in several files, a breakpoint is set in any of them, each frame shows its own
+// file and line, a new value can be of a type another file makes, and the past is looked at with the files as they were.
+#[test]
+fn d277_the_debugger_follows_a_script_into_the_files_it_uses() -> Result<(), lohk::Error> {
+    const MAIN: &str =
+        "uses {mobs{goblin{Goblin, hurt}}}\n\nproc hit(by : Int) -> Int\n    left = hurt(by)\n    return left\nend\n";
+    const GOBLIN: &str = "uses {base{bonus}}\n\nmut gob <- Goblin{hp: 30}\nproc hurt(by : Int) -> Int\n    real = by + bonus\n    gob'hp <- _ - real\n    return gob'hp\nend\n\nrecord Goblin\n    hp : Int\n\n    proc heal(mut goblin : Goblin)\n        goblin'hp <- _ + bonus\n    end\nend\n";
+    let (debugger, mut editor) = Editor::new(&[]);
+    editor.send(
+        "setBreakpoints",
+        object([
+            ("source", object([("path", "/game/mobs/goblin.lohk".into())])),
+            ("breakpoints", Json::List(vec![object([("line", 6u32.into())])])),
+        ]),
+    );
+    debugger.set_script("main.lohk", Some("/game/main.lohk"));
+    assert!(debugger.start().is_ok());
+    debugger.begin_run();
+    let mut doors = Doors::new();
+    let given = std::sync::atomic::AtomicUsize::new(0);
+    let opened = doors.open_files(move |path| {
+        given.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        match path {
+            // The files are gone once the script is loaded, as when a game's files change while it runs.
+            _ if given.load(std::sync::atomic::Ordering::Relaxed) > 2 => Err(lohk::FileProblem::Missing),
+            ["mobs", "goblin"] => Ok(GOBLIN.to_owned()),
+            ["base"] => Ok("bonus = 2\n".to_owned()),
+            _ => Err(lohk::FileProblem::Missing),
+        }
+    });
+    assert!(opened.is_ok());
+    let mut script = Script::load_for_debugger("main.lohk", MAIN, &doors, LIMITS, &debugger)?;
+    let Called::Paused(task) = script.call::<i64>("hit", (5,))? else { panic!("the breakpoint didn't pause") };
+    let stopped = editor.stopped();
+    assert_eq!(stopped.at(&["body", "reason"]).text(), Some("breakpoint"));
+    let thread = stopped.at(&["body", "threadId"]).count().unwrap_or(0);
+    let (trace, _) = editor.ask(&mut script, task, "stackTrace", object([("threadId", thread.into())]));
+    let frames: Vec<(u32, String)> = trace
+        .at(&["body", "stackFrames"])
+        .list()
+        .iter()
+        .map(|frame| {
+            let path = frame.at(&["source", "path"]).text().unwrap_or("").to_owned();
+            (frame.get("line").count().unwrap_or(0), path)
+        })
+        .collect();
+    assert_eq!(frames, [(6, "/game/mobs/goblin.lohk".to_owned()), (4, "/game/main.lohk".to_owned())]);
+    let names = editor.names(&mut script, task, thread);
+    assert_eq!(value_of(&names, "real"), "7");
+    // A new value of a type the file makes, which goes in with none of the script running.
+    let (scopes, _) = editor.ask(&mut script, task, "scopes", object([("frameId", ((thread - 1) << 16).into())]));
+    let reference =
+        scopes.at(&["body", "scopes"]).list().last().and_then(|scope| scope.get("variablesReference").count());
+    let change = object([
+        ("variablesReference", reference.unwrap_or(0).into()),
+        ("name", "gob".into()),
+        ("value", "Goblin{hp: 50}".into()),
+    ]);
+    let (changed, _) = editor.ask(&mut script, task, "setVariable", change);
+    assert_eq!(changed.get("success"), &Json::Bool(true), "{changed:?}");
+    let (_, called) = editor.ask(&mut script, task, "continue", object([("threadId", thread.into())]));
+    assert_eq!(called, Called::Finished(43));
+    // The next call, and back into the last one: the past, from the files as they were.
+    let Called::Paused(task) = script.call::<i64>("hit", (5,))? else { panic!("the breakpoint didn't pause") };
+    editor.stopped();
+    for _ in 0..3 {
+        let (back, _) = editor.ask(&mut script, task, "stepBack", object([("threadId", thread.into())]));
+        assert_eq!(back.get("success"), &Json::Bool(true));
+        editor.stopped();
+    }
+    let (trace, _) = editor.ask(&mut script, task, "stackTrace", object([("threadId", thread.into())]));
+    let past = trace
+        .at(&["body", "stackFrames"])
+        .list()
+        .first()
+        .map(|frame| (frame.get("name").text().unwrap_or("").to_owned(), frame.get("line").count().unwrap_or(0)));
+    assert_eq!(past, Some(("hit (the past, look-only)".to_owned(), 5)));
+    Ok(())
+}

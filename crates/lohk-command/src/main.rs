@@ -103,6 +103,14 @@ fn report(error: &Error, output: &Mutex<Output>) -> ExitCode {
 
 const USAGE: &str = "usage: lohk run FILE.lohk, lohk check FILE.lohk, lohk build FILE.lohk... [-o OUT.lohkc] [--sign KEY.secret], lohk run FILE.lohkc [NAME] [--key KEY.public], lohk keygen NAME, or lohk debug (for an editor, speaking DAP)";
 
+/// The test host's doors, and the one for files, which gives the ones in a script's own folder and the folders in it (D276,
+/// D281).
+fn doors_for(output: &Arc<Mutex<Output>>, random: Vec<i64>, folder: &Path) -> Result<Doors, lohk::Message> {
+    let mut doors = test_doors(output, random)?;
+    doors.open_folder(folder)?;
+    Ok(doors)
+}
+
 /// What one run of a script under the debugger ended with: an exit status, as `lohk run`'s.
 fn debug_run(debugger: &lohk::debug::Debugger, path: &str, source: &str, folder: &Path) -> u8 {
     let random: Vec<i64> = std::fs::read_to_string(folder.join("random.txt"))
@@ -118,7 +126,7 @@ fn debug_run(debugger: &lohk::debug::Debugger, path: &str, source: &str, folder:
     output.input = Some(input);
     output.at_end = Some(Arc::new(move || ended.finish(0)));
     let output = Arc::new(Mutex::new(output));
-    let doors = match test_doors(&output, random) {
+    let doors = match doors_for(&output, random, folder) {
         Ok(doors) => doors,
         Err(message) => {
             debugger.event(
@@ -275,6 +283,17 @@ fn keygen_command(name: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The nearest folder every one of these scripts is in, which is the top one for what they use (D281): a script's own, when
+/// there's one script.
+fn folder_of_all(scripts: &[&String]) -> std::path::PathBuf {
+    let folder = |path: &String| Path::new(path).parent().unwrap_or(Path::new("")).to_path_buf();
+    let mut all = scripts.first().map(|path| folder(path)).unwrap_or_default();
+    for path in scripts {
+        while !folder(path).starts_with(&all) && all.pop() {}
+    }
+    all
+}
+
 /// trace: D141, D153. `lohk build`: one script to `FILE.lohkc` beside it, or several, as a bundle, to `-o`.
 fn build_command(paths: &[String]) -> ExitCode {
     let mut paths = paths.to_vec();
@@ -303,7 +322,7 @@ fn build_command(paths: &[String]) -> ExitCode {
         sources.push(source);
     }
     let output = Arc::new(Mutex::new(Output::default()));
-    let doors = match test_doors(&output, Vec::new()) {
+    let doors = match doors_for(&output, Vec::new(), &folder_of_all(&scripts)) {
         Ok(doors) => doors,
         Err(message) => {
             eprint!("{message}");
@@ -404,7 +423,7 @@ fn main() -> ExitCode {
         .map(|text| text.lines().filter_map(|line| line.trim().parse().ok()).collect())
         .unwrap_or_default();
     let output = Arc::new(Mutex::new(Output::default()));
-    let mut doors = match test_doors(&output, random) {
+    let mut doors = match doors_for(&output, random, folder) {
         Ok(doors) => doors,
         Err(message) => {
             eprint!("{message}");

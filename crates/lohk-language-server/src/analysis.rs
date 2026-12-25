@@ -1,9 +1,12 @@
 //! One script, as the language server knows it: read and checked by Lohk's own library against its doors, so the
 //! editor and a run never disagree (D196, D199), with every name it makes and uses, each name's kind and type.
 
+use lohk::check::Inspection;
 use lohk::check::tree::{Program, VariableKind};
-use lohk::{Concern, Description, DoorSignature, HostType, Message};
+use lohk::syntax::tree::Script;
+use lohk::{Concern, Description, DoorSignature, FileProblem, HostType, Message, WholeScript};
 
+use crate::files::{Around, OtherFile};
 use crate::text::{self, Piece};
 
 /// The doors a script is checked against: a host's description, or the `lohk` command's own (D189, D200).
@@ -70,6 +73,8 @@ pub enum Kind {
     Case,
     Field,
     BuiltIn,
+    /// A file on a `uses` line (D276).
+    File,
 }
 
 impl Kind {
@@ -94,6 +99,7 @@ impl Kind {
             Kind::Case => "case",
             Kind::Field => "field",
             Kind::BuiltIn => "built in",
+            Kind::File => "file",
         }
     }
 
@@ -117,14 +123,24 @@ impl Kind {
     }
 }
 
-/// Where something is written: in the script, or in its doors' description; its line and first character, counting
+/// Where something is written: in the script, in another file it uses, or in its doors' description; its line and first character, counting
 /// from 0, and how many characters long it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spot {
     pub in_description: bool,
+    /// For something in another file, where that is among [`Analysis::files`] (D276).
+    pub file: Option<usize>,
     pub line: u32,
     pub start: u32,
     pub length: u32,
+}
+
+impl Spot {
+    /// Whether it's in the script itself.
+    #[must_use]
+    pub fn is_own(&self) -> bool {
+        !self.in_description && self.file.is_none()
+    }
 }
 
 /// Something a script can name.
@@ -148,6 +164,16 @@ pub struct Definition {
     pub reach: Option<(u32, u32)>,
     /// For a procedure or door: each value's label, or none (D41).
     pub labels: Vec<Option<String>>,
+    /// For something taken out of another file under another name: the one it has there (D276).
+    pub original: Option<String>,
+}
+
+impl Definition {
+    /// What it's called where it's made.
+    #[must_use]
+    pub fn own_name(&self) -> &str {
+        self.original.as_deref().unwrap_or(&self.name)
+    }
 }
 
 /// A place in the script where a definition is named.
@@ -212,6 +238,10 @@ pub struct Analysis {
     /// trace: D225. Each argument a call lends a `mut` parameter, so can change: its line and first character,
     /// counting from 0, and its length.
     pub changes: Vec<(u32, u32, u32)>,
+    /// The other files of its script, straight or through others, by their places (D277).
+    pub files: Vec<OtherFile>,
+    /// The script with everything it uses, for suggestions (D194), when it uses anything.
+    pub whole: Option<WholeScript>,
 }
 
 /// A line with a message's fix written into it: the fix line itself, or the line indented as it says (D63).
@@ -270,15 +300,150 @@ fn find_word(line: &str, word: &str, from: u32) -> Option<u32> {
         .map(|span| span.start)
 }
 
+/// Checks a script with its files, `taken_from` being whether another file can take out what it makes.
+fn inspect(whole: &WholeScript, doorset: &Doorset, taken_from: bool) -> Inspection {
+    let description = &doorset.description;
+    whole
+        .checked(taken_from, |files| {
+            lohk::check::inspect_files(files, &description.doors, &description.types, &description.unit_groups)
+        })
+        .unwrap_or_default()
+}
+
+/// trace: D277. A script's own messages, and one on its `uses` line for each file with some of its own, or that uses one
+/// with some.
+fn split_messages(messages: Vec<Message>, whole: &WholeScript, script: &Script) -> (Vec<Message>, Vec<Message>) {
+    let name = whole.parts.first().map_or("", |part| part.name.as_str());
+    let end_of_own = whole.parts.get(1).map_or(u32::MAX, |part| part.lines_before);
+    let mut own = Vec::new();
+    let mut theirs: Vec<(usize, Message)> = Vec::new();
+    for mut message in messages {
+        let line = message.place.line;
+        if whole.parts.len() > 1 {
+            message.locate_in(&whole.parts, name, &whole.text);
+        }
+        if line <= end_of_own {
+            own.push(message);
+        } else {
+            let part = whole.parts.iter().rposition(|part| part.lines_before < line).unwrap_or(0);
+            theirs.push((part, message));
+        }
+    }
+    let mut on_line = Vec::new();
+    for (used, &first) in script.uses.iter().zip(whole.used_by(0)) {
+        // Everything this one uses, straight or through others.
+        let mut reached = vec![first];
+        let mut next = 0;
+        while let Some(&part) = reached.get(next) {
+            next += 1;
+            for &used in whole.used_by(part) {
+                if !reached.contains(&used) {
+                    reached.push(used);
+                }
+            }
+        }
+        let Some(word) = used.path.last() else { continue };
+        if let Some((_, message)) = theirs.iter().find(|(part, _)| reached.contains(part)) {
+            let file: Vec<&str> = used.path.iter().map(|word| word.text).collect();
+            on_line.push(refused_elsewhere(word.place, &file.join("/"), message));
+        }
+    }
+    (own, on_line)
+}
+
+/// A script read with every line that doesn't read set aside as a comment in turn, so the rest still gives its names, and
+/// the first refusal; the text itself when it all reads.
+fn set_aside(script_text: &str) -> (String, Option<Message>) {
+    let Err(first) = lohk::syntax::parser::parse(script_text) else { return (script_text.to_owned(), None) };
+    let mut salvaged = script_text.to_owned();
+    let mut line = first.place.line;
+    for _ in 0..64 {
+        if line == 0 {
+            break;
+        }
+        // A comment at the line's own depth, since a blank line can be one too many (D63).
+        let depth = text::lines(&salvaged).get(line as usize - 1).map_or(0, |written| text::indentation(written));
+        salvaged = replace_line(&salvaged, line - 1, &format!("{}// set aside", " ".repeat(depth as usize)));
+        match lohk::syntax::parser::parse(&salvaged) {
+            Ok(_) => return (salvaged, Some(first)),
+            Err(next) => line = next.place.line,
+        }
+    }
+    (String::new(), Some(first))
+}
+
+/// Something wrong in a file a script uses, marked on the script's own `uses` line, since that file isn't the one open here.
+fn refused_elsewhere(at: lohk::Place, file: &str, found: &Message) -> Message {
+    let what = found.what.clone().or_else(|| found.fix.as_ref().map(|fix| format!("it's written `{}`", fix.trim())));
+    Message::refused(at, format!("`{file}` is refused, so nothing that uses it runs")).with_why(format!(
+        "`{}`, line {}: {}",
+        found.file,
+        found.place.line,
+        what.unwrap_or_else(|| "it can't be read".to_owned())
+    ))
+}
+
 impl Analysis {
-    /// Reads and checks a script against its doors.
+    /// Reads and checks a script against its doors, on its own.
     #[must_use]
-    #[allow(clippy::too_many_lines)] // reading, checking, then each kind of name the script knows, in turn
     pub fn new(script_text: &str, doorset: &Doorset) -> Analysis {
+        let around =
+            Around { path: vec!["script".to_owned()], find: &|_| Err(FileProblem::Missing), is_used: &|| false };
+        Analysis::of(script_text, doorset, &around)
+    }
+
+    /// trace: D277. Reads and checks a script against its doors, with the files it uses.
+    #[must_use]
+    pub fn of(script_text: &str, doorset: &Doorset, around: &Around) -> Analysis {
         let mut analysis = Analysis { text: script_text.to_owned(), ..Analysis::default() };
-        // trace: D196. Spacing is put right on a copy, line by line, so one line's spacing never hides the rest.
+        let (checked, mut messages) = analysis.put_spacing_right(script_text);
+        analysis.add_doors_and_built_ins(doorset);
+        // A script half typed still gives its names, so suggestions and hover work; the marks are as it's written.
+        let (readable, broken) = set_aside(&checked);
+        analysis.read = broken.is_none();
+        let Ok(script) = lohk::syntax::parser::parse(&readable) else { return analysis };
+        analysis.blocks = blocks_of(&script);
+        if analysis.read {
+            analysis.end_notes =
+                script.end_notes.iter().map(|(line, note)| (line.saturating_sub(1), note.clone())).collect();
+        }
+        let (whole, elsewhere) = analysis.with_files(&readable, &script, around);
+        let mut inspection = inspect(&whole, doorset, false);
+        let not_used_at_top = |message: &Message| {
+            let written = text::lines(&readable).get(message.place.line.wrapping_sub(1) as usize).copied();
+            message.concern == Concern::NotUsedYet && written.is_some_and(|written| text::indentation(written) == 0)
+        };
+        // trace: D276. What another file can take out isn't refused for never being read here.
+        if inspection.messages.iter().any(not_used_at_top) && (around.is_used)() {
+            inspection = inspect(&whole, doorset, true);
+        }
+        if let Some(broken) = broken {
+            messages.push(broken);
+        } else if elsewhere.is_empty() {
+            let (own, theirs) = split_messages(inspection.messages, &whole, &script);
+            messages.extend(own);
+            messages.extend(theirs);
+        } else {
+            messages.extend(elsewhere);
+        }
+        analysis.messages = messages;
+        analysis.add_program(&inspection.program, None, &whole);
+        let line_count = u32::try_from(text::lines(script_text).len()).unwrap_or(u32::MAX);
+        analysis.changes =
+            changes_of(&inspection.program).into_iter().filter(|&(line, ..)| line < line_count).collect();
+        let in_uses = analysis.take_out(&script, &inspection.program, &whole);
+        analysis.find_uses(in_uses);
+        if !whole.used_by(0).is_empty() {
+            analysis.whole = Some(whole);
+        }
+        analysis
+    }
+
+    /// trace: D196. Spacing put right on a copy, line by line, so one line's spacing never hides the rest, with a message for
+    /// each.
+    fn put_spacing_right(&mut self, script_text: &str) -> (String, Vec<Message>) {
         let mut checked = script_text.to_owned();
-        let mut spacing_messages = Vec::new();
+        let mut messages = Vec::new();
         for _ in 0..512 {
             // The spacing of a `:`, and of a `{` after a name, is the parser's to check, since only it knows what they
             // are (D228, D262).
@@ -299,68 +464,131 @@ impl Analysis {
                 break;
             }
             if message.concern == Concern::Comma {
-                analysis.commas.push((number, message.place.column.saturating_sub(1)));
+                self.commas.push((number, message.place.column.saturating_sub(1)));
             } else {
-                analysis.spacing.push((number, fixed.clone()));
+                self.spacing.push((number, fixed.clone()));
             }
             checked = replace_line(&checked, number, &fixed);
-            spacing_messages.push(message);
+            messages.push(message);
         }
-        let script = match lohk::syntax::parser::parse(&checked) {
-            Ok(script) => script,
-            Err(message) => {
-                analysis.messages = spacing_messages;
-                let broken = message.place.line;
-                analysis.messages.push(message);
-                analysis.add_doors_and_built_ins(doorset);
-                // The rest of the script still gives its names, with each line that doesn't read set aside in turn,
-                // so suggestions and hover work while a line is half typed; the marks are the script's as written.
-                let mut salvaged = checked;
-                let mut line = broken;
-                for _ in 0..64 {
-                    if line == 0 {
+        (checked, messages)
+    }
+
+    /// trace: D277. The script with everything it uses, each file with what doesn't read in it set aside, and what a run would
+    /// refuse before it checks anything: a file that isn't there, a circle, or one that doesn't read.
+    fn with_files(&mut self, readable: &str, script: &Script, around: &Around) -> (WholeScript, Vec<Message>) {
+        let name = format!("{}.lohk", around.path.join("/"));
+        let exactly = |path: &[&str]| (around.find)(path).map(|(_, text)| text);
+        let mut refused = Vec::new();
+        if let Err(message) = WholeScript::read_as(around.path.clone(), &name, readable, Some(&exactly)) {
+            if message.file == name {
+                refused.push(message);
+            } else {
+                // Which of the files used it comes through: the first whose own files don't all read.
+                for used in &script.uses {
+                    let Some(last) = used.path.last() else { continue };
+                    let path: Vec<&str> = used.path.iter().map(|word| word.text).collect();
+                    let Ok(text) = exactly(&path) else { continue };
+                    let own: Vec<String> = path.iter().map(|word| (*word).to_owned()).collect();
+                    let file = path.join("/");
+                    if WholeScript::read_as(own, &format!("{file}.lohk"), &text, Some(&exactly)).is_err() {
+                        refused.push(refused_elsewhere(last.place, &file, &message));
                         break;
                     }
-                    // A comment at the line's own depth, since a blank line can be one too many (D63).
-                    let depth =
-                        text::lines(&salvaged).get(line as usize - 1).map_or(0, |written| text::indentation(written));
-                    salvaged =
-                        replace_line(&salvaged, line - 1, &format!("{}// set aside", " ".repeat(depth as usize)));
-                    match lohk::syntax::parser::parse(&salvaged) {
-                        Ok(script) => {
-                            analysis.blocks = blocks_of(&script);
-                            let description = &doorset.description;
-                            let inspection = lohk::check::inspect(
-                                &script,
-                                &description.doors,
-                                &description.types,
-                                &description.unit_groups,
-                            );
-                            analysis.add_program(&inspection.program);
-                            analysis.changes = changes_of(&inspection.program);
-                            break;
+                }
+                if refused.is_empty() {
+                    refused.push(message);
+                }
+            }
+        }
+        let forgiving = |path: &[&str]| Ok(exactly(path).map_or_else(|_| String::new(), |text| set_aside(&text).0));
+        let whole = WholeScript::read_as(around.path.clone(), &name, readable, Some(&forgiving))
+            // Files in a circle: each is only itself.
+            .or_else(|_| WholeScript::read_as(around.path.clone(), &name, readable, Some(&|_| Ok(String::new()))))
+            .unwrap_or_default();
+        for part in whole.parts.iter().skip(1) {
+            let path: Vec<&str> = part.path.iter().map(String::as_str).collect();
+            let (uri, text) = (around.find)(&path).unwrap_or_default();
+            self.files.push(OtherFile { uri, path: part.path.clone(), text });
+        }
+        (whole, refused)
+    }
+
+    /// trace: D276. What the script takes out of other files, with their types' fields, cases and methods, which come with a
+    /// value wherever it's from; and each word on the `uses` line, with what it names. Gives how many lines that takes.
+    fn take_out(&mut self, script: &Script, program: &Program, whole: &WholeScript) -> u32 {
+        let line_count = u32::try_from(text::lines(&self.text).len()).unwrap_or(u32::MAX);
+        let mut theirs: Vec<Vec<Definition>> = Vec::with_capacity(self.files.len());
+        for file in 0..self.files.len() {
+            let mut one = Analysis::default();
+            std::mem::swap(&mut one.files, &mut self.files);
+            one.add_program(program, Some(file), whole);
+            std::mem::swap(&mut one.files, &mut self.files);
+            theirs.push(one.definitions);
+        }
+        for definition in theirs.iter().flatten() {
+            if matches!(definition.kind, Kind::Field | Kind::Case | Kind::Method) {
+                self.definitions.push(definition.clone());
+            }
+        }
+        let mut lines_taken = 0;
+        let as_use = |word: &lohk::syntax::tree::Word, definition: usize| Use {
+            line: word.place.line.saturating_sub(1),
+            start: word.place.column.saturating_sub(1),
+            length: u32::try_from(word.text.chars().count()).unwrap_or(0),
+            definition,
+        };
+        for (used, &part) in script.uses.iter().zip(whole.used_by(0)) {
+            let Some(file) = part.checked_sub(1).filter(|&file| file < self.files.len()) else { continue };
+            if let Some(word) = used.path.last() {
+                self.definitions.push(Definition {
+                    name: self.files.get(file).map_or_else(String::new, |file| file.path.join("/")),
+                    kind: Kind::File,
+                    type_text: None,
+                    spot: Some(Spot { in_description: false, file: Some(file), line: 0, start: 0, length: 0 }),
+                    first_line: None,
+                    note: None,
+                    can_pause: false,
+                    owner: None,
+                    reach: None,
+                    labels: Vec::new(),
+                    original: None,
+                });
+                self.uses.push(as_use(word, self.definitions.len() - 1));
+            }
+            for taken in &used.taken {
+                let here = taken.here();
+                lines_taken = lines_taken.max(here.place.line);
+                let prefix = format!("{}.", taken.name.text);
+                for definition in theirs.get(file).into_iter().flatten() {
+                    // A word brings its narrowings (D43).
+                    let narrowing =
+                        definition.name.strip_prefix(&prefix).filter(|_| definition.kind == Kind::Narrowing);
+                    let own = matches!(
+                        definition.kind,
+                        Kind::Variable | Kind::MutVariable | Kind::Procedure | Kind::Record | Kind::OneOf
+                    ) && definition.name == taken.name.text;
+                    if !own && narrowing.is_none() {
+                        continue;
+                    }
+                    let name = narrowing.map_or_else(|| here.text.to_owned(), |rest| format!("{}.{rest}", here.text));
+                    self.definitions.push(Definition {
+                        original: (name != definition.name).then(|| definition.name.clone()),
+                        name,
+                        reach: definition.kind.is_name().then_some((0, line_count)),
+                        ..definition.clone()
+                    });
+                    if own {
+                        let index = self.definitions.len() - 1;
+                        self.uses.push(as_use(&taken.name, index));
+                        if let Some(alias) = &taken.alias {
+                            self.uses.push(as_use(alias, index));
                         }
-                        Err(next) => line = next.place.line,
                     }
                 }
-                analysis.find_uses();
-                return analysis;
             }
-        };
-        analysis.read = true;
-        analysis.blocks = blocks_of(&script);
-        analysis.end_notes =
-            script.end_notes.iter().map(|(line, note)| (line.saturating_sub(1), note.clone())).collect();
-        let description = &doorset.description;
-        let inspection =
-            lohk::check::inspect(&script, &description.doors, &description.types, &description.unit_groups);
-        analysis.messages = spacing_messages;
-        analysis.messages.extend(inspection.messages);
-        analysis.add_doors_and_built_ins(doorset);
-        analysis.add_program(&inspection.program);
-        analysis.changes = changes_of(&inspection.program);
-        analysis.find_uses();
-        analysis
+        }
+        lines_taken
     }
 
     fn add_doors_and_built_ins(&mut self, doorset: &Doorset) {
@@ -380,6 +608,7 @@ impl Analysis {
                 owner: None,
                 reach: None,
                 labels: Vec::new(),
+                original: None,
             });
         }
         for host_type in &doorset.description.types {
@@ -397,6 +626,7 @@ impl Analysis {
             let start = u32::try_from(written.get(..start)?.chars().count()).ok()?;
             Some(Spot {
                 in_description: true,
+                file: None,
                 line,
                 start,
                 length: u32::try_from(door.name.chars().count()).unwrap_or(0),
@@ -413,6 +643,7 @@ impl Analysis {
             owner: None,
             reach: None,
             labels: door.parameters.iter().map(|parameter| parameter.label.clone()).collect(),
+            original: None,
         });
     }
 
@@ -426,7 +657,13 @@ impl Analysis {
             description.lines.iter().find(|(written, _)| written == name).map(|(_, line)| line.saturating_sub(1));
         let spot = line.and_then(|line| {
             let start = find_word(lines.get(line as usize)?, name, 0)?;
-            Some(Spot { in_description: true, line, start, length: u32::try_from(name.chars().count()).unwrap_or(0) })
+            Some(Spot {
+                in_description: true,
+                file: None,
+                line,
+                start,
+                length: u32::try_from(name.chars().count()).unwrap_or(0),
+            })
         });
         self.definitions.push(Definition {
             name: name.clone(),
@@ -439,6 +676,7 @@ impl Analysis {
             owner: None,
             reach: None,
             labels: Vec::new(),
+            original: None,
         });
         let members: Vec<(&String, Option<String>, Kind)> = match host_type {
             HostType::Record { fields, .. } => fields
@@ -457,6 +695,7 @@ impl Analysis {
                     .find(|(_, text)| text.trim_start().starts_with(member.as_str()))?;
                 Some(Spot {
                     in_description: true,
+                    file: None,
                     line: u32::try_from(offset).ok()?,
                     start: text::indentation(written),
                     length: u32::try_from(member.chars().count()).unwrap_or(0),
@@ -473,26 +712,35 @@ impl Analysis {
                 owner: Some(name.clone()),
                 reach: None,
                 labels: Vec::new(),
+                original: None,
             });
         }
     }
 
     #[allow(clippy::too_many_lines)] // each kind of name the checked program has, in turn
-    fn add_program(&mut self, program: &Program) {
-        let source = self.text.clone();
+    fn add_program(&mut self, program: &Program, part: Option<usize>, whole: &WholeScript) {
+        let source = part.map_or_else(
+            || self.text.clone(),
+            |file| self.files.get(file).map_or_else(String::new, |file| file.text.clone()),
+        );
         let lines = text::lines(&source);
         let line_count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
+        // trace: D277. A place is a line of the whole script's text, so each file has its own stretch of them.
+        let before = whole.parts.get(part.map_or(0, |file| file + 1)).map_or(0, |part| part.lines_before);
+        let after = whole.parts.get(part.map_or(1, |file| file + 2)).map_or(u32::MAX, |part| part.lines_before);
+        let own_line = |line: u32| (before < line && line <= after).then(|| line - before - 1);
         for procedure in &program.procedures {
             if procedure.instance_of.is_some() || procedure.requirement.is_some() {
                 continue;
             }
-            let line = procedure.place.line.saturating_sub(1);
+            let Some(line) = own_line(procedure.place.line) else { continue };
             let written = lines.get(line as usize).copied().unwrap_or("");
             let last = procedure.name.rsplit('.').next().unwrap_or(&procedure.name);
             let start = written.find(procedure.name.as_str()).or_else(|| written.find(last));
             let spot = start.and_then(|start| {
                 Some(Spot {
                     in_description: false,
+                    file: part,
                     line,
                     start: u32::try_from(written.get(..start)?.chars().count()).ok()?,
                     length: u32::try_from(if written.contains(procedure.name.as_str()) {
@@ -531,18 +779,13 @@ impl Analysis {
                 owner,
                 reach: None,
                 labels: procedure.labels.clone(),
+                original: None,
             });
         }
-        for record in &program.types.records {
-            if self.definitions.iter().any(|known| known.name == record.name && known.kind == Kind::Record) {
-                continue;
-            }
-            let found = lines.iter().position(|line| {
-                line.strip_prefix("record ")
-                    .is_some_and(|rest| rest.split([' ', '\n', '<']).next() == Some(record.name.as_str()))
-            });
-            let Some(line) = found.and_then(|line| u32::try_from(line).ok()) else { continue };
-            self.push_declared_type(&lines, line, &record.name, Kind::Record);
+        for &(_, index, line) in program.type_lines.iter().filter(|(is_record, ..)| *is_record) {
+            let Some(record) = program.types.records.get(index as usize) else { continue };
+            let Some(line) = own_line(line) else { continue };
+            self.push_declared_type(&lines, (part, line), &record.name, Kind::Record);
             for (field, field_type) in &record.fields {
                 let spot = (line as usize + 1..lines.len())
                     .take_while(|&index| {
@@ -554,6 +797,7 @@ impl Analysis {
                     .and_then(|index| {
                         Some(Spot {
                             in_description: false,
+                            file: part,
                             line: u32::try_from(index).ok()?,
                             start: text::indentation(lines.get(index)?),
                             length: u32::try_from(field.chars().count()).ok()?,
@@ -570,19 +814,14 @@ impl Analysis {
                     owner: Some(record.name.clone()),
                     reach: None,
                     labels: Vec::new(),
+                    original: None,
                 });
             }
         }
-        for one_of in &program.types.one_ofs {
-            if self.definitions.iter().any(|known| known.name == one_of.name && known.kind == Kind::OneOf) {
-                continue;
-            }
-            let found = lines.iter().position(|line| {
-                line.strip_prefix("one_of ")
-                    .is_some_and(|rest| rest.split([' ', '<']).next() == Some(one_of.name.as_str()))
-            });
-            let Some(line) = found.and_then(|line| u32::try_from(line).ok()) else { continue };
-            self.push_declared_type(&lines, line, &one_of.name, Kind::OneOf);
+        for &(_, index, line) in program.type_lines.iter().filter(|(is_record, ..)| !*is_record) {
+            let Some(one_of) = program.types.one_ofs.get(index as usize) else { continue };
+            let Some(line) = own_line(line) else { continue };
+            self.push_declared_type(&lines, (part, line), &one_of.name, Kind::OneOf);
             for case in &one_of.cases {
                 let spot = (line as usize + 1..lines.len())
                     .take_while(|&index| {
@@ -597,6 +836,7 @@ impl Analysis {
                     .and_then(|index| {
                         Some(Spot {
                             in_description: false,
+                            file: part,
                             line: u32::try_from(index).ok()?,
                             start: text::indentation(lines.get(index)?),
                             length: u32::try_from(case.name.chars().count()).ok()?,
@@ -613,14 +853,17 @@ impl Analysis {
                     owner: Some(one_of.name.clone()),
                     reach: None,
                     labels: Vec::new(),
+                    original: None,
                 });
             }
         }
         for variable in &program.variables {
-            if variable.place.line == 0 || !variable.name.starts_with(|first: char| first.is_ascii_lowercase()) {
+            let Some(line) = own_line(variable.place.line) else { continue };
+            if !variable.name.starts_with(|first: char| first.is_ascii_lowercase())
+                || (part.is_some() && !variable.top_level)
+            {
                 continue;
             }
-            let line = variable.place.line - 1;
             let kind = match variable.kind {
                 VariableKind::Named if variable.mutable => Kind::MutVariable,
                 VariableKind::Named => Kind::Variable,
@@ -649,6 +892,7 @@ impl Analysis {
                 type_text: Some(program.types.written(variable.type_id)),
                 spot: Some(Spot {
                     in_description: false,
+                    file: part,
                     line,
                     start: variable.place.column.saturating_sub(1),
                     length: variable.place.width,
@@ -659,6 +903,7 @@ impl Analysis {
                 owner: None,
                 reach: Some(reach),
                 labels: Vec::new(),
+                original: None,
             });
             if making {
                 self.makings.push((line, self.definitions.len() - 1));
@@ -666,7 +911,7 @@ impl Analysis {
         }
     }
 
-    fn push_declared_type(&mut self, lines: &[&str], line: u32, name: &str, kind: Kind) {
+    fn push_declared_type(&mut self, lines: &[&str], (part, line): (Option<usize>, u32), name: &str, kind: Kind) {
         let written = lines.get(line as usize).copied().unwrap_or("");
         let start = find_word(written, name, 0).unwrap_or(0);
         self.definitions.push(Definition {
@@ -675,6 +920,7 @@ impl Analysis {
             type_text: None,
             spot: Some(Spot {
                 in_description: false,
+                file: part,
                 line,
                 start,
                 length: u32::try_from(name.chars().count()).unwrap_or(0),
@@ -685,6 +931,7 @@ impl Analysis {
             owner: None,
             reach: None,
             labels: Vec::new(),
+            original: None,
         });
     }
 
@@ -719,6 +966,12 @@ impl Analysis {
     /// A member, `owner.member`, of a record or `one_of`: a field, a method or a case.
     fn member_of(&self, owner: &str, member: &str) -> Option<usize> {
         let base = owner.split(['<', '[']).next().unwrap_or(owner);
+        // A type taken out of another file under another name has its members under the one it's made with.
+        let base = self
+            .definitions
+            .iter()
+            .find(|definition| matches!(definition.kind, Kind::Record | Kind::OneOf) && definition.name == base)
+            .map_or(base, Definition::own_name);
         self.definitions.iter().position(|definition| {
             matches!(definition.kind, Kind::Field | Kind::Case | Kind::Method)
                 && definition.name == member
@@ -726,15 +979,18 @@ impl Analysis {
         })
     }
 
-    /// Finds every word in the script that names something it knows.
-    fn find_uses(&mut self) {
+    /// Finds every word in the script that names something it knows, after the `uses` line's `in_uses` lines, whose words are
+    /// found already.
+    #[allow(clippy::too_many_lines)] // one pass over a line's words, each way a word can name something in turn
+    fn find_uses(&mut self, in_uses: u32) {
         let source = self.text.clone();
         let lines = text::lines(&source);
-        let mut uses = Vec::new();
-        for (number, line) in lines.iter().enumerate() {
+        let mut uses = std::mem::take(&mut self.uses);
+        for (number, line) in lines.iter().enumerate().skip(in_uses as usize) {
             let number = u32::try_from(number).unwrap_or(u32::MAX);
             let spans = text::scan(line);
             let mut index = 0;
+            let mut last_owner: Option<String> = None;
             while index < spans.len() {
                 let Some(&span) = spans.get(index) else { break };
                 index += 1;
@@ -754,6 +1010,27 @@ impl Analysis {
                 if after_mark {
                     continue;
                 }
+                // trace: D233. After `|>`, a method: of the type of the value before it where that's a name or a part of
+                // one, and otherwise the only method of that name.
+                let piped = index >= 2
+                    && spans.get(index - 2).is_some_and(|before| text::piece_text(line, *before).ends_with('>'))
+                    && line.chars().skip(span.start.saturating_sub(3) as usize).take(3).eq("|> ".chars());
+                if piped {
+                    let mut methods = self
+                        .definitions
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, definition)| definition.kind == Kind::Method && definition.name == word)
+                        .map(|(found, _)| found);
+                    let before = spans.get(index.wrapping_sub(4)).filter(|before| before.piece == Piece::Word);
+                    let known = before.and(last_owner.as_deref()).and_then(|owner| self.member_of(owner, &word));
+                    let found = known.or_else(|| methods.next().filter(|_| methods.next().is_none()));
+                    if let Some(definition) = found {
+                        uses.push(Use { line: number, start: span.start, length: span.length, definition });
+                        last_owner = None;
+                        continue;
+                    }
+                }
                 // trace: D263. A value's parts, one after another, as `goblin'spot'x`: each a field of the one before.
                 let mut owner = self.type_of_word(&word, number);
                 let mut part = index;
@@ -769,6 +1046,7 @@ impl Analysis {
                     owner = self.definitions.get(member).and_then(|found| found.type_text.clone());
                     part += 2;
                 }
+                last_owner.clone_from(&owner);
                 // The longest dotted path that names a procedure or door, as `show_msg.same_line` (D13).
                 let mut path = word.clone();
                 let mut end = index;
@@ -821,7 +1099,7 @@ impl Analysis {
         // A definition's own place is a use of it too, for finding every use and renaming (D201).
         for (definition, found) in self.definitions.iter().enumerate() {
             if let Some(spot) = found.spot
-                && !spot.in_description
+                && spot.is_own()
                 && !uses.iter().any(|known: &Use| known.line == spot.line && known.start == spot.start)
             {
                 uses.push(Use { line: spot.line, start: spot.start, length: spot.length, definition });
@@ -889,9 +1167,9 @@ impl Analysis {
             .filter(|found| {
                 self.definitions.get(found.definition).is_some_and(|definition| {
                     definition.can_pause
-                        && definition.spot.is_none_or(|spot| {
-                            spot.in_description || spot.line != found.line || spot.start != found.start
-                        })
+                        && definition
+                            .spot
+                            .is_none_or(|spot| !spot.is_own() || spot.line != found.line || spot.start != found.start)
                 })
             })
             .map(|found| found.line)

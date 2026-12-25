@@ -62,6 +62,11 @@ typedef struct {
  * LOHK_FAILED with result->as.integer the place of its failure in the list it was opened with, counting from 0. */
 typedef lohk_status (*lohk_door_function)(void *host_data, const lohk_arg *args, size_t count, lohk_arg *result);
 
+/* A script's `uses` line (D276): gives the text of the file at `path`, its folders and its own name counted from the top
+ * folder, as "mobs/goblin" for mobs/goblin.lohk. LOHK_OK with text->kind LOHK_TEXT and a value from lohk_value_text, which
+ * becomes Lohk's; LOHK_FAILED when there's no such file; LOHK_REFUSED when a file and a folder both have that name. */
+typedef lohk_status (*lohk_file_function)(void *host_data, const char *path, lohk_arg *text);
+
 /* ---- doors ---- */
 lohk_doors *lohk_doors_new(void);
 void lohk_doors_free(lohk_doors *doors);
@@ -77,6 +82,11 @@ lohk_status lohk_doors_note(lohk_doors *doors, const char *name, const char *not
  * names, counted from the file's folder with `*` for any name, as "*.lohk" inside "enemies". An editor reads it. */
 lohk_status lohk_doors_write_description(const lohk_doors *doors, const char *path, const char *const *scripts,
                                        size_t count);
+/* D276, D281: the files a script uses. Lohk opens no file itself, so without one of these a script that uses another is
+ * refused. `function` is asked for each file every time such a script is loaded or built; `folder` is the top folder
+ * of a game whose scripts are files on disk, and nothing outside it can be named. */
+lohk_status lohk_doors_open_files(lohk_doors *doors, lohk_file_function function, void *host_data);
+lohk_status lohk_doors_open_folder(lohk_doors *doors, const char *folder);
 /* D169: every .lohkc file loaded with these doors must be signed with the secret key matching this ML-DSA-44 public
  * key, as `lohk keygen` makes it (1312 bytes). A file that isn't is refused. */
 lohk_status lohk_doors_require_signature(lohk_doors *doors, const uint8_t *public_key, size_t length);

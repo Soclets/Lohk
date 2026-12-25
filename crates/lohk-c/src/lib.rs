@@ -18,7 +18,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use lohk::decimal::{Decimal, HugeDecimal};
 use lohk::vm::machine::DoorAnswer;
-use lohk::{Argument, Called, Doors, Error, HostType, Limits, Message, MessageKind, Script, TaskId, Value};
+use lohk::{
+    Argument, Called, Doors, Error, FileProblem, HostType, Limits, Message, MessageKind, Script, TaskId, Value,
+};
 
 // ---- what crosses ----
 
@@ -75,6 +77,9 @@ pub type lohk_value = lohk_handle;
 /// `lohk_door_function`.
 pub type lohk_door_function =
     Option<unsafe extern "C" fn(*mut c_void, *const lohk_arg, usize, *mut lohk_arg) -> lohk_status>;
+
+/// `lohk_file_function`.
+pub type lohk_file_function = Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut lohk_arg) -> lohk_status>;
 
 // ---- handles ----
 
@@ -730,6 +735,77 @@ pub unsafe extern "C" fn lohk_doors_add(
             }
             None => not_a_handle("lohk_doors_add", "doors"),
         }
+    })
+}
+
+/// Sets what a set of doors does for the files a script uses.
+fn open_files_with(
+    function: &str,
+    doors: *mut lohk_doors,
+    open: impl FnOnce(&mut Doors) -> Result<(), Message>,
+) -> lohk_status {
+    match DOORS.with(|table| table.borrow_mut().get_mut(number_of(doors)).map(open)) {
+        Some(Ok(())) => LOHK_OK,
+        Some(Err(message)) => {
+            say(&message);
+            LOHK_REFUSED
+        }
+        None => not_a_handle(function, "doors"),
+    }
+}
+
+/// `lohk_doors_open_files` (D276, D281).
+///
+/// # Safety
+///
+/// `function` follows the header's rules for one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lohk_doors_open_files(
+    doors: *mut lohk_doors,
+    function: lohk_file_function,
+    host_data: *mut c_void,
+) -> lohk_status {
+    guarded(|| {
+        const OPEN: &str = "lohk_doors_open_files";
+        let Some(function) = function else { return mistake("`lohk_doors_open_files`: `function` is null") };
+        let data = HostData(host_data);
+        let files = move |path: &[&str]| {
+            let data = &data;
+            let Some(name) = path.last() else { return Err(FileProblem::Missing) };
+            let Ok(written) = CString::new(path.join("/")) else { return Err(FileProblem::Missing) };
+            let mut result = plain(NOTHING, 0);
+            // SAFETY: the host opened this with this function, promising it takes these: the host's data, a NUL-ended
+            // path valid for the call, and where to write its result.
+            match unsafe { function(data.0, written.as_ptr(), &raw mut result) } {
+                LOHK_OK => match receive(result, true) {
+                    Ok(Value::Text(text)) => Ok(text),
+                    Ok(_) => Err(FileProblem::Unreadable("the game gave something that isn't a text".to_owned())),
+                    Err(why) => Err(FileProblem::Unreadable(format!("the game gave {why}"))),
+                },
+                LOHK_FAILED => Err(FileProblem::Missing),
+                LOHK_REFUSED => Err(FileProblem::FileAndFolder((*name).to_owned())),
+                other => Err(FileProblem::Unreadable(format!("the game gave the status {other}"))),
+            }
+        };
+        open_files_with(OPEN, doors, |doors| doors.open_files(files))
+    })
+}
+
+/// `lohk_doors_open_folder` (D276, D281).
+///
+/// # Safety
+///
+/// `folder` is a NUL-ended string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lohk_doors_open_folder(doors: *mut lohk_doors, folder: *const c_char) -> lohk_status {
+    guarded(|| {
+        const OPEN: &str = "lohk_doors_open_folder";
+        // SAFETY: the header's rule for the pointer.
+        let folder = match unsafe { text_in(OPEN, "folder", folder) } {
+            Ok(folder) => folder,
+            Err(status) => return status,
+        };
+        open_files_with(OPEN, doors, |doors| doors.open_folder(folder))
     })
 }
 

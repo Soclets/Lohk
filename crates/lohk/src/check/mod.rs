@@ -4,6 +4,8 @@
 mod calls;
 pub mod cursor;
 mod expressions;
+mod files;
+pub use files::ScriptFile;
 mod finish;
 mod generics;
 pub use generics::lent_places;
@@ -164,24 +166,41 @@ pub(crate) struct Checker<'a> {
     /// Top-level names made with no `mut` from a value written out plainly, which are known while loading (D103,
     /// D104), and the top-level names made with `mut`, which aren't.
     // Names are the script's own, borrowed, as keys too (D140).
-    plain_names: Names<'a, &'a syntax::Expression<'a>>,
+    plain_names: Names<'a, files::Plain<'a>>,
     changing_names: Names<'a, ()>,
     /// The handler groups, by name (D110).
-    handler_groups: Names<'a, &'a syntax::HandlerGroup<'a>>,
+    handler_groups: Names<'a, files::GroupIn<'a>>,
     /// The handlers whose cases are being checked where they're used, so that one can't use itself.
     handlers_in_use: Vec<String>,
+    /// Each procedure a handler group lists in its `handles`, whatever the files that use them call it (D259, D276).
+    handled: Vec<(&'a syntax::HandlerGroup<'a>, ProcedureId)>,
     /// Their names.
     host_type_names: Names<'a, ()>,
     /// The `\\` type notes written so far, each with its name and where it is, checked at the end (D208).
     type_notes: Vec<(VariableId, String, Place)>,
-    /// The script as it's written, for fixes that show a whole line put right.
-    script: &'a syntax::Script<'a>,
-    /// Each door's types in the script's terms, worked out the first time the door is used.
+    /// The script's files, the ones a file uses before it, and the one the host loads last (D277, D280).
+    files: &'a [ScriptFile<'a>],
+    /// The file being checked, whose names the tables here hold, and the other files' tables, and what each file makes. A
+    /// script in one file leaves these empty.
+    file: usize,
+    file_names: Vec<files::FileNames<'a>>,
+    made_names: Vec<files::MadeNames<'a>>,
+    /// Which file each procedure is in.
+    procedure_files: Vec<usize>,
+    /// What this file takes out of others, by its name here (D276).
+    taken: Names<'a, files::TakenFrom<'a>>,
+    /// The unit groups and requirements this file sees, by their names here, in a script in several files; a script in one
+    /// sees every one. And the prefixes it has, by their groups (D273).
+    unit_groups: Vec<(std::borrow::Cow<'a, str>, u16)>,
+    requirements: Vec<(&'a str, u32)>,
+    prefixes: Vec<(&'a str, Vec<(String, types::Size)>)>,
+    /// How deep the plain value being worked out is in top-level names, each standing for its own value (D104).
+    plain_depth: u32,
     messages: Vec<Message>,
-    /// Each record's `defaults` line, by the record's name (D282).
-    record_defaults: HashMap<&'a str, &'a [syntax::DefaultDeclaration<'a>]>,
-    /// The defaults being worked out, each a record's name and a field, so one that needs itself is found.
-    defaults_open: Vec<(&'a str, &'a str)>,
+    /// Each record's `defaults` line, by the record's number, and the file it's in (D282).
+    record_defaults: HashMap<u32, (&'a syntax::RecordDeclaration<'a>, usize)>,
+    /// The defaults being worked out, each a record's number and a field, so one that needs itself is found.
+    defaults_open: Vec<(u32, &'a str)>,
     /// The `.` and `'` already refused for being the other one, each refused once (D263).
     marks_refused: Vec<Place>,
     program: Program,
@@ -248,12 +267,30 @@ pub fn check(
     host_types: &[HostType],
     host_units: &[HostUnitGroup],
 ) -> Result<Program, Vec<Message>> {
-    let mut inspected = inspect(script, doors, host_types, host_units);
+    passed(inspect(script, doors, host_types, host_units))
+}
+
+/// The checked program, or every message when it was refused.
+fn passed(mut inspected: Inspection) -> Result<Program, Vec<Message>> {
     // trace: D236. A name never used, or never changed, is only sure once nothing else is refused, so those wait.
     if inspected.messages.iter().any(|message| message.concern != crate::message::Concern::NotUsedYet) {
         inspected.messages.retain(|message| message.concern != crate::message::Concern::NotUsedYet);
     }
     if inspected.messages.is_empty() { Ok(inspected.program) } else { Err(inspected.messages) }
+}
+
+/// Checks a script in several files, as [`check`] does a script in one.
+///
+/// # Errors
+///
+/// As [`check`].
+pub fn check_files(
+    files: &[ScriptFile],
+    doors: &[DoorSignature],
+    host_types: &[HostType],
+    host_units: &[HostUnitGroup],
+) -> Result<Program, Vec<Message>> {
+    passed(inspect_files(files, doors, host_types, host_units))
 }
 
 /// What checking a script found, for an editor (D194, D195, D199): every message, and the checked program as far as
@@ -277,6 +314,19 @@ pub fn inspect(
     host_types: &[HostType],
     host_units: &[HostUnitGroup],
 ) -> Inspection {
+    let file = ScriptFile { tree: script, name: String::new(), used: Vec::new(), taken_from: false };
+    inspect_files(std::slice::from_ref(&file), doors, host_types, host_units)
+}
+
+/// trace: D277, D280. Checks a script in several files as [`inspect`] does a script in one: the files each one uses come
+/// before it, and the one the host loads is last.
+#[must_use]
+pub fn inspect_files(
+    files: &[ScriptFile],
+    doors: &[DoorSignature],
+    host_types: &[HostType],
+    host_units: &[HostUnitGroup],
+) -> Inspection {
     let mut spare = SPARE_TABLES.with(|spare| std::mem::take(&mut *spare.borrow_mut()));
     let mut checker = Checker {
         doors,
@@ -288,7 +338,17 @@ pub fn inspect(
         changing_names: Names::default(),
         handler_groups: Names::default(),
         handlers_in_use: Vec::new(),
-        script,
+        handled: Vec::new(),
+        files,
+        file: 0,
+        file_names: Vec::new(),
+        made_names: Vec::new(),
+        procedure_files: Vec::new(),
+        taken: Names::default(),
+        unit_groups: Vec::new(),
+        requirements: Vec::new(),
+        prefixes: Vec::new(),
+        plain_depth: 0,
         messages: Vec::new(),
         record_defaults: HashMap::new(),
         defaults_open: Vec::new(),
@@ -330,23 +390,25 @@ pub fn inspect(
         cursor_labels: None,
         cursor_call: None,
     };
-    checker.run(script);
+    checker.run();
     // The tables are emptied and kept for the next script this thread checks, when they're not too big to keep.
     spare.made = keep_set(std::mem::take(&mut checker.made));
     SPARE_TABLES.with(|kept| *kept.borrow_mut() = spare);
     // Refusals first, in the script's order; one mistake's knock-on stops are still shown (Unio D54).
-    checker.messages.sort_by_key(|message| (message.place.line, message.place.column));
-    checker.messages.dedup();
+    let mut messages = std::mem::take(&mut checker.messages);
+    messages
+        .sort_by_key(|message| (checker.file_of_line(message.place.line), message.place.line, message.place.column));
+    messages.dedup();
     // trace: D194. A line holding only the cursor where only a block's closers can stand.
     let cursor = checker.cursor.take().or_else(|| {
-        script.cursor_closers.clone().map(|words| cursor::CursorPlace {
+        files.last()?.tree.cursor_closers.clone().map(|words| cursor::CursorPlace {
             kind: cursor::CursorKind::Words(words),
             wanted: None,
             names: Vec::new(),
             call: None,
         })
     });
-    Inspection { messages: checker.messages, program: checker.program, cursor }
+    Inspection { messages, program: checker.program, cursor }
 }
 
 /// The failures Lohk's own operations give (D32, D73, D101, D126, Unio D95).
@@ -370,6 +432,10 @@ fn find_failure(
         table.get(name).copied()
     }
 }
+
+/// How many top-level variables a plain value may be made of, one inside another: past it, working one out could take more
+/// of the host's stack than it has (Building rule 1).
+const DEEPEST_PLAIN: u32 = 64;
 
 /// The most entries a table may have room for and still be kept for the next script, and the most scope tables kept.
 const SPARE_LIMIT: usize = 64;
@@ -441,7 +507,72 @@ impl<'a> Checker<'a> {
 
     // ---- the whole script ----
 
-    fn run(&mut self, script: &'a syntax::Script<'a>) {
+    fn run(&mut self) {
+        self.declare_host_types();
+        self.declare_host_units();
+        let files = self.files;
+        let several = self.in_several_files();
+        if several || files.iter().any(|file| file.taken_from) {
+            self.open_files();
+        }
+        for (index, file) in files.iter().enumerate() {
+            self.enter(index);
+            if several {
+                self.take_out();
+            }
+            self.declare_file(file.tree);
+        }
+        let mut top_level = Vec::new();
+        let mut scopes = Vec::with_capacity(files.len());
+        for (index, file) in files.iter().enumerate() {
+            self.enter(index);
+            if several {
+                let taken = self.taken_variables();
+                self.context.scopes.push(taken);
+            }
+            self.context.open_scope();
+            self.top_level(file.tree, &mut top_level);
+            if several {
+                scopes.push(self.context.scopes.pop().unwrap_or_default());
+                self.context.scopes.clear();
+            }
+        }
+        // Procedures the top level never calls are still checked: the host may call them (D4).
+        for index in 0..self.procedure_state.len() {
+            self.ensure_checked(ProcedureId(u32::try_from(index).unwrap_or(u32::MAX)));
+        }
+        self.every_procedure_checked = true;
+        self.solve();
+        self.check_type_notes();
+        self.fix_wrong_makings();
+        if several {
+            for (index, scope) in scopes.iter().enumerate() {
+                self.enter(index);
+                self.check_unused_at_top(scope);
+            }
+        } else {
+            let scope = self.context.scopes.pop().unwrap_or_default();
+            self.check_unused_at_top(&scope);
+            self.context.keep_scope(scope);
+        }
+        self.program.top_level = top_level;
+        self.program.callable = self.callable();
+        if several {
+            self.program.lines_before = files.iter().map(|file| file.tree.lines_before).collect();
+        }
+        if self.messages.is_empty() {
+            self.finish();
+        }
+        // trace: D161
+        if self.messages.is_empty()
+            && let Err(found) = generics::make_instances(&mut self.program)
+        {
+            self.messages.extend(found);
+        }
+    }
+
+    /// Everything one file's top level declares, before any of it is checked, so a line can use what's made further down.
+    fn declare_file(&mut self, script: &'a syntax::Script<'a>) {
         self.collect_plain_names(script);
         self.declare_globals(script);
         self.declare_unit_groups(script);
@@ -450,8 +581,10 @@ impl<'a> Checker<'a> {
         self.declare_requirements(script);
         self.declare_procedures(script);
         self.declare_handler_groups(script);
-        self.context.open_scope();
-        let mut top_level = Vec::new();
+    }
+
+    /// One file's top level, statement by statement, onto the ones of the files that run before it (D280).
+    fn top_level(&mut self, script: &'a syntax::Script<'a>, top_level: &mut Block) {
         let mut left: Option<(Place, Leaving)> = None;
         for item in &script.items {
             if let syntax::Item::Statement(statement) = item {
@@ -467,27 +600,22 @@ impl<'a> Checker<'a> {
                 self.top_level_position += 1;
             }
         }
-        // Procedures the top level never calls are still checked: the host may call them (D4).
-        for index in 0..self.procedure_state.len() {
-            self.ensure_checked(ProcedureId(u32::try_from(index).unwrap_or(u32::MAX)));
+    }
+
+    /// trace: D2, D135, D278. A file's own top-level names never used or never changed. One that another file can take out
+    /// isn't refused for never being read here.
+    fn check_unused_at_top(&mut self, scope: &Names<'a, VariableId>) {
+        if self.this_file().is_some_and(|file| file.taken_from) {
+            let own = self.made_names.get(self.file).map_or_else(Vec::new, |made| {
+                made.iter().filter(|(_, (_, private))| !private).map(|(name, _)| *name).collect::<Vec<_>>()
+            });
+            for name in own {
+                if let Some(&variable) = scope.get(name) {
+                    self.mark_read(variable);
+                }
+            }
         }
-        self.every_procedure_checked = true;
-        self.solve();
-        self.check_type_notes();
-        self.fix_wrong_makings();
-        let scope = self.context.scopes.pop().unwrap_or_default();
-        self.check_unused(&scope);
-        self.context.keep_scope(scope);
-        self.program.top_level = top_level;
-        if self.messages.is_empty() {
-            self.finish();
-        }
-        // trace: D161
-        if self.messages.is_empty()
-            && let Err(found) = generics::make_instances(&mut self.program)
-        {
-            self.messages.extend(found);
-        }
+        self.check_unused(scope);
     }
 
     // ---- declarations ----
@@ -550,7 +678,6 @@ impl<'a> Checker<'a> {
     }
 
     fn declare_types(&mut self, script: &'a syntax::Script<'a>) {
-        self.declare_host_types();
         let mut records = Vec::new();
         let mut one_ofs = Vec::new();
         for item in &script.items {
@@ -592,6 +719,7 @@ impl<'a> Checker<'a> {
                         fields: Vec::new(),
                         generic: None,
                     });
+                    self.program.type_lines.push((true, index, name.place.line));
                     self.record_names.insert(name.text, index);
                     records.push((index, record));
                 }
@@ -602,6 +730,7 @@ impl<'a> Checker<'a> {
                         cases: Vec::new(),
                         generic: None,
                     });
+                    self.program.type_lines.push((false, index, name.place.line));
                     self.one_of_names.insert(name.text, index);
                     one_ofs.push((index, one_of));
                 }
@@ -690,7 +819,7 @@ impl<'a> Checker<'a> {
             }
             let name = record.name.text;
             let Some(&index) = self.record_names.get(name) else { continue };
-            self.record_defaults.insert(name, &record.defaults);
+            self.record_defaults.insert(index, (record, self.file));
             let known = self.program.types.records.get(index as usize).cloned();
             let Some(known) = known else { continue };
             for (position, default) in record.defaults.iter().enumerate() {
@@ -703,32 +832,29 @@ impl<'a> Checker<'a> {
                     self.refuse(default.label.place, format!("`{field}` isn't one of `{name}`'s fields"));
                     continue;
                 };
-                self.field_default(name, field, *field_type, None);
+                self.field_default(index, field, *field_type, None);
             }
         }
     }
 
     /// trace: D282. What a record's field takes where it's left out, at `place` when the record is made there; nothing where
     /// it has no default.
-    fn field_default(
-        &mut self,
-        record: &'a str,
-        field: &'a str,
-        wanted: TypeId,
-        place: Option<Place>,
-    ) -> Option<Expression> {
-        let defaults: &'a [syntax::DefaultDeclaration<'a>] = self.record_defaults.get(record).copied()?;
-        let default = defaults.iter().find(|default| default.label.text == field)?;
+    fn field_default(&mut self, record: u32, field: &str, wanted: TypeId, place: Option<Place>) -> Option<Expression> {
+        let &(declared, file) = self.record_defaults.get(&record)?;
+        let default = declared.defaults.iter().find(|default| default.label.text == field)?;
+        let field = default.label.text;
         if self.defaults_open.contains(&(record, field)) {
             self.refuse_why(
                 default.value.place,
-                format!("the default of `{record}`'s `{field}` needs itself, so it would never end"),
+                format!("the default of `{}`'s `{field}` needs itself, so it would never end", declared.name.text),
                 "a default that makes the same record gives that field in it.",
             );
             return Some(Self::error(default.value.place));
         }
         self.defaults_open.push((record, field));
+        let from = self.enter(file);
         let value = self.plain_value(&default.value, wanted);
+        self.enter(from);
         self.defaults_open.pop();
         let Some(mut value) = value else { return Some(Self::error(default.value.place)) };
         if place.is_none() {
@@ -953,7 +1079,7 @@ impl<'a> Checker<'a> {
                 if let Some(&global) = self.globals.get(name) {
                     self.mark_read(global);
                 }
-                let Some(value) = self.plain_names.get(name).copied() else {
+                let Some(files::Plain { value, .. }) = self.plain_names.get(name).copied() else {
                     self.refuse_why(
                         expression.place,
                         format!("`{name}` isn't an immutable top-level variable made from a number written out"),
@@ -1016,7 +1142,7 @@ impl<'a> Checker<'a> {
     fn plain_int(&mut self, expression: &syntax::Expression<'a>) -> Option<i64> {
         let written = match &expression.kind {
             syntax::ExpressionKind::Name(name) => {
-                let value = self.plain_names.get(name).copied();
+                let value = self.plain_names.get(name).map(|plain| plain.value);
                 if let Some(value) = value.filter(|value| matches!(value.kind, syntax::ExpressionKind::Int(_))) {
                     if let Some(&global) = self.globals.get(name) {
                         self.mark_read(global);
@@ -1118,7 +1244,7 @@ impl<'a> Checker<'a> {
                 // trace: D218, D219. A unit to be filled in: any, or one of a group's.
                 Some(requirement) if requirement.text == "any.unit" => Some(types::ANY_UNIT),
                 Some(requirement) if !requirement.text.starts_with(char::is_uppercase) => {
-                    let group = self.program.types.unit_groups.iter().position(|group| group.name == requirement.text);
+                    let group = self.unit_group_numbered(requirement.text);
                     if let Some(group) = group.and_then(|group| u16::try_from(group).ok()) {
                         Some(types::unit_group_requirement(group))
                     } else {
@@ -1131,7 +1257,7 @@ impl<'a> Checker<'a> {
                     }
                 }
                 Some(requirement) => {
-                    let found = self.program.types.requirement_names.iter().position(|known| known == requirement.text);
+                    let found = self.requirement_numbered(requirement.text);
                     if found.is_none() {
                         self.refuse_why(
                             requirement.place,
@@ -1489,9 +1615,7 @@ impl<'a> Checker<'a> {
         // trace: D168. Each requirement's methods' first lines, each a method generic over `?Self`.
         for item in &script.items {
             let syntax::Item::Requirement(requirement) = item else { continue };
-            let Some(number) =
-                self.program.types.requirement_names.iter().position(|known| known == requirement.name.text)
-            else {
+            let Some(number) = self.requirement_numbered(requirement.name.text) else {
                 continue;
             };
             let number = u32::try_from(number).unwrap_or(u32::MAX);
@@ -1540,12 +1664,21 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// trace: D168. A requirement's number, by the name this file knows it by.
+    fn requirement_numbered(&self, name: &str) -> Option<usize> {
+        if self.in_several_files() {
+            let found = self.requirements.iter().find(|(known, _)| *known == name);
+            return found.map(|&(_, number)| number as usize);
+        }
+        self.program.types.requirement_names.iter().position(|known| known == name)
+    }
+
     /// trace: D168. The script's requirements, by name, before any procedure's first line names one.
     fn declare_requirements(&mut self, script: &'a syntax::Script<'a>) {
         for item in &script.items {
             let syntax::Item::Requirement(requirement) = item else { continue };
             let name = requirement.name.text;
-            let taken = self.program.types.requirement_names.iter().any(|known| known == name)
+            let taken = self.requirement_numbered(name).is_some()
                 || self.record_names.get(name).is_some()
                 || self.one_of_names.get(name).is_some()
                 || name == "Number";
@@ -1557,15 +1690,18 @@ impl<'a> Checker<'a> {
                 );
                 continue;
             }
+            let number = u32::try_from(self.program.types.requirement_names.len()).unwrap_or(u32::MAX);
             self.program.types.requirement_names.push(name.to_owned());
+            if self.in_several_files() {
+                self.requirements.push((name, number));
+            }
         }
     }
 
     /// trace: D167, D168. Checks that a type has every method a requirement it says it meets lists, each taking the
     /// same types (the type itself for `?Self`), with the same labels, result and failures.
     fn check_meets(&mut self, owner: TypeId, type_name: &str, requirement: &syntax::Word<'a>) {
-        let Some(number) = self.program.types.requirement_names.iter().position(|known| known == requirement.text)
-        else {
+        let Some(number) = self.requirement_numbered(requirement.text) else {
             self.refuse_why(
                 requirement.place,
                 format!("there's no requirement named `{}`", requirement.text),
@@ -1888,6 +2024,7 @@ impl<'a> Checker<'a> {
             end_place: procedure.end_place,
         });
         self.procedure_syntax.push(procedure);
+        self.procedure_files.push(self.file);
         self.procedure_state.push(ProcedureState::Unchecked);
         self.written_failures.push(procedure.failures.clone());
         if method_of.is_none() {
@@ -1908,46 +2045,44 @@ impl<'a> Checker<'a> {
             );
             return None;
         }
-        let written = self.inline_plain_names(expression);
-        Some(self.expression(&written, Some(wanted)))
+        // Each top-level name in it stands for the value it was made from (D103, D104).
+        let outside = std::mem::replace(&mut self.plain_depth, 1);
+        let value = self.expression(expression, Some(wanted));
+        self.plain_depth = outside;
+        Some(value)
     }
 
-    /// A plain value with each top-level name in it replaced by the value it was made from, which is the same every
-    /// time (D103, D104). Each name so used counts as read.
-    fn inline_plain_names(&mut self, expression: &syntax::Expression<'a>) -> syntax::Expression<'a> {
-        let mut copy = expression.clone();
-        let mut waiting = vec![&mut copy];
-        while let Some(current) = waiting.pop() {
-            if let syntax::ExpressionKind::Name(name) = &current.kind
-                && let Some(&value) = self.plain_names.get(name)
-            {
-                if let Some(&global) = self.globals.get(name) {
-                    self.mark_read(global);
-                }
-                let place = current.place;
-                *current = (*value).clone();
-                current.place = place;
-                waiting.push(current);
-                continue;
-            }
-            match &mut current.kind {
-                syntax::ExpressionKind::List(items) => waiting.extend(items.iter_mut()),
-                syntax::ExpressionKind::Pairs(pairs) => {
-                    for (key, value) in pairs {
-                        waiting.push(key);
-                        waiting.push(value);
-                    }
-                }
-                syntax::ExpressionKind::Bracketed { entries, .. } => {
-                    waiting.extend(entries.iter_mut().map(|entry| &mut entry.value));
-                }
-                syntax::ExpressionKind::Unary { operand, .. } | syntax::ExpressionKind::Group(operand) => {
-                    waiting.push(operand);
-                }
-                _ => {}
-            }
+    /// trace: D103, D104, D276. A top-level name in a plain value, as the value it was made from, which is the same every time,
+    /// worked out among the names of the file that made it. Nothing outside a plain value.
+    fn plain_name(&mut self, name: &str, wanted: Option<TypeId>, place: Place) -> Option<Expression> {
+        if self.plain_depth == 0 {
+            return None;
         }
-        copy
+        let mut plain = *self.plain_names.get(name)?;
+        if let Some(&global) = self.globals.get(name) {
+            self.mark_read(global);
+        }
+        let from = self.file;
+        // A name made from a name is followed along, however many there are.
+        while let syntax::ExpressionKind::Name(next) = &plain.value.kind {
+            self.enter(plain.file);
+            if let Some(&global) = self.globals.get(next) {
+                self.mark_read(global);
+            }
+            let Some(&found) = self.plain_names.get(next) else { break };
+            plain = found;
+        }
+        self.enter(plain.file);
+        self.plain_depth += 1;
+        let value = if self.plain_depth > DEEPEST_PLAIN {
+            self.not_built(place, format!("a plain value more than {DEEPEST_PLAIN} top-level variables deep isn't"));
+            Self::error(place)
+        } else {
+            self.expression_as_written(plain.value, wanted)
+        };
+        self.plain_depth -= 1;
+        self.enter(from);
+        Some(Expression { place, ..value })
     }
 
     /// trace: D103, D104. The top-level names made with no `mut` from a value written out plainly, which are known
@@ -1968,7 +2103,7 @@ impl<'a> Checker<'a> {
             if *marker == syntax::Marker::Mut {
                 self.changing_names.add(name.text);
             } else if *marker == syntax::Marker::None && is_plain(value, &self.plain_names) {
-                self.plain_names.insert(name.text, value);
+                self.plain_names.insert(name.text, files::Plain { value, file: self.file });
             }
         }
     }
@@ -2023,7 +2158,7 @@ impl<'a> Checker<'a> {
                 .with_because(format!("line {} makes it", made_at.line), made_at)
                 .with_why("the top level runs from top to bottom when the script loads, and a procedure it calls runs right then.");
             if let Some(line) = self.top_level_line {
-                message = message.with_when(format!("the top level's line {} runs this", line.line));
+                message = message.with_when(format!("the top level's line {} runs this", self.line_in_file(line.line)));
             }
             self.messages.push(message);
         }
@@ -2259,6 +2394,7 @@ impl<'a> Checker<'a> {
         if let Some(state) = self.procedure_state.get_mut(index) {
             *state = ProcedureState::InProgress;
         }
+        let from = self.enter(self.procedure_files.get(index).copied().unwrap_or(self.file));
         // The procedure's own context reuses the room of one kept from an earlier procedure, and the scope tables
         // kept so far (D140).
         let mut fresh = self.spare_contexts.pop().unwrap_or_default();
@@ -2320,6 +2456,7 @@ impl<'a> Checker<'a> {
             self.spare_contexts.push(used.emptied());
         }
         self.demand_depth -= 1;
+        self.enter(from);
         self.solve_ready();
     }
 
@@ -2612,7 +2749,7 @@ impl<'a> Checker<'a> {
     /// trace: D241, D242. What was found where something else goes: the value as it's written and what it is, as
     /// "`\"five\"` is text in quotes (`Text`, …)", or "this is …" where it's long or holds a backtick.
     fn found(&self, place: Place, type_id: TypeId) -> String {
-        let line = self.script.line(place.line);
+        let line = &self.source_line(place.line);
         let from = place.column.saturating_sub(1) as usize;
         let written: String = line.chars().skip(from).take(place.width as usize).collect();
         let shows = !written.is_empty()
@@ -2740,7 +2877,8 @@ impl<'a> Checker<'a> {
         if !name_is_free {
             return None;
         }
-        let at_top_level = self.context.procedure.is_none() && self.context.scopes.len() == 1;
+        let at_top_level =
+            self.context.procedure.is_none() && self.context.scopes.len() == 1 + usize::from(self.in_several_files());
         let id = match self.globals.get(name.text).copied() {
             Some(global) if at_top_level => {
                 let variable_type = self.variable_type(global);
@@ -2972,6 +3110,9 @@ impl<'a> Checker<'a> {
 
     /// Whether `variable` may be changed here, refusing when it may not (D2, Unio D147, D173).
     fn check_changeable(&mut self, variable: VariableId, name: &str, place: Place) -> bool {
+        if self.refuse_changing_taken(name, variable, place) {
+            return false;
+        }
         let Some(found) = self.variable(variable) else { return false };
         let (kind, mutable, made_place) = (found.kind, found.mutable, found.place);
         if self.context.iterating.contains(&variable) {
@@ -4030,7 +4171,7 @@ impl<'a> Checker<'a> {
 /// Whether an expression is a value written out plainly, which is the same every time (D104): a number, text with
 /// nothing filled in, a `Bool`, a list, an array's `{all: …}`, a `Dict`, a record or a case built from plain values,
 /// or an immutable top-level variable made from one.
-fn is_plain(expression: &syntax::Expression, names: &Names<'_, &syntax::Expression>) -> bool {
+fn is_plain(expression: &syntax::Expression, names: &Names<'_, files::Plain>) -> bool {
     use syntax::ExpressionKind as Kind;
     match &expression.kind {
         Kind::Int(_) | Kind::BinRat { .. } | Kind::Exact(_) | Kind::Bool(_) | Kind::EmptyDict => true,

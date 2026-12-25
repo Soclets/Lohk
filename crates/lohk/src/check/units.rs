@@ -157,10 +157,8 @@ fn finer(groups: &[UnitGroupType], first: UnitRef, second: UnitRef) -> bool {
 }
 
 impl<'a> Checker<'a> {
-    /// trace: D123. Each `group.unit`: exactly one member marked `base`, and each other so many of an earlier one,
-    /// exactly; one written with `~` has no fixed size, so it never converts by itself.
-    pub(super) fn declare_unit_groups(&mut self, script: &'a syntax::Script<'a>) {
-        // trace: D111, D123. The host's groups first, checked when it declared them.
+    /// trace: D111, D123. The host's unit groups, checked when it declared them, after Lohk's own.
+    pub(super) fn declare_host_units(&mut self) {
         for group in self.host_units {
             let mut members: Vec<UnitMemberType> = Vec::new();
             for (name, size) in &group.members {
@@ -183,10 +181,28 @@ impl<'a> Checker<'a> {
             }
             self.program.types.unit_groups_mut().push(UnitGroupType { name: group.name.clone(), members });
         }
+        if self.in_several_files() {
+            // trace: D276. Every file sees Lohk's own groups and the host's; a script's, only where they're taken out.
+            let groups = self.program.types.unit_groups.iter().zip(0u16..);
+            self.unit_groups = groups.map(|(group, number)| (group.name.clone().into(), number)).collect();
+        }
+    }
+
+    /// trace: D112. A unit group's number, by the name this file knows it by.
+    pub(super) fn unit_group_numbered(&self, name: &str) -> Option<usize> {
+        if self.in_several_files() {
+            return self.unit_groups.iter().find(|(known, _)| known == name).map(|&(_, number)| usize::from(number));
+        }
+        self.program.types.unit_groups.iter().position(|known| known.name == name)
+    }
+
+    /// trace: D123. Each `group.unit`: exactly one member marked `base`, and each other so many of an earlier one,
+    /// exactly; one written with `~` has no fixed size, so it never converts by itself.
+    pub(super) fn declare_unit_groups(&mut self, script: &'a syntax::Script<'a>) {
         let prefixes = self.declare_prefixes(script);
         for item in &script.items {
             let syntax::Item::UnitGroup(group) = item else { continue };
-            if self.program.types.unit_groups.iter().any(|known| known.name == group.name.text) {
+            if self.unit_group_numbered(group.name.text).is_some() {
                 self.refuse_why(
                     group.name.place,
                     format!("the unit group `{}` is declared twice, or is one of Lohk's own", group.name.text),
@@ -233,15 +249,22 @@ impl<'a> Checker<'a> {
                 };
                 members.push(UnitMemberType { name: member.name.text.to_owned(), size });
             }
+            let number = u16::try_from(self.program.types.unit_groups.len()).unwrap_or(u16::MAX);
             self.program.types.unit_groups_mut().push(UnitGroupType { name: group.name.text.to_owned(), members });
+            if self.in_several_files() {
+                self.unit_groups.push((group.name.text.into(), number));
+            }
         }
     }
 
     /// trace: D273, D274. The script's own prefixes: each a number above 0 with a name none of the others has.
     fn declare_prefixes(&mut self, script: &'a syntax::Script<'a>) -> Vec<(String, Size)> {
-        let mut prefixes: Vec<(String, Size)> = Vec::new();
+        // The ones taken out of other files come first (D276).
+        let mut prefixes: Vec<(String, Size)> =
+            self.prefixes.iter().flat_map(|(_, prefixes)| prefixes.iter().cloned()).collect();
         for item in &script.items {
             let syntax::Item::PrefixGroup(group) = item else { continue };
+            let before = prefixes.len();
             for (name, amount) in &group.members {
                 let known = LOHK_PREFIXES.iter().any(|(known, _)| *known == name.text)
                     || prefixes.iter().any(|(known, _)| known == name.text);
@@ -257,6 +280,7 @@ impl<'a> Checker<'a> {
                     prefixes.push((name.text.to_owned(), size));
                 }
             }
+            self.prefixes.push((group.name.text, prefixes.get(before..).unwrap_or(&[]).to_vec()));
         }
         prefixes
     }
@@ -333,9 +357,18 @@ impl<'a> Checker<'a> {
             return self.unit_parameter(&name.name);
         }
         let groups = &self.program.types.unit_groups;
+        let several = self.in_several_files();
+        let count = if several { self.unit_groups.len() } else { groups.len() };
         let mut found: Vec<UnitRef> = Vec::new();
-        for (group_index, group) in groups.iter().enumerate() {
-            if name.group.as_ref().is_some_and(|written| written.text != group.name) {
+        for at in 0..count {
+            // The groups this file sees, by the names it knows them by: every one, in a script in one file.
+            let (known, group_index) = if several {
+                self.unit_groups.get(at).map_or(("", 0), |(name, number)| (&**name, usize::from(*number)))
+            } else {
+                (groups.get(at).map_or("", |group| group.name.as_str()), at)
+            };
+            let Some(group) = groups.get(group_index) else { continue };
+            if name.group.as_ref().is_some_and(|written| written.text != known) {
                 continue;
             }
             if let Some(member) = group.members.iter().position(|member| member.name == name.name.text) {
@@ -349,7 +382,7 @@ impl<'a> Checker<'a> {
             [only] => Some(*only),
             [] => {
                 let what = match &name.group {
-                    Some(group) if !groups.iter().any(|known| known.name == group.text) => {
+                    Some(group) if self.unit_group_numbered(group.text).is_none() => {
                         format!("there's no unit group named `{}`", group.text)
                     }
                     Some(group) => format!("the unit group `{}` has no unit `{}`", group.text, name.name.text),

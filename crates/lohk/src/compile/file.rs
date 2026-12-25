@@ -492,6 +492,26 @@ pub fn read_block(block: &[u8], door_count: usize) -> Result<FileScript, FileErr
 
 #[allow(clippy::too_many_lines)] // each field in turn, in the order they're read back
 fn write_compiled(compiled: &Compiled, out: &mut Writer) {
+    // trace: D277. The script's files, and what the host can call where that isn't every procedure.
+    out.count(compiled.files.len());
+    for part in &compiled.files {
+        out.text(&part.name);
+        out.count(part.path.len());
+        for word in &part.path {
+            out.text(word);
+        }
+        out.u32(part.lines_before);
+        out.count(part.start);
+        out.count(part.end);
+    }
+    out.flag(compiled.callable.is_some());
+    if let Some(callable) = &compiled.callable {
+        out.count(callable.len());
+        for (name, procedure) in callable {
+            out.text(name);
+            out.u32(*procedure);
+        }
+    }
     out.count(compiled.code.len());
     for instruction in &compiled.code {
         instruction_file::write(*instruction, out);
@@ -619,6 +639,28 @@ fn write_compiled(compiled: &Compiled, out: &mut Writer) {
 
 #[allow(clippy::too_many_lines)] // each field in turn, in the order they were written
 fn read_compiled(input: &mut Reader, blob: &Arc<[u8]>) -> Result<Compiled, FileError> {
+    let count = input.count(17)?;
+    let mut files = Vec::with_capacity(count);
+    for _ in 0..count {
+        let name = input.text()?;
+        let words = input.count(4)?;
+        let mut path = Vec::with_capacity(words);
+        for _ in 0..words {
+            path.push(input.text()?);
+        }
+        let (lines_before, start, end) = (input.u32()?, input.u32()? as usize, input.u32()? as usize);
+        files.push(crate::message::FilePart { name, path, lines_before, start, end });
+    }
+    let callable = if input.flag()? {
+        let count = input.count(8)?;
+        let mut callable = Vec::with_capacity(count);
+        for _ in 0..count {
+            callable.push((input.text()?, input.u32()?));
+        }
+        Some(callable)
+    } else {
+        None
+    };
     let count = input.count(1)?;
     let mut code = super::bytecode::spare_code(count);
     for _ in 0..count {
@@ -731,6 +773,8 @@ fn read_compiled(input: &mut Reader, blob: &Arc<[u8]>) -> Result<Compiled, FileE
     // trace: D173. One allocation for every list left in the block.
     let lists = FileLists::new(Arc::clone(blob));
     Ok(Compiled {
+        files,
+        callable,
         code,
         places: Kept::in_file(&lists, FileLists::places, kept.places, read_places),
         constants,

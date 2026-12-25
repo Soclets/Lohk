@@ -31,6 +31,7 @@ use crate::check::types::Type;
 use crate::compile::bytecode::{DebugName, DebugPlace, DebugSite};
 use crate::host::Value;
 use crate::json::{Json, object, read_message, write_message};
+use crate::message::FilePart;
 use crate::vm::debug::{DebugAction, DebugView};
 use crate::vm::machine::{DoorAnswer, DoorCaller};
 
@@ -170,16 +171,35 @@ impl State {
         self.scripts.entry(script).or_default()
     }
 
-    /// The breakpoints' lines in a script: those set in its file, and those set for every script.
-    fn breakpoints_in(&self, script: u32) -> Vec<u32> {
-        let (name, path) =
-            self.scripts.get(&script).map_or((String::new(), None), |known| (known.name.clone(), known.path.clone()));
+    /// A script's name and path, or, given one of its other files, that one's: beside the script's own, in the folders its
+    /// path says (D281).
+    fn file_in(&self, script: u32, part: Option<&FilePart>) -> (String, Option<String>) {
+        let Some(known) = self.scripts.get(&script) else { return (String::new(), None) };
+        let Some(part) = part.filter(|part| part.lines_before > 0) else {
+            return (known.name.clone(), known.path.clone());
+        };
+        let path = known.path.as_deref().map(|path| {
+            let folder = path.rfind(['/', '\\']).map_or("", |at| path.get(..=at).unwrap_or(""));
+            format!("{folder}{}.lohk", part.path.join("/"))
+        });
+        (part.name.clone(), path)
+    }
+
+    /// The breakpoints' lines in a script's file: those set in it, and those set for every script.
+    fn breakpoints_in(&self, script: u32, part: Option<&FilePart>) -> Vec<u32> {
+        let (name, path) = self.file_in(script, part);
         self.breakpoints
             .iter()
             .filter(|(file, _)| file.as_deref().is_none_or(|file| same_file(file, &name, path.as_deref())))
             .flat_map(|(_, lines)| lines.iter().copied())
             .collect()
     }
+}
+
+/// A line of a script's whole text as its file has it, and that file in a script in several (D277).
+fn line_in_file(files: &[FilePart], line: u32) -> (Option<&FilePart>, u32) {
+    let part = FilePart::holding(files, line);
+    (part, line.saturating_sub(part.map_or(0, |part| part.lines_before)))
 }
 
 /// Whether a file an editor names is a script's: its own path, or a path ending in the name its host gave it.
@@ -847,7 +867,8 @@ impl Debugger {
                 state.pause_asked = false;
                 Some("pause")
             } else {
-                let on_breakpoint = state.breakpoints_in(script).contains(&site.line);
+                let (part, line) = line_in_file(&view.compiled.files, site.line);
+                let on_breakpoint = state.breakpoints_in(script, part).contains(&line);
                 let own = state.script(script);
                 match own.mode {
                     Mode::StepIn => Some("step"),
@@ -989,19 +1010,15 @@ impl Debugger {
         let frames = frames_of(view, &info.sites, site);
         match command {
             "stackTrace" => {
-                let (name, path) = {
-                    let mut state = self.state();
-                    let own = state.script(script);
-                    (own.name.clone(), own.path.clone())
-                };
-                let source = match path {
-                    Some(path) => object([("name", name.into()), ("path", path.into())]),
-                    None => object([("name", name.into())]),
+                let source = |part: Option<&FilePart>| match self.state().file_in(script, part) {
+                    (name, Some(path)) => object([("name", name.into()), ("path", path.into())]),
+                    (name, None) => object([("name", name.into())]),
                 };
                 let shown: Vec<Json> = frames
                     .iter()
                     .enumerate()
                     .map(|(index, frame)| {
+                        let (part, line) = line_in_file(&view.compiled.files, frame.site.line);
                         object([
                             ("id", frame_id(thread, index).into()),
                             (
@@ -1013,9 +1030,9 @@ impl Debugger {
                                 }
                                 .into(),
                             ),
-                            ("line", frame.site.line.into()),
+                            ("line", line.into()),
                             ("column", 1u32.into()),
-                            ("source", source.clone()),
+                            ("source", source(part)),
                         ])
                     })
                     .collect();

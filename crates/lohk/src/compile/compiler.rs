@@ -246,6 +246,7 @@ fn compile_parts_for(
         doors,
         out: {
             let mut out = Compiled::default();
+            out.callable.clone_from(&program.callable);
             out.built_in_failures = ["missing", "not_an_int", "full"].map(|wanted| {
                 (1u32..).zip(&program.failure_names).find(|(_, known)| *known == wanted).map_or(0, |(number, _)| number)
             });
@@ -1686,11 +1687,21 @@ impl<'p> Compiler<'p> {
                 }
             }
         }
-        names.sort_by_key(|(variable, _)| variable.0);
+        // trace: D277. In a script in several files, this file's names come first, and another file's only where nothing
+        // here has the same spelling.
+        let file_of = |line: u32| self.program.lines_before.iter().copied().filter(|&before| before < line).max();
+        let here = file_of(statement.place.line);
+        let elsewhere = |variable: VariableId| {
+            self.program.variable(variable).is_some_and(|variable| file_of(variable.place.line) != here)
+        };
+        names.sort_by_key(|&(variable, _)| (elsewhere(variable), variable.0));
         let mut debug_names: Vec<super::bytecode::DebugName> = Vec::with_capacity(names.len());
         for (variable, location) in names {
             let Some(found) = self.program.variable(variable) else { continue };
             if !found.name.starts_with(|first: char| first.is_ascii_lowercase()) {
+                continue;
+            }
+            if elsewhere(variable) && debug_names.iter().any(|known| known.name == found.name) {
                 continue;
             }
             let (name, type_id, mutable) = (found.name.clone(), found.type_id, found.mutable);

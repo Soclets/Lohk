@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 
 use lohk::{Concern, Message, MessageKind};
 
+use lohk::FileProblem;
+
 use crate::analysis::{Analysis, Doorset, Kind};
+use crate::files::{Around, Found, used_files};
 use crate::json::{Json, object};
 use crate::text;
 
@@ -106,6 +109,35 @@ pub fn uri_of(path: &Path) -> String {
         }
     }
     uri
+}
+
+/// A file by its path from a top folder.
+fn file_in(top: &Path, used: &[String]) -> PathBuf {
+    let mut path = top.to_path_buf();
+    path.extend(used);
+    path.set_extension("lohk");
+    path
+}
+
+/// Whether two URIs are one file's, however an editor writes them.
+fn same_place(one: &str, other: &str) -> bool {
+    one == other || path_of(one).is_some_and(|path| path_of(other) == Some(path))
+}
+
+/// Where a definition is written, wherever it's used from: its file, and its line and first character there.
+fn place_of(uri: &str, analysis: &Analysis, definition: usize) -> Option<(PathBuf, u32, u32)> {
+    let spot = analysis.definitions.get(definition)?.spot.filter(|spot| !spot.in_description)?;
+    let uri = match spot.file {
+        Some(file) => analysis.files.get(file)?.uri.as_str(),
+        None => uri,
+    };
+    Some((path_of(uri)?, spot.line, spot.start))
+}
+
+/// What's written where something is used.
+fn written_at(text: &str, found: &crate::analysis::Use) -> String {
+    let line = text::lines(text).get(found.line as usize).copied().unwrap_or("").to_owned();
+    line.chars().skip(found.start as usize).take(found.length as usize).collect()
 }
 
 fn position(line: u32, character: u32) -> Json {
@@ -410,7 +442,7 @@ impl Server {
                 }
                 let Ok(text) = std::fs::read_to_string(&path) else { continue };
                 let (doorset, _) = self.doors_for(&uri);
-                let analysis = Analysis::new(&text, &doorset);
+                let analysis = self.analyse(&uri, &text, &doorset);
                 found.extend(crate::features::symbols_matching(&uri, &analysis, query));
             }
         }
@@ -423,6 +455,11 @@ impl Server {
         let Some(document) = self.documents.get(uri) else { return Json::List(Vec::new()) };
         let line = params.at(&["position", "line"]).count().unwrap_or(0);
         let character = params.at(&["position", "character"]).count().unwrap_or(0);
+        let written = text::lines(&document.text).get(line as usize).copied().unwrap_or("");
+        let column = text::character_of(written, character);
+        if let Some(at) = crate::files::in_uses(&document.text, line, column) {
+            return self.completion_on_uses(uri, &document.text, &at);
+        }
         crate::complete::completions(&document.text, &document.analysis, &document.doorset, line, character)
     }
 
@@ -438,22 +475,173 @@ impl Server {
 
     fn open(&mut self, uri: &str, text: String) -> Vec<Json> {
         let (doorset, status) = self.doors_for(uri);
-        let analysis = Analysis::new(&text, &doorset);
+        let analysis = self.analyse(uri, &text, &doorset);
         self.documents.insert(uri.to_owned(), Document { text, analysis, doorset, status, cursor: None });
-        self.publish(uri)
+        let mut out = self.publish(uri);
+        out.extend(self.refresh_users(uri));
+        out
     }
 
     fn change(&mut self, uri: &str, text: String) -> Vec<Json> {
         if !self.documents.contains_key(uri) {
             return self.open(uri, text);
         }
-        if let Some(document) = self.documents.get_mut(uri) {
-            document.analysis = Analysis::new(&text, &document.doorset);
+        let analysis = self.documents.get(uri).map(|document| self.analyse(uri, &text, &document.doorset));
+        if let (Some(document), Some(analysis)) = (self.documents.get_mut(uri), analysis) {
+            document.analysis = analysis;
             document.text = text;
         }
         let mut out = self.add_comma(uri);
         out.extend(self.publish(uri));
+        out.extend(self.refresh_users(uri));
         out
+    }
+
+    /// trace: D277. Every other open script with this one among its files is checked again, now that it has changed.
+    fn refresh_users(&mut self, uri: &str) -> Vec<Json> {
+        let users: Vec<String> = self
+            .documents
+            .iter()
+            .filter(|(known, document)| {
+                known.as_str() != uri && document.analysis.files.iter().any(|file| same_place(&file.uri, uri))
+            })
+            .map(|(known, _)| known.clone())
+            .collect();
+        let mut out = Vec::new();
+        for user in users {
+            let analysis =
+                self.documents.get(&user).map(|document| self.analyse(&user, &document.text, &document.doorset));
+            if let (Some(document), Some(analysis)) = (self.documents.get_mut(&user), analysis) {
+                document.analysis = analysis;
+            }
+            out.extend(self.publish(&user));
+        }
+        out
+    }
+
+    /// A script's text by its path, as the editor holds it or as it's saved, with its URI.
+    fn text_at(&self, path: &Path) -> Option<(String, String)> {
+        let open = self.documents.iter().find(|(uri, _)| path_of(uri).as_deref() == Some(path));
+        match open {
+            Some((uri, document)) => Some((uri.clone(), document.text.clone())),
+            None => std::fs::read_to_string(path).ok().map(|text| (uri_of(path), text)),
+        }
+    }
+
+    /// trace: D281. A file on a `uses` line, by its path from the top folder.
+    fn find_file(&self, top: &Path, path: &[&str]) -> Found {
+        let mut at = top.to_path_buf();
+        for (index, name) in path.iter().enumerate() {
+            let file = at.join(format!("{name}.lohk"));
+            let found = self.text_at(&file);
+            if found.is_some() && at.join(name).is_dir() {
+                return Err(FileProblem::FileAndFolder((*name).to_owned()));
+            }
+            if index + 1 == path.len() {
+                return found.ok_or(FileProblem::Missing);
+            }
+            at.push(name);
+        }
+        Err(FileProblem::Missing)
+    }
+
+    /// trace: D281. The top folder for a script, which its `uses` line counts from: the nearest one it's in that has every
+    /// file on the line, or the most of them, as when one isn't written yet.
+    fn top_folder(&self, path: &Path, text: &str) -> PathBuf {
+        let own = path.parent().unwrap_or(Path::new("")).to_path_buf();
+        let used = used_files(text);
+        let mut best = (0, own.clone());
+        for folder in own.ancestors().take(16) {
+            let there = used
+                .iter()
+                .filter(|used| {
+                    let used: Vec<&str> = used.iter().map(String::as_str).collect();
+                    self.find_file(folder, &used).is_ok()
+                })
+                .count();
+            if there > best.0 {
+                best = (there, folder.to_path_buf());
+            }
+            if there == used.len() || self.root.as_deref() == Some(folder) {
+                break;
+            }
+        }
+        best.1
+    }
+
+    /// The scripts of the workspace, or of a script's own folder and the ones in it when no workspace is open.
+    fn scripts_around(&self, path: &Path, top: &Path) -> Vec<PathBuf> {
+        let root = self.root.as_deref().filter(|root| path.starts_with(root)).unwrap_or(top);
+        let mut scripts = crate::features::scripts_under(root);
+        for open in self.documents.keys().filter_map(|uri| path_of(uri)) {
+            if open.starts_with(root) && !scripts.contains(&open) {
+                scripts.push(open);
+            }
+        }
+        scripts
+    }
+
+    /// The scripts that take something out of this one, by their paths, each with its text.
+    fn users_of(&self, path: &Path, top: &Path) -> Vec<(PathBuf, String)> {
+        let mut users = Vec::new();
+        let Some(name) = path.file_stem().map(|name| name.to_string_lossy().into_owned()) else { return users };
+        for script in self.scripts_around(path, top) {
+            if script == path {
+                continue;
+            }
+            let Some((_, text)) = self.text_at(&script) else { continue };
+            let used = used_files(&text);
+            if !used.iter().any(|used| used.last() == Some(&name)) {
+                continue;
+            }
+            let from = self.top_folder(&script, &text);
+            if used.iter().any(|used| file_in(&from, used) == path) {
+                users.push((script, text));
+            }
+        }
+        users
+    }
+
+    /// trace: D277. Reads and checks a script with the files it uses, as the editor holds them.
+    fn analyse(&self, uri: &str, text: &str, doorset: &Doorset) -> Analysis {
+        let Some(path) = path_of(uri) else { return Analysis::new(text, doorset) };
+        let top = self.top_folder(&path, text);
+        let within = path.strip_prefix(&top).unwrap_or(&path).with_extension("");
+        let own = within.iter().map(|part| part.to_string_lossy().into_owned()).collect();
+        let around = Around {
+            path: own,
+            find: &|used| self.find_file(&top, used),
+            is_used: &|| !self.users_of(&path, &top).is_empty(),
+        };
+        Analysis::of(text, doorset, &around)
+    }
+
+    /// trace: D276, D281. The suggestions on a `uses` line: files and folders, or what a file makes.
+    fn completion_on_uses(&self, uri: &str, text: &str, at: &crate::files::InUses) -> Json {
+        use crate::complete::{OnUses, on_uses};
+        if at.after_as {
+            return Json::List(Vec::new());
+        }
+        let Some(path) = path_of(uri) else { return Json::List(Vec::new()) };
+        let top = self.top_folder(&path, text);
+        let names: Vec<&str> = at.path.iter().map(String::as_str).collect();
+        if let Ok((uri, text)) = self.find_file(&top, &names) {
+            let (doorset, _) = self.doors_for(&uri);
+            return on_uses(&OnUses::Made(crate::features::made_by(&self.analyse(&uri, &text, &doorset))), &at.written);
+        }
+        let folder = names.iter().fold(top, |folder, name| folder.join(name));
+        let (mut files, mut folders) = (Vec::new(), Vec::new());
+        for script in crate::features::scripts_under(&folder) {
+            let Ok(within) = script.strip_prefix(&folder) else { continue };
+            let within = within.with_extension("");
+            let Some(first) = within.iter().next().map(|name| name.to_string_lossy().into_owned()) else { continue };
+            let list = if within.iter().count() == 1 { &mut files } else { &mut folders };
+            // A script never uses itself.
+            if script != path && !list.contains(&first) {
+                list.push(first);
+            }
+        }
+        on_uses(&OnUses::Files { files, folders }, &at.written)
     }
 
     /// trace: D271. The comma left out at the end of the line above the cursor's, added as the cursor's line is typed.
@@ -640,7 +828,12 @@ impl Server {
                 ("range", range_on(&lines, spot.line, spot.start, spot.length)),
             ]);
         }
-        let lines = text::lines(&document.text);
+        // trace: D277. In another file it uses.
+        let (uri, written) = match spot.file.and_then(|file| document.analysis.files.get(file)) {
+            Some(file) => (file.uri.as_str(), file.text.as_str()),
+            None => (uri, document.text.as_str()),
+        };
+        let lines = text::lines(written);
         object([("uri", uri.into()), ("range", range_on(&lines, spot.line, spot.start, spot.length))])
     }
 
@@ -653,6 +846,34 @@ impl Server {
         found.count().map_or(Json::Null, |definition| Server::location(uri, document, definition as usize))
     }
 
+    /// trace: D201, D277. Every script a definition can be named in, with what's known of each: this one, the file that makes
+    /// it, and each one that uses that file, or any other, since a value takes its fields and methods with it.
+    fn scripts_naming(&self, uri: &str, document: &Document, definition: usize) -> Vec<(String, Analysis)> {
+        let spot = document.analysis.definitions.get(definition).and_then(|found| found.spot);
+        let mut found = Vec::new();
+        // Without a place it's Lohk's own or the host's, looked for in this script alone.
+        let path = path_of(uri).filter(|_| spot.is_some_and(|spot| !spot.in_description));
+        if let Some(path) = path {
+            let top = self.top_folder(&path, &document.text);
+            for script in self.scripts_around(&path, &top) {
+                if script == path {
+                    continue;
+                }
+                let Some((their_uri, text)) = self.text_at(&script) else { continue };
+                let makes = spot
+                    .and_then(|spot| document.analysis.files.get(spot.file?))
+                    .is_some_and(|file| same_place(&file.uri, &their_uri));
+                if !makes && used_files(&text).is_empty() {
+                    continue;
+                }
+                let (doorset, _) = self.doors_for(&their_uri);
+                let analysis = self.analyse(&their_uri, &text, &doorset);
+                found.push((their_uri, analysis));
+            }
+        }
+        found
+    }
+
     fn references(&self, params: &Json) -> Json {
         let uri = params.at(&["textDocument", "uri"]).text().unwrap_or("");
         let Some(document) = self.documents.get(uri) else { return Json::Null };
@@ -660,17 +881,27 @@ impl Server {
             analysis.use_at(line, character).map_or(Json::Null, |found| Json::from(found.definition))
         });
         let Some(definition) = found.count() else { return Json::List(Vec::new()) };
-        let lines = text::lines(&document.text);
-        let mut locations: Vec<Json> = document
-            .analysis
-            .uses
-            .iter()
-            .filter(|found| found.definition == definition as usize)
-            .map(|found| {
-                object([("uri", uri.into()), ("range", range_on(&lines, found.line, found.start, found.length))])
-            })
-            .collect();
-        let written = Server::location(uri, document, definition as usize);
+        let definition = definition as usize;
+        let mut locations = Vec::new();
+        let mut add = |uri: &str, analysis: &Analysis, wanted: usize| {
+            let lines = text::lines(&analysis.text);
+            for found in analysis.uses.iter().filter(|found| found.definition == wanted) {
+                locations.push(object([
+                    ("uri", uri.into()),
+                    ("range", range_on(&lines, found.line, found.start, found.length)),
+                ]));
+            }
+        };
+        add(uri, &document.analysis, definition);
+        let place = place_of(uri, &document.analysis, definition);
+        for (their_uri, analysis) in self.scripts_naming(uri, document, definition) {
+            for index in 0..analysis.definitions.len() {
+                if place.is_some() && place_of(&their_uri, &analysis, index) == place {
+                    add(&their_uri, &analysis, index);
+                }
+            }
+        }
+        let written = Server::location(uri, document, definition);
         if !written.is_null() && !locations.contains(&written) {
             locations.push(written);
         }
@@ -691,6 +922,7 @@ impl Server {
                 return Err(format!("`{}` is one of the host's doors, so it isn't the script's to rename", named.name));
             }
             Kind::BuiltIn => return Err(format!("`{}` is built into Lohk, so it can't be renamed", named.name)),
+            Kind::File => return Err(format!("`{}` is a file: rename it where it's kept, then here", named.name)),
             _ => {}
         }
         if named.spot.is_none_or(|spot| spot.in_description) {
@@ -743,22 +975,62 @@ impl Server {
         } else if let Err(message) = lohk::syntax::lexer::check_name_spelling(&new_name, lohk::Place::default()) {
             return Err(message.what.clone().unwrap_or_else(|| format!("`{new_name}` isn't spelt as a name")));
         }
-        let lines = text::lines(&document.text);
-        let mut renamed: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
-        let mut edits = Vec::new();
-        for found in document.analysis.uses.iter().rev().filter(|found| found.definition == definition) {
-            let Some(line) = renamed.get_mut(found.line as usize) else { continue };
-            let characters: Vec<char> = line.chars().collect();
-            let before: String = characters.iter().take(found.start as usize).collect();
-            let after: String = characters.iter().skip((found.start + found.length) as usize).collect();
-            *line = format!("{before}{new_name}{after}");
-            edits.push(object([
-                ("range", range_on(&lines, found.line, found.start, found.length)),
-                ("newText", new_name.clone().into()),
-            ]));
+        // trace: D276. A name taken out under another one is renamed as it's written: that one is this script's own, and the
+        // one it has where it's made is everyone's.
+        let written = self.with_document(params, |analysis, line, character| {
+            analysis.use_at(line, character).map_or(Json::Null, |found| written_at(&analysis.text, found).into())
+        });
+        let old = written.text().unwrap_or("").to_owned();
+        let local = named.original.is_some() && old == named.name;
+        let place = place_of(&uri, &document.analysis, definition).filter(|_| !local);
+        let mut scripts: Vec<(String, String, Vec<Json>)> = Vec::new();
+        let mut add = |uri: &str, analysis: &Analysis, wanted: &[usize]| {
+            let lines = text::lines(&analysis.text);
+            let mut renamed: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+            let mut edits = Vec::new();
+            for found in analysis.uses.iter().rev().filter(|found| wanted.contains(&found.definition)) {
+                if written_at(&analysis.text, found) != old {
+                    continue;
+                }
+                let Some(line) = renamed.get_mut(found.line as usize) else { continue };
+                let characters: Vec<char> = line.chars().collect();
+                let before: String = characters.iter().take(found.start as usize).collect();
+                let after: String = characters.iter().skip((found.start + found.length) as usize).collect();
+                *line = format!("{before}{new_name}{after}");
+                edits.push(object([
+                    ("range", range_on(&lines, found.line, found.start, found.length)),
+                    ("newText", new_name.clone().into()),
+                ]));
+            }
+            if !edits.is_empty() {
+                scripts.push((uri.to_owned(), renamed.join("\n"), edits));
+            }
+        };
+        add(&uri, &document.analysis, &[definition]);
+        let mut others = Vec::new();
+        if place.is_some() {
+            others = self.scripts_naming(&uri, document, definition);
+            for (their_uri, analysis) in &others {
+                let same: Vec<usize> = (0..analysis.definitions.len())
+                    .filter(|&index| place_of(their_uri, analysis, index) == place)
+                    .collect();
+                add(their_uri, analysis, &same);
+            }
         }
-        let new_text = renamed.join("\n");
-        let checked = Analysis::new(&new_text, &document.doorset);
+        self.check_renamed(&scripts, &new_name, (&uri, document), &others)?;
+        let changes = scripts.into_iter().map(|(uri, _, edits)| (uri, Json::List(edits))).collect();
+        Ok(object([("changes", Json::Object(changes))]))
+    }
+
+    /// Whether every script a rename changes is still as it was: checked together with the new texts, so nothing new is
+    /// refused in any of them.
+    fn check_renamed(
+        &self,
+        scripts: &[(String, String, Vec<Json>)],
+        new_name: &str,
+        (uri, document): (&str, &Document),
+        others: &[(String, Analysis)],
+    ) -> Result<(), String> {
         let refusals = |analysis: &Analysis| -> Vec<String> {
             analysis
                 .messages
@@ -767,11 +1039,38 @@ impl Server {
                 .filter_map(|message| message.what.clone())
                 .collect()
         };
-        let before = refusals(&document.analysis);
-        if let Some(new) = refusals(&checked).into_iter().find(|what| !before.contains(what)) {
-            return Err(format!("renaming to `{new_name}` would be refused: {new}"));
+        // The editor's scripts as they'd be.
+        let mut after = Server { root: self.root.clone(), host_doors: self.host_doors.clone(), ..Server::default() };
+        for (known, open) in &self.documents {
+            after.hold(known, open.text.clone(), &open.doorset);
         }
-        Ok(object([("changes", Json::Object(vec![(uri, Json::List(edits))]))]))
+        for (known, text, _) in scripts {
+            let (doorset, _) = self.doors_for(known);
+            after.hold(known, text.clone(), &doorset);
+        }
+        for (known, text, _) in scripts {
+            let before = if known == uri {
+                refusals(&document.analysis)
+            } else {
+                others
+                    .iter()
+                    .find(|(other, _)| other == known)
+                    .map_or_else(Vec::new, |(_, analysis)| refusals(analysis))
+            };
+            let (doorset, _) = self.doors_for(known);
+            let checked = after.analyse(known, text, &doorset);
+            if let Some(new) = refusals(&checked).into_iter().find(|what| !before.contains(what)) {
+                return Err(format!("renaming to `{new_name}` would be refused: {new}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Keeps a script's text as an open one's, without checking it.
+    fn hold(&mut self, uri: &str, text: String, doorset: &Doorset) {
+        let analysis = Analysis::default();
+        let document = Document { text, analysis, doorset: doorset.clone(), status: String::new(), cursor: None };
+        self.documents.insert(uri.to_owned(), document);
     }
 
     fn code_actions(&self, params: &Json) -> Json {
@@ -928,6 +1227,8 @@ fn needs_end(lines: &[&str], opener: u32, line: u32) -> bool {
 /// Whether a line opens a block, so the line after it goes one level deeper (D9, D20).
 fn opens_block(line: &str) -> bool {
     let trimmed = line.trim();
+    // trace: D278
+    let trimmed = trimmed.strip_prefix("priv ").unwrap_or(trimmed);
     let first = trimmed.split([' ', '(', '[', '{', '.']).next().unwrap_or("");
     let code = trimmed.split(" //").next().unwrap_or(trimmed);
     matches!(

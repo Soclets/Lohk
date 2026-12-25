@@ -94,6 +94,14 @@ pub struct Program {
     pub variables: Vec<Variable>,
     pub procedures: Vec<Procedure>,
     pub top_level: Block,
+    /// trace: D277, D278. What the host can call, by name, each with its procedure's place in `procedures`: nothing when it's
+    /// every procedure, as in a script in one file with nothing `priv`.
+    pub callable: Option<Vec<(String, u32)>>,
+    /// The line each of the script's own types is made on, for an editor: whether it's a record, and its place among the
+    /// records or the `one_of`s.
+    pub type_lines: Vec<(bool, u32, u32)>,
+    /// How many lines come before each file of a script in several, in the order they run (D277).
+    pub lines_before: Vec<u32>,
     /// Whether the top level can pause (D52).
     pub top_level_can_pause: bool,
     /// Every failure's name; a [`FailureId`] is a place in this list, counting from 1.

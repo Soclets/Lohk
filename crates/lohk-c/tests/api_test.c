@@ -340,12 +340,88 @@ static void test_description(void) {
     lohk_doors_free(doors);
 }
 
+/* D276, D281: what a script uses, handed over by the host, then read from a folder. */
+static lohk_status hand_over(void *data, const char *path, lohk_arg *text) {
+    int *asked = data;
+    (*asked)++;
+    const char *source = NULL;
+    if (strcmp(path, "scores") == 0) source = "best = 40\n";
+    if (strcmp(path, "mobs/goblin") == 0) source = "uses {scores{best}}\n\nproc hp -> Int\n    return best div.floor 2\nend\n";
+    if (strcmp(path, "broken") == 0) source = "x = \n";
+    if (strcmp(path, "both") == 0) return LOHK_REFUSED;
+    if (strcmp(path, "wrong") == 0) {
+        text->kind = LOHK_INT;
+        text->as.integer = 3;
+        return LOHK_OK;
+    }
+    if (source == NULL) return LOHK_FAILED;
+    text->kind = LOHK_TEXT;
+    text->as.value = lohk_value_text(source, strlen(source));
+    return LOHK_OK;
+}
+
+static lohk_status load(lohk_doors *doors, const char *source, lohk_script **script) {
+    return lohk_script_load("main.lohk", source, strlen(source), doors, LIMITS, script);
+}
+
+static void test_files(void) {
+    lohk_doors *doors = lohk_doors_new();
+    lohk_script *script = NULL;
+    const char *source = "uses {mobs{goblin{hp}}, scores{best}}\n\nproc sum -> Int\n    half = hp()\n    return best + half\nend\n";
+    CHECK(load(doors, source, &script) == LOHK_REFUSED);
+    CHECK(lohk_doors_open_files(doors, NULL, NULL) == LOHK_HOST_MISTAKE);
+    int asked = 0;
+    CHECK(lohk_doors_open_files(doors, hand_over, &asked) == LOHK_OK);
+    CHECK(load(doors, source, &script) == LOHK_OK);
+    CHECK(asked == 2);
+    lohk_arg result = {0};
+    lohk_task task = 0;
+    CHECK(lohk_script_call(script, "sum", NULL, NULL, 0, &result, &task) == LOHK_OK);
+    CHECK(result.kind == LOHK_INT && result.as.integer == 60);
+    lohk_script_free(script);
+    /* A file that's built holds everything the script uses, so nothing is asked for again. */
+    const uint8_t *bytes = NULL;
+    size_t length = 0;
+    const char *names[] = {"main.lohk"};
+    CHECK(lohk_build(doors, names, &source, 1, &bytes, &length) == LOHK_OK);
+    asked = 0;
+    CHECK(lohk_script_load_compiled(bytes, length, "main.lohk", doors, LIMITS, &script) == LOHK_OK);
+    CHECK(asked == 0);
+    CHECK(lohk_script_call(script, "sum", NULL, NULL, 0, &result, &task) == LOHK_OK);
+    CHECK(result.as.integer == 60);
+    lohk_script_free(script);
+    lohk_bytes_free(bytes);
+    CHECK(load(doors, "uses {nothing{x}}\n\nshow = x\n", &script) == LOHK_REFUSED);
+    CHECK(strstr(lohk_message_what(0), "the game has no file `nothing`") != NULL);
+    CHECK(load(doors, "uses {both{x}}\n\nshow = x\n", &script) == LOHK_REFUSED);
+    CHECK(strstr(lohk_message_what(0), "`both` is a file and a folder here") != NULL);
+    CHECK(load(doors, "uses {wrong{x}}\n\nshow = x\n", &script) == LOHK_REFUSED);
+    CHECK(load(doors, "uses {broken{x}}\n\nshow = x\n", &script) == LOHK_REFUSED);
+    CHECK(strcmp(lohk_message_file(0), "broken.lohk") == 0);
+    CHECK(lohk_message_line(0) == 1);
+    CHECK(lohk_doors_open_folder(doors, NULL) == LOHK_HOST_MISTAKE);
+    CHECK(lohk_doors_open_folder(doors, ".") == LOHK_OK);
+    FILE *file = fopen("lohk_api_scores.lohk", "w");
+    CHECK(file != NULL);
+    if (file != NULL) {
+        fputs("best = 41\n", file);
+        fclose(file);
+        CHECK(load(doors, "uses {lohk_api_scores{best}}\n\nproc get -> Int\n    return best\nend\n", &script) == LOHK_OK);
+        CHECK(lohk_script_call(script, "get", NULL, NULL, 0, &result, &task) == LOHK_OK);
+        CHECK(result.as.integer == 41);
+        lohk_script_free(script);
+    }
+    remove("lohk_api_scores.lohk");
+    lohk_doors_free(doors);
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "bench") == 0) return bench(atol(argv[2]));
     test_calls();
     test_messages();
     test_threads();
     test_description();
+    test_files();
     if (failures > 0) {
         fprintf(stderr, "%d checks failed\n", failures);
         return 1;

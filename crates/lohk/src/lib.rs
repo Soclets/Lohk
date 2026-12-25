@@ -23,11 +23,11 @@ pub mod vm;
 mod wide;
 
 pub use host::{
-    Argument, Arguments, Cache, Called, Description, DoorOptions, DoorResult, Doors, Error, Failures, FromLohk,
-    IntoArgument, IntoDoor, IntoLohk, Labelled, Limits, LohkType, Pause, PausedBy, Script, TaskId, Value, build,
-    describing, labelled, names,
+    Argument, Arguments, Cache, Called, Description, DoorOptions, DoorResult, Doors, Error, Failures, FileProblem,
+    FromLohk, IntoArgument, IntoDoor, IntoLohk, Labelled, Limits, LohkType, Pause, PausedBy, Script, TaskId, Value,
+    WholeScript, build, describing, labelled, names,
 };
 /// Makes a struct a Lohk record, or an enum a Lohk `one_of`, at the doors (D27, D35, D48).
 pub use lohk_derive::Lohk;
-pub use message::{Concern, Message, MessageKind, Messages, Place};
+pub use message::{Concern, FilePart, Message, MessageKind, Messages, Place};
 pub use signature::{DoorParameter, DoorSignature, HostType, HostUnitGroup};

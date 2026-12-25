@@ -113,17 +113,19 @@ impl<'a> Checker<'a> {
     /// The names a statement here can read, innermost first, each once.
     fn names_in_reach(&self) -> Vec<NameInReach> {
         let mut found: Vec<NameInReach> = Vec::new();
-        let scopes = self.context.scopes.iter().rev().flat_map(super::names::NameTable::values);
-        let globals = self.context.procedure.is_some().then(|| self.globals.values()).into_iter().flatten();
-        for &id in scopes.chain(globals) {
+        let scopes = self.context.scopes.iter().rev().flat_map(super::names::NameTable::iter);
+        let globals = self.context.procedure.is_some().then(|| self.globals.iter()).into_iter().flatten();
+        // A name goes by what it's called here, which one taken out of another file can choose (D276).
+        for (&name, &id) in scopes.chain(globals) {
             let Some(variable) = self.variable(id) else { continue };
-            if variable.marked_unused || found.iter().any(|known| known.name == variable.name) {
+            if variable.marked_unused || found.iter().any(|known| known.name == name) {
                 continue;
             }
             found.push(NameInReach {
-                name: variable.name.clone(),
+                name: name.to_owned(),
                 type_text: self.program.types.written(variable.type_id),
-                mutable: variable.mutable,
+                // trace: D277. What another file made, only that file changes.
+                mutable: variable.mutable && !self.taken.contains_key(name),
             });
         }
         found
@@ -139,7 +141,7 @@ impl<'a> Checker<'a> {
     pub(super) fn cursor_line_start(&mut self) {
         let mut words = vec!["mut", "unused", "if", "while", "for", "for_each", "match", "comment"];
         match self.context.procedure {
-            None => words.extend(["proc", "record", "one_of", "kinds", "group", "requirement"]),
+            None => words.extend(["proc", "record", "one_of", "kinds", "group", "requirement", "priv"]),
             Some(_) => words.extend(["return", "fail"]),
         }
         if !self.context.loops.is_empty() {
@@ -439,7 +441,8 @@ fn read_before(before: &str) -> Before {
 
 /// Whether a line opens a block that closes with `end`.
 fn opens_block(line: &str) -> bool {
-    let first = line.trim_start().split([' ', '(', '[', '{', '.', '<']).next().unwrap_or("");
+    let line = line.trim_start();
+    let first = line.strip_prefix("priv ").unwrap_or(line).split([' ', '(', '[', '{', '.', '<']).next().unwrap_or("");
     matches!(
         first,
         "proc"
@@ -467,7 +470,7 @@ fn replace_line(lines: &mut [String], index: usize, text: String) {
 /// by it; the rest of the cursor's line is left out, and what it leaves open closed: its brackets, `< >`, braces and
 /// text. A line that opens a block gets an `end` when it has none yet, and a name's type a value after it, so the
 /// line reads; any other line that doesn't read is set aside in turn, so a script half typed elsewhere still gives
-/// its names. `None` inside a comment or plain text, or where nothing can be suggested, as a new name.
+/// its names. `whole` is the script with the files it uses, when it's in several (D277). `None` inside a comment or plain text, or where nothing can be suggested, as a new name.
 #[must_use]
 pub fn at(
     source: &str,
@@ -476,6 +479,7 @@ pub fn at(
     doors: &[crate::signature::DoorSignature],
     host_types: &[crate::signature::HostType],
     host_units: &[crate::signature::HostUnitGroup],
+    whole: Option<&crate::WholeScript>,
 ) -> Option<CursorPlace> {
     let lines: Vec<String> =
         source.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned()).collect();
@@ -523,9 +527,17 @@ pub fn at(
         // Other lines that don't read are set aside in turn, as comments at their own depth (D63).
         for _ in 0..64 {
             let text = attempt.join("\n");
-            match crate::syntax::parser::parse_for_cursor(&text) {
-                Ok(script) => {
-                    let inspection = super::inspect(&script, doors, host_types, host_units);
+            let inspected = match whole {
+                None => crate::syntax::parser::parse_for_cursor(&text, 0)
+                    .map(|script| super::inspect(&script, doors, host_types, host_units)),
+                Some(whole) => whole.checked_with(
+                    false,
+                    |first_id| crate::syntax::parser::parse_for_cursor(&text, first_id),
+                    |files| super::inspect_files(files, doors, host_types, host_units),
+                ),
+            };
+            match inspected {
+                Ok(inspection) => {
                     if let Some(place) = inspection.cursor {
                         return Some(place);
                     }

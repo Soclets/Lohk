@@ -64,6 +64,11 @@ impl<K: Borrow<str> + Eq + Hash, V> NameTable<K, V> {
         self.many.insert(name, value)
     }
 
+    /// Every name with its value, in no particular order.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+        self.few.iter().map(|(name, value)| (name, value)).chain(self.many.iter())
+    }
+
     /// Every name's value, in no particular order.
     pub(crate) fn values(&self) -> impl Iterator<Item = &V> {
         self.few.iter().map(|(_, value)| value).chain(self.many.values())
