@@ -67,6 +67,122 @@ fn divide_two_by_one(high: u64, low: u64, divisor: u64, reciprocal: u64) -> (u64
     (quotient, remainder)
 }
 
+/// The most limbs a [`Limbs`] has: 1,024 bits, over 300 digits.
+const LIMBS: usize = 16;
+
+/// An integer of up to 1,024 bits, least significant limb first, for an exact number's power that grows past 34 digits
+/// (D254), worked out with nothing allocated.
+#[derive(Clone, Copy, Debug)]
+pub struct Limbs {
+    limbs: [u64; LIMBS],
+    length: usize,
+}
+
+impl Limbs {
+    #[must_use]
+    pub fn from_u128(value: u128) -> Limbs {
+        let mut limbs = [0; LIMBS];
+        limbs[0] = value as u64;
+        limbs[1] = (value >> 64) as u64;
+        Limbs { limbs, length: 2 }.trimmed()
+    }
+
+    fn trimmed(mut self) -> Limbs {
+        while self.length > 0 && self.limbs[self.length - 1] == 0 {
+            self.length -= 1;
+        }
+        self
+    }
+
+    /// Its limbs, with no zeros at the top.
+    #[must_use]
+    pub fn as_slice(&self) -> &[u64] {
+        self.limbs.get(..self.length).unwrap_or(&[])
+    }
+
+    /// `self × other`, or nothing when it might not fit.
+    #[must_use]
+    fn times(&self, other: &Limbs) -> Option<Limbs> {
+        let length = self.length + other.length;
+        if length > LIMBS {
+            return None;
+        }
+        let mut limbs = [0u64; LIMBS];
+        for (i, &x) in self.as_slice().iter().enumerate() {
+            let mut carry = 0u64;
+            for (slot, &y) in limbs[i..].iter_mut().zip(other.as_slice()) {
+                let sum = u128::from(x) * u128::from(y) + u128::from(*slot) + u128::from(carry);
+                *slot = sum as u64;
+                carry = (sum >> 64) as u64;
+            }
+            limbs[i + other.length] = carry;
+        }
+        Some(Limbs { limbs, length }.trimmed())
+    }
+
+    /// Raised to a power of at least 1, or nothing when it might not fit.
+    #[must_use]
+    pub fn power(&self, power: u64) -> Option<Limbs> {
+        let mut raised = *self;
+        for bit in (0..power.checked_ilog2()?).rev() {
+            raised = raised.times(&raised)?;
+            if power >> bit & 1 == 1 {
+                raised = raised.times(self)?;
+            }
+        }
+        Some(raised)
+    }
+
+    /// `self ÷ 10^power`, rounded to the nearest, a tie to even.
+    #[must_use]
+    pub fn rounded_off(mut self, power: u32) -> Limbs {
+        let mut left = power;
+        let mut sticky = false;
+        while left > 0 {
+            let step = left.min(19);
+            let Some(&(divisor, shift, reciprocal)) = TEN_RECIPROCALS.get(step as usize) else { return self };
+            let mut remainder = 0u64;
+            // The number is shifted as it's gone through, so the divisor's top bit is set.
+            let top = self.length.checked_sub(1).map_or(0, |last| self.limbs[last]);
+            if shift > 0 {
+                remainder = top >> (64 - shift);
+            }
+            for index in (0..self.length).rev() {
+                let below = if index == 0 || shift == 0 { 0 } else { self.limbs[index - 1] >> (64 - shift) };
+                let (digit, rest) =
+                    divide_two_by_one(remainder, (self.limbs[index] << shift) | below, divisor, reciprocal);
+                self.limbs[index] = digit;
+                remainder = rest;
+            }
+            let rest = remainder >> shift;
+            self = self.trimmed();
+            left -= step;
+            if left > 0 {
+                sticky |= rest != 0;
+                continue;
+            }
+            // Below 10^19, twice a remainder can pass 64 bits.
+            let (twice, whole) = (u128::from(rest) * 2, u128::from(divisor >> shift));
+            let odd = self.length > 0 && self.limbs[0] & 1 == 1;
+            if twice > whole || (twice == whole && (sticky || odd)) {
+                self.add_one();
+            }
+        }
+        self
+    }
+
+    fn add_one(&mut self) {
+        for index in 0..LIMBS {
+            let (sum, carried) = self.limbs[index].overflowing_add(1);
+            self.limbs[index] = sum;
+            if !carried {
+                self.length = self.length.max(index + 1);
+                return;
+            }
+        }
+    }
+}
+
 impl Wide {
     #[must_use]
     pub fn from_u128(value: u128) -> Wide {
@@ -262,6 +378,35 @@ impl Wide {
             left -= step;
         }
         (value, remainder)
+    }
+
+    /// Its limbs, least significant first, with no zeros at the top.
+    #[must_use]
+    pub fn limbs(&self) -> &[u64] {
+        let length = 4 - self.0.iter().rev().take_while(|&&limb| limb == 0).count();
+        self.0.get(..length).unwrap_or(&[])
+    }
+
+    /// `self ÷ 10^power`, for a power up to 19, rounded to the nearest, a tie to even.
+    #[must_use]
+    pub fn rounded_off(self, power: u32) -> Wide {
+        if power == 0 {
+            return self;
+        }
+        let (quotient, rest) = self.divide_small_power(power);
+        // Below 10^19, twice a remainder can pass 64 bits.
+        let (twice, whole) = (u128::from(rest) * 2, u128::from(POWERS[power as usize].0[0]));
+        if twice > whole || (twice == whole && quotient.0[0] & 1 == 1) {
+            // At most a tenth of what 256 bits hold, so one more fits.
+            return quotient.plus(Wide([1, 0, 0, 0])).unwrap_or(quotient);
+        }
+        quotient
+    }
+
+    /// Whether it's 10^34 or more.
+    #[must_use]
+    pub fn is_past_small(&self) -> bool {
+        self.compare(POWERS[34]) != Ordering::Less
     }
 
     /// How many decimal digits it has; 0 for zero.

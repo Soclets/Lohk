@@ -800,8 +800,7 @@ impl Generator {
         }
     }
 
-    /// Exact numbers, read from text or written with `exactly`, and the numbers of any size a door of the fuzzer's host
-    /// gives, since no script can write their types yet (D243), worked with, then turned back into a whole number or
+    /// Exact numbers, read from text or written with `exactly`, some past the 34 digits they grow after (D254), worked with, then turned back into a whole number or
     /// one with a point (D115, D116, D119, D125 to D127, D240, D244, D250).
     fn big_number(&mut self, kind: Kind) -> String {
         const INTS: [&str; 7] = [
@@ -842,7 +841,12 @@ impl Generator {
                 format!("(\"{}\" as Decimal ?? 0.0)", pick(random, &DECIMALS))
             }
         };
-        let exact = |random: &mut Random| format!("huge_decimal(\"{}\")", pick(random, &DECIMALS));
+        // trace: D254
+        let exact = |random: &mut Random| {
+            let digits =
+                ["exactly 123456789012345678901234567890123456789", "exactly 0.5", "exactly 99999999999999999999.75"];
+            format!("({})", pick(random, &digits))
+        };
         let (h1, h2) = (huge(&mut self.random), huge(&mut self.random));
         let (d1, d2) = (decimal(&mut self.random), decimal(&mut self.random));
         let (e1, e2) = (exact(&mut self.random), exact(&mut self.random));

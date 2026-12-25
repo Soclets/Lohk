@@ -54,6 +54,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D243. A whole number past 64 bits, written out.
+    #[cold]
     fn big_whole(digits: &str, negative: bool, place: Place) -> Expression {
         let Some(value) = crate::big::Big::parse(digits) else { return Self::error(place) };
         let value = if negative { value.negated() } else { value };
@@ -479,8 +480,8 @@ impl<'a> Checker<'a> {
         };
         let checked = self.expression(&built, None);
         let Some(places) = places else { return Some(checked) };
-        // trace: D94, D125, Unio D175. `places:` rounds a `BinRat`, a `Decimal` or a `HugeDecimal` for showing.
-        if !self.takes_decimal(checked.type_id, false) && !self.program.types.unify(checked.type_id, BIN_RAT) {
+        // trace: D94, D125, Unio D175. `places:` rounds a `BinRat` or a `Decimal` for showing.
+        if !self.takes_decimal(checked.type_id) && !self.program.types.unify(checked.type_id, BIN_RAT) {
             let found = self.describe(checked.type_id);
             self.refuse_why(
                 place,
@@ -493,6 +494,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The script's line as written, by its number.
+    #[cold]
     pub(super) fn source_line(&self, number: u32) -> String {
         self.files.get(self.file_of_line(number)).map_or("", |file| file.tree.line(number)).to_owned()
     }
@@ -537,23 +539,9 @@ impl<'a> Checker<'a> {
 
     /// trace: D116, D240. `exactly 4.99`: an exact number, all its digits kept.
     fn exact_literal(&mut self, text: &str, negative: bool, place: Place) -> Expression {
-        let Some(exact) = crate::decimal::HugeDecimal::read(&plain_digits(text)) else { return Self::error(place) };
+        let Some(exact) = crate::decimal::Exact::read(&plain_digits(text)) else { return Self::error(place) };
         let exact = if negative { exact.negated() } else { exact };
-        match crate::decimal::Decimal::rounded(&exact) {
-            Ok(decimal) if decimal.exact().compare(&exact) == std::cmp::Ordering::Equal => Expression {
-                kind: ExpressionKind::Number(crate::decimal::Number::Decimal(decimal)),
-                type_id: super::types::DECIMAL,
-                place,
-            },
-            _ => {
-                self.refuse_why(
-                    place,
-                    format!("`{text}` has more digits than an exact number keeps"),
-                    "an exact number (`Decimal`, IEEE 754 decimal128) keeps 34 digits.",
-                );
-                Self::error(place)
-            }
-        }
+        self.exact_number(&exact, text, place)
     }
 
     pub(super) fn name(&mut self, name: &str, place: Place) -> Expression {
@@ -851,6 +839,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Collects the pieces of a join, left to right. The reader refuses `&` (D77), so only Lohk's own joins get here.
+    #[cold]
     fn join_parts(&mut self, expression: &syntax::Expression<'a>, parts: &mut Vec<Expression>) {
         if let syntax::ExpressionKind::Binary { operator: BinaryOperator::Join, left, right, .. } = &expression.kind {
             self.join_parts(left, parts);
@@ -1447,6 +1436,7 @@ impl<'a> Checker<'a> {
     /// One `case` of an `otherwise` or a handler, checked where it's used: it ends in `instead`, `return`, `break` or
     /// `fail`, or simply ends after a call that gives nothing (Unio D40, D186). `before` are the lines that make the
     /// handler's parameters from its arguments, run before the case's own.
+    #[cold]
     pub(super) fn case_block(
         &mut self,
         case: &syntax::OtherwiseCase<'a>,
@@ -1609,7 +1599,9 @@ fn method_callee<'a>(value: syntax::Expression<'a>, target: &syntax::Expression<
 
 /// How a piece of joined text is written inside text: a text as it's written, or a name with its fields and facts in
 /// braces (D75, D77).
+#[cold]
 fn filled(expression: &syntax::Expression) -> Option<String> {
+    #[cold]
     fn path(expression: &syntax::Expression) -> Option<String> {
         match &expression.kind {
             syntax::ExpressionKind::Name(name) => Some((*name).to_owned()),
@@ -1709,6 +1701,7 @@ pub(super) fn is_name_path(expression: &syntax::Expression<'_>) -> bool {
 
 /// trace: D111, D122, D275. A unit in text's braces or from a host, as `secs`, `time::secs`, `px.point` or `px times px per secs`,
 /// placed where it's written.
+#[cold]
 pub(crate) fn unit_from_text(text: &str, line: u32, column: u32) -> Option<syntax::UnitWritten<'_>> {
     fn word(text: &str, line: u32, column: u32) -> Option<syntax::Word<'_>> {
         let spelled = crate::syntax::lexer::check_name_spelling(text, Place::default()).is_ok();

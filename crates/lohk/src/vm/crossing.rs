@@ -1,7 +1,7 @@
 //! Values crossing between a script's heap and its host (D15, D48): always as copies.
 
 use super::dict::{Dict, Probe};
-use super::heap::{Heap, HeapError, Number, NumberRef, Object, SLOT_COST};
+use super::heap::{Heap, HeapError, Object, SLOT_COST};
 use crate::compile::bytecode::{Crossing, Layout, PLAIN_CASE};
 use crate::host::Value;
 use crate::host::value::plain;
@@ -86,7 +86,6 @@ pub fn describe(crossing: &Crossing) -> String {
         Crossing::Bool => plain::BOOL.to_owned(),
         Crossing::Text => plain::TEXT.to_owned(),
         Crossing::Decimal => plain::DECIMAL.to_owned(),
-        Crossing::HugeDecimal => plain::HUGE_DECIMAL.to_owned(),
         Crossing::List(_) => plain::LIST.to_owned(),
         Crossing::Dict(..) => plain::DICT.to_owned(),
         Crossing::Maybe { .. } => "a `Maybe`".to_owned(),
@@ -199,10 +198,7 @@ fn copy_in(
                         made.push((heap.new_text(text, text.len())?, true));
                     }
                     (Crossing::Decimal, Value::Decimal(value)) => {
-                        made.push((heap.new_number(Number::Decimal(*value))?, true));
-                    }
-                    (Crossing::HugeDecimal, Value::HugeDecimal(value)) => {
-                        made.push((heap.new_number(Number::HugeDecimal(value.clone()))?, true));
+                        made.push((heap.new_number(value.clone().into())?, true));
                     }
                     (Crossing::List(item), Value::List(values)) => {
                         // Too big a list is turned away before its items are copied.
@@ -427,12 +423,9 @@ pub fn to_value(slot: u64, root: &Crossing, heap: &Heap, layouts: &[Layout]) -> 
                     Crossing::BinRat => made.push(Value::BinRat(f64::from_bits(slot))),
                     Crossing::Bool => made.push(Value::Bool(slot != 0)),
                     Crossing::Text => made.push(Value::Text(heap.text(slot)?.to_owned())),
-                    Crossing::Decimal | Crossing::HugeDecimal => {
-                        made.push(match heap.number(slot)? {
-                            NumberRef::Huge(_) => return Err(HeapError::Broken("a whole number on its own")),
-                            NumberRef::Decimal(value) => Value::Decimal(value),
-                            NumberRef::HugeDecimal(value) => Value::HugeDecimal(value.clone()),
-                        });
+                    Crossing::Decimal => {
+                        let number = heap.number(slot)?.decimal();
+                        made.push(Value::Decimal(number.ok_or(HeapError::Broken("a whole number on its own"))?));
                     }
                     Crossing::List(item) => match heap.get(slot)? {
                         Object::List { items, .. } => {

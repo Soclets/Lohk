@@ -12,7 +12,6 @@ pub enum Value {
     Bool(bool),
     Text(String),
     Decimal(crate::decimal::Decimal),
-    HugeDecimal(crate::decimal::HugeDecimal),
     /// A list or an array.
     List(Vec<Value>),
     /// A dictionary's pairs, in the order their keys were added (D32).
@@ -39,7 +38,6 @@ impl Value {
             Value::Bool(_) => plain::BOOL,
             Value::Text(_) => plain::TEXT,
             Value::Decimal(_) => plain::DECIMAL,
-            Value::HugeDecimal(_) => plain::HUGE_DECIMAL,
             Value::List(_) => plain::LIST,
             Value::Dict(_) => plain::DICT,
             Value::Maybe(_) => "a `Maybe`",
@@ -56,7 +54,6 @@ pub(crate) mod plain {
     pub const BOOL: &str = "true or false (`Bool`)";
     pub const TEXT: &str = "text (`Text`, Unicode 17 in UTF-8)";
     pub const DECIMAL: &str = "an exact number (`Decimal`, IEEE 754 decimal128)";
-    pub const HUGE_DECIMAL: &str = "an exact number of any size (`HugeDecimal`)";
     pub const LIST: &str = "a list (`List`)";
     pub const DICT: &str = "pairs (`Dict`)";
 

@@ -20,7 +20,7 @@ use super::instruction_file::{self, Table};
 use crate::big::Big;
 use crate::check::tree::{NumberConversion, NumberHow, NumberType, Rounding};
 use crate::check::types::{Edge, LimitKind, Limits, Size, TypeTable};
-use crate::decimal::{Decimal, HugeDecimal, Number};
+use crate::decimal::{Decimal, Exact, Number, SmallDecimal};
 use crate::host::Value;
 use crate::message::Place;
 
@@ -1071,7 +1071,6 @@ fn write_crossing(crossing: &Crossing, out: &mut Writer) {
         Crossing::Bool => out.u8(3),
         Crossing::Text => out.u8(4),
         Crossing::Decimal => out.u8(6),
-        Crossing::HugeDecimal => out.u8(7),
         Crossing::List(item) => {
             out.u8(8);
             write_crossing(item, out);
@@ -1144,7 +1143,6 @@ fn read_crossing_inside(input: &mut Reader, depth: u32) -> Result<Crossing, File
         3 => Crossing::Bool,
         4 => Crossing::Text,
         6 => Crossing::Decimal,
-        7 => Crossing::HugeDecimal,
         8 => Crossing::List(Box::new(read_crossing(input, depth + 1)?)),
         9 => Crossing::Dict(Box::new(read_crossing(input, depth + 1)?), Box::new(read_crossing(input, depth + 1)?)),
         10 => Crossing::Maybe { inner: Box::new(read_crossing(input, depth + 1)?), layout: input.u16()? },
@@ -1282,25 +1280,32 @@ fn write_number(number: &Number, out: &mut Writer) {
             out.u128(value.coefficient);
             out.u32(value.exponent.cast_unsigned());
         }
-        Number::HugeDecimal(value) => {
+        Number::Grown(value) => {
             out.u8(2);
-            value.coefficient.write_file(out);
-            out.u64(value.exponent.cast_unsigned());
+            value.write_file(out);
         }
     }
 }
 
-/// An exact value of any size.
-pub(crate) fn read_exact(input: &mut Reader) -> Result<HugeDecimal, FileError> {
-    Ok(HugeDecimal::new(Big::read_file(input)?, input.u64()?.cast_signed()))
+/// An exact number's limit, whose exponent is one an exact number has: any other would be written out as more digits than
+/// a host has room for.
+pub(crate) fn read_exact(input: &mut Reader) -> Result<Exact, FileError> {
+    let exact = Exact::new(Big::read_file(input)?, input.u64()?.cast_signed());
+    if !(crate::decimal::EXPONENT_MIN..=crate::decimal::EXPONENT_MAX).contains(&exact.exponent) {
+        return Err(FileError::Damaged("a limit past what an exact number holds"));
+    }
+    Ok(exact)
 }
 
 fn read_number(input: &mut Reader) -> Result<Number, FileError> {
     Ok(match input.u8()? {
         0 => Number::Huge(Big::read_file(input)?),
         1 => {
-            let decimal =
-                Decimal { negative: input.flag()?, coefficient: input.u128()?, exponent: input.u32()?.cast_signed() };
+            let decimal = SmallDecimal {
+                negative: input.flag()?,
+                coefficient: input.u128()?,
+                exponent: input.u32()?.cast_signed(),
+            };
             // A `Decimal` keeps at most 34 digits inside its exponents (D116).
             if decimal.coefficient >= 10u128.pow(34)
                 || !(crate::decimal::EXPONENT_MIN..=crate::decimal::EXPONENT_MAX).contains(&i64::from(decimal.exponent))
@@ -1309,7 +1314,7 @@ fn read_number(input: &mut Reader) -> Result<Number, FileError> {
             }
             Number::Decimal(decimal)
         }
-        2 => Number::HugeDecimal(read_exact(input)?),
+        2 => Decimal::from_big(&Big::read_file(input)?).into(),
         _ => return Err(FileError::Damaged("a number that isn't one")),
     })
 }
@@ -1320,7 +1325,6 @@ fn write_conversion(conversion: NumberConversion, out: &mut Writer) {
         NumberType::BinRat => 1,
         NumberType::Text => 2,
         NumberType::Decimal => 4,
-        NumberType::HugeDecimal => 5,
     };
     out.u8(kind(conversion.from));
     out.u8(kind(conversion.to));
@@ -1349,7 +1353,6 @@ fn read_conversion(input: &mut Reader) -> Result<NumberConversion, FileError> {
             1 => NumberType::BinRat,
             2 => NumberType::Text,
             4 => NumberType::Decimal,
-            5 => NumberType::HugeDecimal,
             _ => return Err(FileError::Damaged("a number type that isn't one")),
         })
     };
@@ -1389,11 +1392,7 @@ fn write_value(value: &Value, out: &mut Writer) {
         }
         Value::Decimal(value) => {
             out.u8(6);
-            write_number(&Number::Decimal(*value), out);
-        }
-        Value::HugeDecimal(value) => {
-            out.u8(7);
-            write_number(&Number::HugeDecimal(value.clone()), out);
+            write_number(&value.clone().into(), out);
         }
         Value::List(items) | Value::Record(items) => {
             out.u8(if matches!(value, Value::List(_)) { 8 } else { 9 });
@@ -1443,28 +1442,16 @@ fn read_value(input: &mut Reader, depth: u32) -> Result<Value, FileError> {
         }
         Ok(items)
     };
-    let number = |input: &mut Reader, wanted: u8| -> Result<Number, FileError> {
-        let number = read_number(input)?;
-        let kind = match number {
-            Number::Huge(_) => 0,
-            Number::Decimal(_) => 1,
-            Number::HugeDecimal(_) => 2,
-        };
-        if kind == wanted { Ok(number) } else { Err(FileError::Damaged("a number of the wrong type")) }
-    };
     Ok(match input.u8()? {
         0 => Value::Nothing,
         1 => Value::Int(input.u64()?.cast_signed()),
         2 => Value::BinRat(f64::from_bits(input.u64()?)),
         3 => Value::Bool(input.flag()?),
         4 => Value::Text(input.text()?),
-        6 => match number(input, 1)? {
-            Number::Decimal(value) => Value::Decimal(value),
-            _ => return Err(FileError::Damaged("a number of the wrong type")),
-        },
-        7 => match number(input, 2)? {
-            Number::HugeDecimal(value) => Value::HugeDecimal(value),
-            _ => return Err(FileError::Damaged("a number of the wrong type")),
+        6 => match read_number(input)? {
+            Number::Huge(_) => return Err(FileError::Damaged("a number of the wrong type")),
+            Number::Decimal(value) => Value::Decimal(value.into()),
+            Number::Grown(value) => Value::Decimal(Decimal::from_big(&value)),
         },
         8 => Value::List(list(input)?),
         9 => Value::Record(list(input)?),

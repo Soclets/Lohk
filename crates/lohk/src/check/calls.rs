@@ -135,8 +135,8 @@ impl<'a> Checker<'a> {
             checked.type_id = base;
         }
         let in_root = |checker: &mut Self, base: TypeId| root.map_or(base, |unit| checker.measured_type(base, unit));
-        // trace: D127. A `Decimal`'s root is correctly rounded, a `HugeDecimal`'s exact or a stop.
-        if self.takes_decimal(checked.type_id, false) {
+        // trace: D127. An exact number's root is correctly rounded.
+        if self.takes_decimal(checked.type_id) {
             let type_id = in_root(self, checked.type_id);
             return Expression { kind: ExpressionKind::Sqrt(Box::new(checked)), type_id, place };
         }
@@ -239,6 +239,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The script as written at `place`, when it's on one line.
+    #[cold]
     pub(super) fn written_at(&self, place: Place) -> Option<String> {
         let line: Vec<char> = self.source_line(place.line).chars().collect();
         let from = place.column.checked_sub(1)? as usize;
@@ -247,6 +248,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D233. A method's call as `|>` writes it, from the script's own text: `value |> method(rest)`, or bare
     /// with nothing else given, as `goblin |> is_alive`.
+    #[cold]
     fn piped(&self, value: Place, method: &str, arguments: &[syntax::Entry<'a>]) -> Option<String> {
         let value = self.written_at(value)?;
         let mut rest = Vec::with_capacity(arguments.len());
@@ -266,6 +268,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D233. The line with the call at `call` written as `piped`, bracketed where more is around it, and with a
     /// `;` when the line then has two or more `|>` (D180).
+    #[cold]
     pub(super) fn line_with_piped(&self, call: Place, piped: &str) -> Option<String> {
         let line: Vec<char> = self.source_line(call.line).chars().collect();
         let from = call.column.checked_sub(1)? as usize;
@@ -287,6 +290,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D233. A method called with a dot, as `goblin.is_alive()`: refused, with its `|>` form as the fix.
+    #[cold]
     fn refuse_dot_call(
         &mut self,
         receiver: &syntax::Expression<'a>,
@@ -314,6 +318,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D233. The type, or Lohk's own kinds of value, a method named `path` belongs to, when it names one.
+    #[cold]
     fn method_owner_named(&self, path: &[&str]) -> Option<String> {
         let [word] = path else {
             return (path == ["split", "no_empty"]).then(|| "text".to_owned());
@@ -338,6 +343,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D233. A method called as a plain procedure, as `is_alive(goblin)`: refused, with its `|>` form as the
     /// fix.
+    #[cold]
     fn refuse_plain_method_call(&mut self, word: &str, owner: &str, arguments: &[syntax::Entry<'a>], place: Place) {
         let piped = arguments
             .split_first()
@@ -359,6 +365,7 @@ impl<'a> Checker<'a> {
     /// never mixed, with units or without; `sin`, `cos` and `tan` on an angle in `rads`, `degs` or `turns`, or a
     /// plain `BinRat` in radians; `asin`, `acos` and `atan2` giving `rads`; `lerp` on two values of one unit group.
     #[allow(clippy::too_many_lines)] // one case per kind of built-in, each with its units
+    #[cold]
     fn maths_call(&mut self, path: &[&str], arguments: &[syntax::Entry<'a>], place: Place) -> Expression {
         use super::tree::MathsFunction as Function;
         let word = path.first().copied().unwrap_or_default();
@@ -487,7 +494,7 @@ impl<'a> Checker<'a> {
                     .types
                     .measured(first.type_id)
                     .map_or(self.program.types.resolve(first.type_id), |(base, _)| base);
-                let decimal = function == Function::Lerp && self.takes_decimal(first.type_id, true);
+                let decimal = function == Function::Lerp && self.takes_decimal(first.type_id);
                 if plain != BIN_RAT && !decimal && !self.program.types.is_open(plain) {
                     return refuse_bin_rat(self, &first);
                 }
@@ -506,7 +513,7 @@ impl<'a> Checker<'a> {
                 if function == Function::Lerp {
                     let Some(by) = entries.get(2) else { return Self::error(place) };
                     // trace: D127. A `Decimal`'s `lerp` goes by a `Decimal`.
-                    let by_type = if self.takes_decimal(first.type_id, true) { first.type_id } else { BIN_RAT };
+                    let by_type = if self.takes_decimal(first.type_id) { first.type_id } else { BIN_RAT };
                     let by = self.expression(&by.value, Some(by_type));
                     if !self.program.types.unify(by.type_id, by_type) {
                         return refuse_bin_rat(self, &by);
@@ -535,6 +542,7 @@ impl<'a> Checker<'a> {
     }
 
     /// An unknown narrowing is refused, with the word's real narrowings listed (D13, Unio D102).
+    #[cold]
     fn refuse_unknown_narrowing(&mut self, path: &[&str], place: Place) {
         let word = path.first().copied().unwrap_or_default();
         let prefix = format!("{word}.");
@@ -630,6 +638,7 @@ impl<'a> Checker<'a> {
         self.cursor_call = Some((name.to_owned(), parameter));
     }
 
+    #[cold]
     pub(super) fn bind_arguments<L: Labels + ?Sized>(
         &mut self,
         name: &str,
@@ -731,6 +740,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D87. Arguments in another order than declared are refused, with the call put in order as the fix when
     /// it's on one line.
+    #[cold]
     fn refuse_order(&mut self, name: &str, bound: &[Option<usize>], arguments: &[syntax::Entry<'a>], place: Place) {
         let start = |entry: &syntax::Entry| entry.label.as_ref().map_or(entry.value.place, |label| label.place);
         let mut message = crate::message::Message::refused(
@@ -972,6 +982,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D161, D218. What a call fills a type parameter in with, to be worked out: a type, or for a unit to be
     /// filled in, a unit, carried as a number type with nothing but that unit.
+    #[cold]
     pub(super) fn filled_in_later(&mut self, parameter: TypeId) -> TypeId {
         let is_unit = self.program.types.requirement_of(parameter).and_then(super::types::unit_limit).is_some();
         match self.program.types.fresh_unit() {
@@ -980,6 +991,7 @@ impl<'a> Checker<'a> {
         }
     }
 
+    #[cold]
     fn door_call(
         &mut self,
         door: u32,
@@ -1062,6 +1074,7 @@ impl<'a> Checker<'a> {
     /// trace: D164. The type of the value before a method's dot, when it's plain to see without checking it: a
     /// variable, a record or case being built, a record's field, or a call to a procedure or method, whose first line
     /// says what it gives. Nothing else, which leaves the call to Lohk's own methods.
+    #[cold]
     pub(super) fn receiver_type(&mut self, receiver: &syntax::Expression<'a>) -> Option<TypeId> {
         match &receiver.kind {
             syntax::ExpressionKind::Name(_) | syntax::ExpressionKind::Group(_) => self.peek_type(receiver),

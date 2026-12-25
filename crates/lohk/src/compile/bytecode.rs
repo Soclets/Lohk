@@ -536,12 +536,12 @@ pub enum Instruction {
         base: Register,
         function: u8,
     },
-    /// A `Decimal` or `HugeDecimal` written in the script: `numbers` at `site` (D116).
+    /// An exact number written in the script: `numbers` at `site` (D116).
     LoadNumber {
         to: Register,
         site: u16,
     },
-    /// An operation on `Decimal`s or `HugeDecimal`s (D116, D127): `operation` is the type
+    /// An operation on exact numbers (D116, D127): `operation` is the type
     /// times 32 plus the operation, as [`number_operation`] numbers them. A built-in with more than two values
     /// takes them from `left` on.
     NumberOperation {
@@ -550,7 +550,7 @@ pub enum Instruction {
         right: Register,
         operation: u8,
     },
-    /// `target = target op right` on a `Decimal` or `HugeDecimal`, with `operation` as
+    /// `target = target op right` on an exact number, with `operation` as
     /// `NumberOperation` has it: changed where it is when nothing else holds it, or else made anew, the old one
     /// released (Building rule 5, D15).
     NumberUpdate {
@@ -894,7 +894,7 @@ pub enum JoinPiece {
     BinRat(Register),
     /// A `BinRat` shown to so many digits after its point, with no `~` (D94, Unio D175).
     Places(Register, u8),
-    /// A `Decimal` or `HugeDecimal` shown to so many digits after its point (D94, D125).
+    /// An exact number shown to so many digits after its point (D94, D125).
     NumberPlaces(Register, u8),
     /// Any other value, shown as it's written in Lohk, by its type's number in the script's types (D100).
     Value(Register, u32),
@@ -917,7 +917,6 @@ pub enum Crossing {
     Bool,
     Text,
     Decimal,
-    HugeDecimal,
     List(Box<Crossing>),
     Dict(Box<Crossing>, Box<Crossing>),
     Maybe {
@@ -1321,7 +1320,7 @@ pub struct Compiled {
     pub scales: Vec<(crate::check::types::Size, bool)>,
     /// The limits each `CheckLimits` holds a value to, by its site (D107).
     pub limits: Vec<crate::check::types::Limits>,
-    /// The `Decimal`s and `HugeDecimal`s written in the script (D116).
+    /// The exact numbers written in the script (D116).
     pub numbers: Vec<crate::decimal::Number>,
     /// trace: D243. The whole numbers past 64 bits written in the script.
     pub wholes: Vec<crate::big::Big>,
@@ -1511,7 +1510,7 @@ pub mod number_operation {
     pub const SQRT: u8 = 18;
     /// `a`, `to:` and `by:` in three registers from `left`.
     pub const LERP: u8 = 19;
-    /// What the type adds: a `Decimal` 1, a `HugeDecimal` 2, each times this.
+    /// What an exact number's operation adds.
     pub const TYPE: u8 = 32;
     /// Added when `right` holds a plain `Int`, standing for the same number of the operation's type, so it's never
     /// made on the heap (Building rule 5).

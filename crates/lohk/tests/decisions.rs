@@ -15,12 +15,6 @@ fn run(source: &str) -> Result<Vec<String>, String> {
     doors
         .add("show_msg", move |text: String| into.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(text))
         .map_err(|message| message.text())?;
-    // How a `HugeDecimal` is written as a type isn't decided, so scripts get them from a door.
-    doors
-        .add("huge_decimal", |digits: String| {
-            lohk::decimal::HugeDecimal::from_text(&digits).unwrap_or_else(|| lohk::decimal::HugeDecimal::from_int(0))
-        })
-        .map_err(|message| message.text())?;
     match Script::load("test.lohk", source, &doors, LIMITS) {
         Ok(_) => Ok(shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
         Err(Error::Refused(messages)) => Err(messages.text()),
@@ -206,6 +200,81 @@ fn d107_d128_ranged_numbers_are_checked_where_values_land() {
     assert_eq!(shows(bin_rats), ["12.5"]);
 }
 
+// trace: D254. An exact number never rounds in front of its point: past 34 digits it grows, whole, and comes back.
+#[test]
+fn d254_an_exact_number_grows_in_front_of_its_point() {
+    let count = "mut gold <- exactly 9999999999999999999999999999999999\nfor turn from 1 to 3\n    gold <- _ + 1\n    show_msg(\"{turn} {gold}\")\nend\ngold <- _ - 5\nback = gold + 0.5 - 0.5\nshow_msg(\"{gold} {back}\")\n";
+    assert_eq!(
+        shows(count),
+        [
+            "1 10000000000000000000000000000000000",
+            "2 10000000000000000000000000000000001",
+            "3 10000000000000000000000000000000002",
+            "9999999999999999999999999999999997 9999999999999999999999999999999998"
+        ]
+    );
+    let rounded = "big = exactly 10000000000000000000000000000000001\na = big + 0.5\nb = big * 1.05\nc = big / 4\nd = big eq big + 0.25\ne = big as Int\nshow_msg(\"{a} {b} {c} {d}\")\n";
+    assert!(refusal(rounded).contains("nothing says how it becomes a whole one"), "{}", refusal(rounded));
+    assert_eq!(
+        shows(&rounded.replace("big as Int", "(big as.floor Int) - 1").replace("{d}", "{d} {e}")),
+        [
+            "10000000000000000000000000000000002 10500000000000000000000000000000001 2500000000000000000000000000000000 true 10000000000000000000000000000000000"
+        ]
+    );
+    let whole = "n = 123456789012345678901234567890123456789012\nexact = exactly 0.5 + n\nm = n as Decimal\nsame = m eq n\nread = \"123456789012345678901234567890123456789012.75\" as Decimal ?? 0\nshow_msg(\"{exact} {m} {same} {read} {read, places: 2}\")\n";
+    assert_eq!(
+        shows(whole),
+        [
+            "123456789012345678901234567890123456789012 123456789012345678901234567890123456789012 true 123456789012345678901234567890123456789013 123456789012345678901234567890123456789013.00"
+        ]
+    );
+    let digits = "x = exactly 123456789012345678901234567890123456789012.5\nshow_msg(\"{x}\")\n";
+    assert!(refusal(digits).contains("has more digits than an exact number keeps"), "{}", refusal(digits));
+    let power = "x = exactly 2\ny = x ** 200\nr = sqrt(y)\nlow = min(y, x)\nheld = clamp(-y, low: -3, high: 5)\nshow_msg(\"{y} {r} {low} {held}\")\n";
+    assert_eq!(
+        shows(power),
+        ["1606938044258990275541962092341162602522202993782792835301376 1267650600228229401496703205376 2 -3"]
+    );
+    for by in ["0", "exactly 0.00"] {
+        let zero = format!("x = exactly 1\ny = x / {by}\nshow_msg(\"{{y}}\")\n");
+        assert!(refusal(&zero).contains("this divides by zero"), "{}", refusal(&zero));
+    }
+    let old = "proc total(n : HugeDecimal) -> Int\n    return n as.floor Int\nend\n";
+    assert!(refusal(old).contains("fix:     `proc total(n : Decimal) -> Int`"), "{}", refusal(old));
+}
+
+// trace: D14, D127. A tiny number to a huge power is nothing, found with next to no work: it once asked its host for more
+// memory than any machine has.
+#[test]
+fn d127_a_power_too_small_to_hold_is_zero() {
+    let script =
+        "x = exactly 0.5\nn = 1000000000000\ny = x ** n\nz = exactly 2 ** -n\nshow_msg(\"{y eq 0} {z eq 0}\")\n";
+    let script = script.replace("{y eq 0} {z eq 0}", "{y, places: 2} {z, places: 2}");
+    assert_eq!(shows(&script), ["0.00 0.00"]);
+    let digits = "x = exactly 1.01\ny = x ** 1000000\nlong = (y as Text)'len\nshow_msg(\"{long}\")\n";
+    let stopped = run(digits).map_or_else(|error| error, |shown| shown.join(""));
+    assert!(stopped == "4322" || stopped.contains("ran out of steps"), "{stopped}");
+}
+
+// trace: D14, D254. Growing costs steps and memory as it goes, so a script that never stops growing is stopped.
+#[test]
+fn d254_growing_is_counted() {
+    let forever = "mut gold <- exactly 4.99\nwhile true\n    gold <- _ * _\nend\n";
+    let stopped = run(forever).err().unwrap_or_default();
+    assert!(stopped.contains("ran out of steps") || stopped.contains("memory"), "{stopped}");
+    let power = "x = exactly 1.000001\ny = x ** 9223372036854775807\nshow_msg(\"{y}\")\n";
+    let stopped = run(power).err().unwrap_or_default();
+    assert!(stopped.contains("ran out of steps") || stopped.contains("memory"), "{stopped}");
+}
+
+// trace: D243, D14. Work on a big number is counted in its 32-bit pieces, 64 of them a step, so multiplying one by a small
+// number costs as many as the big one has.
+#[test]
+fn d243_multiplying_by_a_small_number_is_counted_once_through() {
+    let script = "mut n <- 1\nfor turn from 1 to 5000\n    n <- _ * 105\n    if turn eq 5000\n        show_msg(\"done\")\n    end\nend\n";
+    assert_eq!(shows(script), ["done"]);
+}
+
 // trace: D256, D128, D103. An exact number's limits, on a name, a field, a parameter and a result, as the others'.
 #[test]
 fn d256_an_exact_number_has_limits_too() {
@@ -337,20 +406,12 @@ fn d116_d119_d124_d125_decimals_are_exact_and_keep_their_places() {
     assert_eq!(shows(script), ["14.97 15.47 3.00 true 3.333333333333333333333333333333333 3.33"]);
     assert!(refusal("x = exactly 1.5 + ~0.1\nshow_msg(\"{x}\")\n").contains("takes no `~`"));
     assert!(refusal("x = exactly 1.5\ny = 2.0\nz = x + y\nshow_msg(\"{z}\")\n").contains("mixes with no exact number"));
-    let exact = "x = huge_decimal(\"0.1\")\ny = x + 0.2\nz = x * x * x\nshow_msg(\"{y} {z}\")\n";
-    assert_eq!(shows(exact), ["0.3 0.001"]);
-    assert!(
-        run("x = huge_decimal(\"1.0\")\ny = x / 3\nshow_msg(\"{y}\")\n")
-            .err()
-            .unwrap_or_default()
-            .contains("no exact decimal answer")
-    );
 }
 
 #[test]
 fn d126_converting_between_number_types() {
-    let script = "price = exactly 4.99\nf = price as.floor Int\nn = price as.nearest Int\nbin_rat = price as BinRat ?? 0.0\nshown = ~0.1 as.shown Decimal\nnearest = ~0.1 as.nearest Decimal\nread = \" 12.50 \" as Decimal ?? 0.0\nbad = \"twelve\" as Decimal ?? 0.0\nhuge = huge_decimal(\"1.25\")\nback = huge as Decimal ?? 0.0\nwhole = huge as.ceil Int\nshow_msg(\"{f} {n} {bin_rat} {shown} {nearest} {read} {bad} {back} {whole}\")\n";
-    assert_eq!(shows(script), ["4 5 ~4.99 0.1 0.1000000000000000055511151231257827 12.50 0.0 1.25 2"]);
+    let script = "price = exactly 4.99\nf = price as.floor Int\nn = price as.nearest Int\nbin_rat = price as BinRat ?? 0.0\nshown = ~0.1 as.shown Decimal\nnearest = ~0.1 as.nearest Decimal\nread = \" 12.50 \" as Decimal ?? 0.0\nbad = \"twelve\" as Decimal ?? 0.0\nhuge = exactly 1.25\nwhole = huge as.ceil Int\nshow_msg(\"{f} {n} {bin_rat} {shown} {nearest} {read} {bad} {whole}\")\n";
+    assert_eq!(shows(script), ["4 5 ~4.99 0.1 0.1000000000000000055511151231257827 12.50 0.0 2"]);
     assert!(refusal("x = ~0.1 as Decimal\nshow_msg(\"{x}\")\n").contains("nothing says which exact number it becomes"));
     assert!(
         refusal("x = exactly 2.5\ny = x as Int ?? 0\nshow_msg(\"{y}\")\n")
@@ -360,14 +421,8 @@ fn d126_converting_between_number_types() {
 
 #[test]
 fn d127_operations_on_the_new_number_types() {
-    let script = "pot = exactly 10.00\nshare = pot div.floor 3\nleft = pot rem.floor 3\nr = exactly 2.25\nroot = sqrt(r)\nsquare = r ** 2\nsize = abs(-r)\nlow = min(r, 1.5)\nmid = lerp(r, to: 4.25, by: 0.5)\nh = huge_decimal(\"2.25\")\nhroot = sqrt(h)\nshow_msg(\"{share} {left} {root} {square} {size} {low} {mid} {hroot}\")\n";
-    assert_eq!(shows(script), ["3 1.00 1.5 5.0625 2.25 1.5 3.250 1.5"]);
-    assert!(
-        run("h = huge_decimal(\"2.0\")\nr = sqrt(h)\nshow_msg(\"{r}\")\n")
-            .err()
-            .unwrap_or_default()
-            .contains("no exact decimal answer")
-    );
+    let script = "pot = exactly 10.00\nshare = pot div.floor 3\nleft = pot rem.floor 3\nr = exactly 2.25\nroot = sqrt(r)\nsquare = r ** 2\nsize = abs(-r)\nlow = min(r, 1.5)\nmid = lerp(r, to: 4.25, by: 0.5)\nshow_msg(\"{share} {left} {root} {square} {size} {low} {mid}\")\n";
+    assert_eq!(shows(script), ["3 1.00 1.5 5.0625 2.25 1.5 3.250"]);
     assert!(refusal("x = 4\ny = sqrt(x)\nshow_msg(\"{y}\")\n").contains("`sqrt` takes"));
 }
 
@@ -377,7 +432,6 @@ fn d243_a_big_whole_number_takes_units_and_limits() {
     let script = "mut x[min.clamp: 0, max.clamp: 1000] <- 5\nx <- x * 1000\nbig = 99999999999999999999\ny[max.clamp: 7] = big\nmut gold <- 250 * 1 cents\ngold <- gold + 2 dollars\nw = gold to cents\nmore = gold > 3 dollars\nshow_msg(\"{x} {y} {gold} {w} {more}\")\ngroup.unit money\n    _::cents base\n    _::dollars = 100 cents\nend\n";
     assert_eq!(shows(script), ["1000 7 450 cents 450 true"]);
     assert!(refusal("h[min: 0] = -5\nshow_msg(\"{h}\")\n").contains("below its type's `min: 0`"));
-    assert!(refusal("d[min: 0] = exactly 5\nshow_msg(\"{d}\")\n").contains("isn't decided yet"));
 }
 
 // trace: D146, D157, D158

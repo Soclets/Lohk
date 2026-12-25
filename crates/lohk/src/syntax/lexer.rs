@@ -115,6 +115,7 @@ impl Keyword {
 
     /// The keyword as it's written.
     #[must_use]
+    #[cold]
     pub fn word(self) -> &'static str {
         match self {
             Keyword::Mut => "mut",
@@ -210,6 +211,7 @@ pub enum Symbol {
 
 impl Symbol {
     #[must_use]
+    #[cold]
     pub fn text(self) -> &'static str {
         match self {
             Symbol::Equals => "=",
@@ -270,6 +272,7 @@ pub enum TokenKind<'a> {
 impl TokenKind<'_> {
     /// How the token reads in a message.
     #[must_use]
+    #[cold]
     pub fn describe(&self) -> String {
         match self {
             TokenKind::Name(name) | TokenKind::TypeName(name) => format!("`{name}`"),
@@ -825,11 +828,13 @@ impl<'a> Lexer<'a> {
 
     /// trace: D180, D233. Whether the statement being read has two or more `|>`, a slide or a chain of methods,
     /// which ends with `;`.
+    #[cold]
     fn holds_slide(&self) -> bool {
         self.current().iter().filter(|token| matches!(token.kind, TokenKind::Symbol(Symbol::Slide))).nth(1).is_some()
     }
 
     /// trace: D180, D233. A statement with two or more `|>` that ends without `;`, refused at its last step.
+    #[cold]
     fn missing_semicolon(&self, line: &str) -> Message {
         let tokens = self.current();
         let last_slide = tokens.iter().rposition(|token| matches!(token.kind, TokenKind::Symbol(Symbol::Slide)));
@@ -1291,6 +1296,7 @@ impl<'a> Lexer<'a> {
 
 /// trace: D262. A type written as its plainest value in backticks, refused with every such type on the line written
 /// by its name as the fix.
+#[cold]
 fn type_in_backticks(number: u32, (characters, index): (&[char], usize)) -> Message {
     let width = characters.iter().skip(index + 1).position(|&next| next == '`').map_or(1, |length| length + 2);
     let place = Place::new(number, column_of(index), u32::try_from(width).unwrap_or(1));

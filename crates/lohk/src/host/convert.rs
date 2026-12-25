@@ -119,7 +119,6 @@ plain!(f64, BinRat, BinRat, |bin_rat| bin_rat.to_bits(), f64::from_bits);
 plain!(bool, Bool, Bool, |flag| u64::from(*flag), |bits| bits != 0);
 plain!(String, Text, Text);
 plain!(crate::decimal::Decimal, Decimal, Decimal);
-plain!(crate::decimal::HugeDecimal, HugeDecimal, HugeDecimal);
 
 impl<T: LohkType> LohkType for Vec<T> {
     fn host_type() -> HostType {

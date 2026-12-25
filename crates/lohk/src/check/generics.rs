@@ -50,6 +50,7 @@ fn inside(visit: &mut dyn Visit, path: &mut Inside) {
     visit.variable(&mut path.part);
 }
 
+#[cold]
 fn statement(visit: &mut dyn Visit, statement_: &mut Statement) {
     match &mut statement_.kind {
         StatementKind::Inside { path, change } => {
@@ -300,7 +301,8 @@ impl Visit for Fill<'_> {
     /// trace: D221. A value whose unit is filled in, measured in a named unit: its factor, now the unit is known.
     fn expression(&mut self, expression: &mut Expression) {
         let ExpressionKind::Convert { conversion, value } = &mut expression.kind else { return };
-        let Conversion::ScaleLater { from, to, from_int } = *conversion else { return };
+        let Conversion::ScaleLater { from, to, from_int } = conversion else { return };
+        let (from, to, from_int) = (**from, **to, *from_int);
         let from = self.program.types.substitute_unit(from, &self.map);
         if let Some(size) = super::units::unit_factor(&self.program.types.unit_groups, from, to) {
             let result = expression.type_id;
@@ -310,7 +312,7 @@ impl Visit for Fill<'_> {
                 *expression = super::units::scaled_exactly(value, size, result, result);
                 return;
             }
-            *conversion = Conversion::Scale { size, from_int, to_bin_rat: true };
+            *conversion = Conversion::Scale { size: Box::new(size), from_int, to_bin_rat: true };
         } else {
             let types = &self.program.types;
             let who = format!("`{}`", self.name);
@@ -411,6 +413,7 @@ impl Visit for Point<'_> {
 
 /// A copy of a generic procedure with `filled` in place of its type parameters, added to the program, or what makes
 /// the call that asks for it wrong, with why (D246).
+#[cold]
 fn make_instance(
     program: &mut Program,
     generic: ProcedureId,

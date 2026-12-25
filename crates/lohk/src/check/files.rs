@@ -79,6 +79,7 @@ pub(super) enum Made {
 pub(super) type MadeNames<'a> = HashMap<&'a str, (Made, bool)>;
 
 /// Every name a file's top level makes (D276, D278).
+#[cold]
 fn made_by<'a>(tree: &syntax::Script<'a>) -> MadeNames<'a> {
     let mut made = HashMap::new();
     let mut private = tree.private.iter().copied().peekable();
@@ -158,6 +159,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Gives every file a table of its own, each starting with what the host opened, which is all the checker has so far.
+    #[cold]
     pub(super) fn open_files(&mut self) {
         let host = self.swap_names(FileNames::default());
         self.file_names = self.files.iter().map(|_| host.clone()).collect();
@@ -167,6 +169,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D276 to D278. What the file being entered takes out of the ones it uses, each checked: the file makes it, it
     /// isn't `priv`, and nothing else here has its name.
+    #[cold]
     pub(super) fn take_out(&mut self) {
         let Some(this) = self.this_file() else { return };
         for (used, &from) in this.tree.uses.iter().zip(&this.used) {
@@ -197,6 +200,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D71, D276. Whether what's taken out can have its name here, refusing where something has it already.
+    #[cold]
     fn taken_name_is_free(&mut self, here: &syntax::Word<'a>, renamed: bool) -> bool {
         const CLASH: &str =
             "two of the same name are told apart by giving one another name with `as`, as `items{make as make_item}`.";
@@ -225,6 +229,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Copies one thing a file makes into this file's tables, under the name it has here.
+    #[cold]
     fn take(&mut self, made: Made, name: &'a str, here: &'a str, from: usize) {
         let Some(theirs) = self.file_names.get(from) else { return };
         match made {
@@ -305,6 +310,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The top-level names a file takes out of others, which are there before its first line runs.
+    #[cold]
     pub(super) fn taken_variables(&self) -> Names<'a, VariableId> {
         let mut names = Names::default();
         for name in self.taken.keys() {
@@ -323,6 +329,13 @@ impl<'a> Checker<'a> {
         if !self.in_several_files() && tree.private.is_empty() {
             return None;
         }
+        Some(self.callable_of(tree))
+    }
+
+    /// [`Checker::callable`] for a script in several files, or with something `priv`.
+    #[cold]
+    #[inline(never)]
+    fn callable_of(&mut self, tree: &syntax::Script<'a>) -> Vec<(String, u32)> {
         let made = made_by(tree);
         let private = |name: &str| made.get(name).is_some_and(|(_, private)| *private);
         let mut callable: Vec<(String, u32)> = self
@@ -345,6 +358,6 @@ impl<'a> Checker<'a> {
             }
         }
         callable.sort_by_key(|&(_, id)| id);
-        Some(callable)
+        callable
     }
 }

@@ -1,6 +1,7 @@
 //! Lohk's number types checked against an outside reference, Python, on random numbers from a fixed seed (D115,
 //! D116, D124 to D127): integers against Python's `int`, `Decimal` against Python's `decimal` set to
-//! decimal128's rules (34 digits, its exponent range, a tie to even), and `HugeDecimal` against exact fractions.
+//! decimal128's rules (34 digits, its exponents, a tie to even) and to whole numbers past them (D254), and the exact values
+//! answers are worked out as against exact fractions.
 //! Each case is worked out by Lohk here and by Python in a process of its own, and every line must match.
 
 use std::fmt::Write as _;
@@ -8,7 +9,7 @@ use std::io::Write as _;
 use std::process::{Command, Stdio};
 
 use lohk::big::Big;
-use lohk::decimal::{Decimal, HugeDecimal, NumberError};
+use lohk::decimal::{Decimal, Exact, NumberError, SmallDecimal};
 
 /// A fixed-seed source of random numbers, so a failing case can be run again.
 struct Random(u64);
@@ -73,7 +74,6 @@ fn agree(what: &str, cases: &[String], lohk: &[String], program: &str) {
 fn error_name(error: NumberError) -> &'static str {
     match error {
         NumberError::ByZero => "by_zero",
-        NumberError::Inexact => "inexact",
         NumberError::TooBig => "too_big",
         NumberError::Negative => "negative",
     }
@@ -131,8 +131,8 @@ fn int_numbers_agree_with_python() {
     agree("integers", &cases, &lohk, &program);
 }
 
-/// A random `Decimal`: up to 34 digits, its exponent mostly near zero, now and then near either end of its range.
-fn random_decimal(random: &mut Random) -> Decimal {
+/// A random exact number: up to 34 digits, its exponent mostly near zero, now and then near either end of its range.
+fn random_decimal(random: &mut Random) -> SmallDecimal {
     let size = usize::try_from(random.below(34) + 1).unwrap_or(1);
     let coefficient = random.digits(size).parse::<u128>().unwrap_or(0);
     let exponent = match random.below(10) {
@@ -140,53 +140,68 @@ fn random_decimal(random: &mut Random) -> Decimal {
         1 => 6111 - i32::try_from(random.below(40)).unwrap_or(0),
         _ => i32::try_from(random.below(41)).unwrap_or(0) - 20,
     };
-    Decimal { negative: random.below(2) == 0, coefficient, exponent }
+    SmallDecimal { negative: random.below(2) == 0, coefficient, exponent }
 }
 
-fn decimal_line(result: Result<Decimal, NumberError>) -> String {
+/// An answer, with the exponent it kept; without one, as an amount, when a number it came from had grown, since those keep
+/// none (D254).
+fn decimal_line(result: Result<Decimal, NumberError>, exponents: bool) -> String {
     match result {
-        Ok(value) if value.coefficient == 0 => format!("0 {}", value.exponent),
-        Ok(value) => format!("{}{} {}", if value.negative { "-" } else { "" }, value.coefficient, value.exponent),
+        Ok(Decimal::Grown(value)) => format!("grown {}", value.to_decimal()),
+        Ok(Decimal::Small(value)) if !exponents => {
+            let amount = value.exact().trimmed(1 << 20);
+            if value.is_zero() {
+                "0".to_owned()
+            } else {
+                format!("{} {}", amount.coefficient.to_decimal(), amount.exponent)
+            }
+        }
+        Ok(Decimal::Small(value)) if value.coefficient == 0 => format!("0 {}", value.exponent),
+        Ok(Decimal::Small(value)) => {
+            format!("{}{} {}", if value.negative { "-" } else { "" }, value.coefficient, value.exponent)
+        }
         Err(error) => error_name(error).to_owned(),
     }
 }
 
-fn python_decimal(value: &Decimal) -> String {
+fn python_decimal(value: &SmallDecimal) -> String {
     format!("D('{}{}E{}')", if value.negative { "-" } else { "" }, value.coefficient, value.exponent)
 }
 
-// trace: D116, D124, D125, D127
+// trace: D116, D124, D125, D127, D254
 #[test]
 fn decimals_agree_with_python_decimal128() {
     let mut random = Random(0x1234_fedc_ba98_7654);
     let mut cases = Vec::new();
     let mut lohk = Vec::new();
     let mut program = String::from(
-        "import decimal\nfrom decimal import Decimal as D\nc = decimal.Context(prec=34, Emax=6144, Emin=-6143, rounding=decimal.ROUND_HALF_EVEN, clamp=1, traps=[decimal.Overflow, decimal.DivisionByZero, decimal.InvalidOperation])\ndecimal.setcontext(c)\ndef show(v):\n    s, digits, e = v.as_tuple()\n    n = int(''.join(map(str, digits)))\n    return f\"0 {e}\" if n == 0 else f\"{'-' if s else ''}{n} {e}\"\ncases = [\n",
+        "import decimal, math, sys\nfrom fractions import Fraction as F\nfrom decimal import Decimal as D\nsys.set_int_max_str_digits(0)\nc = decimal.Context(prec=34, Emax=6144, Emin=-6143, rounding=decimal.ROUND_HALF_EVEN, clamp=1, traps=[decimal.Overflow, decimal.DivisionByZero, decimal.InvalidOperation])\ndecimal.setcontext(c)\ndef show(v, exponents):\n    s, digits, e = v.as_tuple()\n    n = int(''.join(map(str, digits)))\n    if not exponents:\n        if n == 0: return '0'\n        while n % 10 == 0: n //= 10; e += 1\n    return f\"0 {e}\" if n == 0 else f\"{'-' if s else ''}{n} {e}\"\ndef past(v): return v != 0 and v.adjusted() >= 34\ndef whole(op, a, b):\n    a, b = F(a), F(b)\n    if op == 'add': return round(a + b)\n    if op == 'subtract': return round(a - b)\n    if op == 'multiply': return round(a * b)\n    if op == 'divide': return round(a / b)\n    x = abs(a); s = math.isqrt(x.numerator // x.denominator); half = F(2 * s + 1, 2) ** 2\n    return s + 1 if x > half or (x == half and s % 2) else s\ncases = [\n",
     );
     for round in 0..3000 {
         let (a, b) = (random_decimal(&mut random), random_decimal(&mut random));
         let operation = ["add", "subtract", "multiply", "divide", "root"][round % 5];
-        let line = match operation {
-            "add" => decimal_line(a.add(&b)),
-            "subtract" => decimal_line(a.subtract(&b)),
-            "multiply" => decimal_line(a.multiply(&b)),
-            "divide" => decimal_line(a.divide(&b)),
-            _ => decimal_line(a.abs().square_root()),
+        let (left, right) = (Decimal::from(a), Decimal::from(b));
+        let answer = match operation {
+            "add" => Ok(left.add(&right)),
+            "subtract" => Ok(left.subtract(&right)),
+            "multiply" => Ok(left.multiply(&right)),
+            "divide" => left.divide(&right),
+            _ => left.abs().square_root(),
         };
+        let line = decimal_line(answer, !a.is_past_point() && !b.is_past_point());
         let _ = writeln!(program, "  ('{operation}', {}, {}),", python_decimal(&a), python_decimal(&b));
         cases.push(format!("{operation} {} {}", python_decimal(&a), python_decimal(&b)));
         lohk.push(line);
     }
     program.push_str(
-        "]\nfor op, a, b in cases:\n    try:\n        if op == 'add': r = c.add(a, b)\n        elif op == 'subtract': r = c.subtract(a, b)\n        elif op == 'multiply': r = c.multiply(a, b)\n        elif op == 'divide': r = c.divide(a, b)\n        else: r = c.sqrt(abs(a))\n        print(show(r))\n    except decimal.Overflow: print('too_big')\n    except decimal.DivisionByZero: print('by_zero')\n    except decimal.InvalidOperation: print('by_zero' if op == 'divide' else 'invalid')\n",
+        "]\nfor op, a, b in cases:\n    try:\n        if op == 'add': r = c.add(a, b)\n        elif op == 'subtract': r = c.subtract(a, b)\n        elif op == 'multiply': r = c.multiply(a, b)\n        elif op == 'divide': r = c.divide(a, b)\n        else: r = c.sqrt(abs(a))\n        if past(r): print('grown', whole(op, a, b))\n        else: print(show(r, not past(a) and not past(b)))\n    except decimal.Overflow: print('grown', whole(op, a, b))\n    except decimal.DivisionByZero: print('by_zero')\n    except decimal.InvalidOperation: print('by_zero' if op == 'divide' else 'invalid')\n",
     );
     agree("decimals", &cases, &lohk, &program);
 }
 
 // trace: D116, D127
 #[test]
-fn huge_decimals_agree_with_exact_fractions() {
+fn exact_values_agree_with_exact_fractions() {
     let mut random = Random(0x7777_1234_abcd_0001);
     let mut cases = Vec::new();
     let mut lohk = Vec::new();
@@ -195,31 +210,23 @@ fn huge_decimals_agree_with_exact_fractions() {
         let size = usize::try_from(random.below(80) + 1).unwrap_or(1);
         let text = format!("{}{}", random.sign(), random.digits(size));
         let exponent = i64::try_from(random.below(61)).unwrap_or(0) - 30;
-        (HugeDecimal::new(Big::parse(&text).unwrap_or_default(), exponent), format!("F({text}) * F(10) ** {exponent}"))
+        (Exact::new(Big::parse(&text).unwrap_or_default(), exponent), format!("F({text}) * F(10) ** {exponent}"))
     };
     for round in 0..2000 {
         let ((a, a_text), (b, b_text)) = (make(&mut random), make(&mut random));
-        let operation = ["add", "subtract", "multiply", "divide"][round % 4];
+        let operation = ["add", "subtract", "multiply"][round % 3];
         let result = match operation {
-            "add" => Ok(a.add(&b)),
-            "subtract" => Ok(a.subtract(&b)),
-            "multiply" => Ok(a.multiply(&b)),
-            _ => a.divide(&b),
+            "add" => a.add(&b),
+            "subtract" => a.subtract(&b),
+            _ => a.multiply(&b),
         };
         // An exact value, as a fraction in lowest terms.
-        let line = match result {
-            Ok(value) => {
-                let (numerator, denominator) = if value.exponent >= 0 {
-                    (
-                        value.coefficient.multiply(&Big::from_u64(10).power(value.exponent.unsigned_abs())),
-                        Big::from_u64(1),
-                    )
-                } else {
-                    (value.coefficient.clone(), Big::from_u64(10).power(value.exponent.unsigned_abs()))
-                };
-                format!("fraction {} {}", numerator.to_decimal(), denominator.to_decimal())
-            }
-            Err(error) => error_name(error).to_owned(),
+        let line = if result.exponent >= 0 {
+            let whole = result.coefficient.multiply(&Big::from_u64(10).power(result.exponent.unsigned_abs()));
+            format!("fraction {} 1", whole.to_decimal())
+        } else {
+            let under = Big::from_u64(10).power(result.exponent.unsigned_abs());
+            format!("fraction {} {}", result.coefficient.to_decimal(), under.to_decimal())
         };
         let _ = writeln!(program, "  ('{operation}', {a_text}, {b_text}),");
         cases.push(format!("{operation} {a_text} {b_text}"));
@@ -230,7 +237,7 @@ fn huge_decimals_agree_with_exact_fractions() {
     );
     // Lohk's fraction isn't in lowest terms; Python's is, so Lohk's is reduced the same way before comparing.
     let lohk: Vec<String> = lohk.into_iter().map(|line| lowest_terms(&line)).collect();
-    agree("huge decimals", &cases, &lohk, &program);
+    agree("exact values", &cases, &lohk, &program);
 }
 
 /// A "fraction n d" line in lowest terms.

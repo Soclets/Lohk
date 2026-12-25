@@ -16,8 +16,6 @@ pub enum HostType {
     Text,
     /// `Decimal`, [`crate::decimal::Decimal`] (D116).
     Decimal,
-    /// `HugeDecimal`, [`crate::decimal::HugeDecimal`] (D116).
-    HugeDecimal,
     /// `List<T>`, Rust's `Vec<T>`.
     List(Box<HostType>),
     /// `Dict<key: K, value: V>`, Rust's `HashMap<K, V>` (D32).

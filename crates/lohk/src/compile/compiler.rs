@@ -190,6 +190,7 @@ pub fn compile_taking(
 /// # Errors
 ///
 /// As [`compile`].
+#[cold]
 pub fn compile_as(program: &Program, doors: &[DoorSignature], shortcuts: Shortcuts) -> Result<Compiled, Message> {
     let mut compiled = compile_parts(program, doors, shortcuts)?;
     compiled.failure_names = program.failure_names.clone().into();
@@ -307,12 +308,14 @@ fn compile_parts_for(
 impl<'p> Compiler<'p> {
     // ---- small helpers ----
 
+    #[cold]
     fn internal(&mut self, detail: &str) {
         if self.problem.is_none() {
             self.problem = Some(Message::internal(format!("the compiler met {detail}")));
         }
     }
 
+    #[cold]
     fn too_big(&mut self, what: &str) {
         if self.problem.is_none() {
             self.problem = Some(Message::not_built_yet(self.place, format!("{what} aren't")));
@@ -404,13 +407,9 @@ impl<'p> Compiler<'p> {
         }
     }
 
-    /// trace: D116. Which of the number types on the heap a type is: 1 for `Decimal`, 2 for `HugeDecimal`.
+    /// trace: D116. Whether a type is an exact number's, which lives on the heap: 1 when it is.
     fn number_kind(&self, type_id: TypeId) -> Option<u8> {
-        match self.kind(type_id) {
-            Type::Decimal => Some(1),
-            Type::HugeDecimal => Some(2),
-            _ => None,
-        }
+        matches!(self.kind(type_id), Type::Decimal).then_some(1)
     }
 
     fn number_operation(&mut self, operation: u8, type_id: TypeId, to: Register, left: Register, right: Register) {
@@ -419,7 +418,7 @@ impl<'p> Compiler<'p> {
         self.emit(Instruction::NumberOperation { to, left, right, operation });
     }
 
-    /// trace: D115, D116, D127. Maths and comparisons on `Decimal`s and `HugeDecimal`s.
+    /// trace: D115, D116, D127. Maths and comparisons on exact numbers.
     fn number_binary(
         &mut self,
         operator: BinaryOperator,
@@ -537,7 +536,6 @@ impl<'p> Compiler<'p> {
                     Number::Decimal(value) if value.exponent == 0 && !(value.negative && value.coefficient == 0) => {
                         i64::try_from(value.coefficient).ok().map(|whole| if value.negative { -whole } else { whole })
                     }
-                    Number::HugeDecimal(value) if value.exponent == 0 => value.coefficient.to_i64(),
                     _ => None,
                 }?;
                 let register = self.allocate();
@@ -637,7 +635,6 @@ impl<'p> Compiler<'p> {
             Type::Bool => Crossing::Bool,
             Type::Text => Crossing::Text,
             Type::Decimal => Crossing::Decimal,
-            Type::HugeDecimal => Crossing::HugeDecimal,
             Type::List { item, .. } | Type::Array { item, .. } => Crossing::List(Box::new(self.crossing(item))),
             Type::Dict { key, value } => Crossing::Dict(Box::new(self.crossing(key)), Box::new(self.crossing(value))),
             Type::Maybe(inner) => {
@@ -733,6 +730,7 @@ impl<'p> Compiler<'p> {
     }
 
     /// Records, for a call that can pause, what the frame holds there (D54).
+    #[cold]
     fn pause_map(&mut self) {
         let pc = u32::try_from(self.here()).unwrap_or(u32::MAX);
         let moved = self.function.moved_register;
@@ -793,6 +791,7 @@ impl<'p> Compiler<'p> {
     }
 
     /// A default written out plainly, as the host's value, for a call from the host that leaves it out (D42, D104).
+    #[cold]
     fn constant_value(&self, expression: &Expression) -> Option<Value> {
         Some(match &expression.kind {
             ExpressionKind::Int(value) => Value::Int(*value),
@@ -1531,6 +1530,7 @@ impl<'p> Compiler<'p> {
 
     /// Takes the way into a part of a name, then runs `change` on the part (D62). What the change needs was worked
     /// out under hidden names first, so nothing runs between reaching the part and changing it.
+    #[cold]
     fn inside(&mut self, path: &Inside, change: impl FnOnce(&mut Self)) {
         let place = self.place;
         for (hidden, value) in &path.lets {
@@ -1614,6 +1614,7 @@ impl<'p> Compiler<'p> {
 
     /// Puts a record's fields into the registers from `base` on. `fresh` says the registers hold nothing yet, so
     /// the fields can be worked out straight into them.
+    #[cold]
     fn unpack_into(&mut self, value: &Expression, base: Register, fresh: bool) {
         match &value.kind {
             ExpressionKind::BuildRecord { fields, .. } if fresh => {
@@ -1671,6 +1672,7 @@ impl<'p> Compiler<'p> {
 
     /// trace: D202. A statement compiled for the debugger: a `DebugLine` first, with the names in reach, and after it
     /// any name its own blocks made, out of reach once it's done.
+    #[cold]
     fn debug_statement(&mut self, statement: &Statement) {
         self.place = statement.place;
         let mut names: Vec<(VariableId, Location)> = self
@@ -2857,7 +2859,7 @@ impl<'p> Compiler<'p> {
                             if site == u16::MAX {
                                 self.too_big("unit conversions");
                             }
-                            self.out.scales.push((*size, *from_int));
+                            self.out.scales.push((**size, *from_int));
                             self.emit(Instruction::Scale { to, from, site });
                         }
                         false
@@ -3342,6 +3344,7 @@ impl<'p> Compiler<'p> {
 
     /// After a call's failure was handled: both ways, the fine one and the handled one, must leave `to` with a
     /// holder's count of its own when it's a heap value.
+    #[cold]
     fn merge_after_handling(&mut self, fine: usize, to: Register, held: bool, reference: bool) -> bool {
         if reference && !held {
             // The fine way gave a borrowed value, as a dictionary's lookup does; it gets a count like the fallback's.
@@ -3696,6 +3699,7 @@ impl<'p> Compiler<'p> {
     }
 
     /// trace: D95. Two bigger values are equal when their contents are.
+    #[cold]
     fn compare_contents(
         &mut self,
         operator: BinaryOperator,

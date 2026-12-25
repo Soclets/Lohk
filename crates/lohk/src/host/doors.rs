@@ -742,7 +742,10 @@ impl Doors {
             // trace: D276. A script in several files is the same only while every one of them is.
             Some((main, _)) => main.name == name && main.text(loaded.source.as_str()) == source,
         })?;
-        if !kept.get(position).is_some_and(|loaded| self.files_are_the_same(loaded)) {
+        if kept
+            .get(position)
+            .is_some_and(|loaded| !loaded.compiled.files.is_empty() && !self.files_are_the_same(loaded))
+        {
             return None;
         }
         // Moved to the end, as the most recently used, unless it's there already.
@@ -755,6 +758,8 @@ impl Doors {
     }
 
     /// Whether every file a kept script uses still gives the same text.
+    #[cold]
+    #[inline(never)]
     fn files_are_the_same(&self, loaded: &Loaded) -> bool {
         loaded.compiled.files.iter().skip(1).all(|part| {
             let path: Vec<&str> = part.path.iter().map(String::as_str).collect();
@@ -988,7 +993,7 @@ impl DoorOptions<'_> {
 /// A door's number with a unit (D111, D244), the unit's spelling checked here and its name when a script loads.
 fn measured(door: &str, base: HostType, unit: &str) -> Result<HostType, Message> {
     // trace: D111, D244. Every kind of number can have a unit.
-    if !matches!(base, HostType::Int | HostType::BinRat | HostType::Decimal | HostType::HugeDecimal) {
+    if !matches!(base, HostType::Int | HostType::BinRat | HostType::Decimal) {
         return Err(door_refusal(
             door,
             format!("only a number has a unit, but `{door}` is given `{unit}` for another type"),

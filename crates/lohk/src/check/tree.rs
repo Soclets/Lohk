@@ -262,7 +262,8 @@ pub enum Rounding {
     NearestEven,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Kept small, since every checked expression has room for one: what's bigger than a few bytes is on its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Conversion {
     /// `be.Text` on an `Int`, a `BinRat` or a `Bool`; which one is the value's type (Unio D22, D153).
     ToText,
@@ -277,18 +278,18 @@ pub enum Conversion {
     /// A value moved into another unit of its group: multiplied by `size`, exactly for an `Int` and rounded once
     /// for a `BinRat` (D120, D122).
     Scale {
-        size: super::types::Size,
+        size: Box<super::types::Size>,
         from_int: bool,
         to_bin_rat: bool,
     },
     /// trace: D221. A value whose unit is filled in, measured in a named unit of the group its unit is limited to:
     /// the factor is worked out in each instance, once the unit is known, and the result is a `BinRat`.
     ScaleLater {
-        from: super::types::Unit,
-        to: super::types::Unit,
+        from: Box<super::types::Unit>,
+        to: Box<super::types::Unit>,
         from_int: bool,
     },
-    /// Into or out of `Decimal` or `HugeDecimal`: by itself where nothing can be lost, or with `be.`
+    /// Into or out of `Decimal`: by itself where nothing can be lost, or with `be.`
     /// (D115, D116, D126).
     Number(NumberConversion),
 }
@@ -308,7 +309,6 @@ pub enum NumberType {
     BinRat,
     Text,
     Decimal,
-    HugeDecimal,
 }
 
 /// How a number conversion takes what doesn't fit exactly (D126).
@@ -331,8 +331,7 @@ impl NumberConversion {
         match (self.from, self.to) {
             (NumberType::Text, _) => Some("not_a_number"),
             // trace: D243. A whole number of any size holds any of them once it's rounded.
-            (NumberType::Decimal | NumberType::HugeDecimal, NumberType::BinRat)
-            | (NumberType::HugeDecimal, NumberType::Decimal) => Some("too_big"),
+            (NumberType::Decimal, NumberType::BinRat) => Some("too_big"),
             _ => None,
         }
     }
@@ -421,7 +420,7 @@ pub enum ExpressionKind {
         value: Box<Expression>,
     },
     Sqrt(Box<Expression>),
-    /// An `Int` past 64 bits, a `Decimal` or a `HugeDecimal` written out (D116, D119, D243).
+    /// An `Int` past 64 bits or a `Decimal` written out (D116, D119, D243).
     Number(crate::decimal::Number),
     /// One of the maths built-ins, its arguments in their declared order (D107, D109, D114).
     Maths {

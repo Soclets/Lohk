@@ -92,6 +92,7 @@ pub const LOHK_TYPES: [&str; 9] = ["Int", "BinRat", "Text", "Bool", "Decimal", "
 impl<'a> Checker<'a> {
     /// Notes where the cursor is, keeping a place that knows the type wanted over one that doesn't, since an
     /// expression can be checked more than once.
+    #[cold]
     fn note_cursor(&mut self, kind: CursorKind, wanted: Option<TypeId>) {
         let wanted = self.wanted_text(wanted);
         if self.cursor.as_ref().is_some_and(|known| known.wanted.is_some() || wanted.is_none()) {
@@ -102,6 +103,7 @@ impl<'a> Checker<'a> {
         self.cursor = Some(CursorPlace { kind, wanted, names, call });
     }
 
+    #[cold]
     fn wanted_text(&self, wanted: Option<TypeId>) -> Option<String> {
         let wanted = wanted?;
         match self.program.types.get(wanted) {
@@ -111,6 +113,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The names a statement here can read, innermost first, each once.
+    #[cold]
     fn names_in_reach(&self) -> Vec<NameInReach> {
         let mut found: Vec<NameInReach> = Vec::new();
         let scopes = self.context.scopes.iter().rev().flat_map(super::names::NameTable::iter);
@@ -132,12 +135,14 @@ impl<'a> Checker<'a> {
     }
 
     /// The cursor where a value goes.
+    #[cold]
     pub(super) fn cursor_value(&mut self, wanted: Option<TypeId>) {
         let labels = self.cursor_labels.take().unwrap_or_default();
         self.note_cursor(CursorKind::Value { labels }, wanted);
     }
 
     /// The cursor on a line of its own in a block's body: the words that can start a line there.
+    #[cold]
     pub(super) fn cursor_line_start(&mut self) {
         let mut words = vec!["mut", "unused", "if", "while", "for", "for_each", "match", "comment"];
         match self.context.procedure {
@@ -155,11 +160,13 @@ impl<'a> Checker<'a> {
     }
 
     /// The cursor after `break`.
+    #[cold]
     pub(super) fn cursor_loops(&mut self, names: Vec<String>) {
         self.note_cursor(CursorKind::Loops(names), None);
     }
 
     /// The cursor where a type goes.
+    #[cold]
     pub(super) fn cursor_type(&mut self) {
         let mut types: Vec<String> = LOHK_TYPES.iter().map(|name| (*name).to_owned()).collect();
         for name in self.record_names.keys().chain(self.one_of_names.keys()) {
@@ -173,6 +180,7 @@ impl<'a> Checker<'a> {
 
     /// The cursor after `receiver.`, a type's cases, a procedure's narrowings or what a text's length counts, or after
     /// `receiver'` when it's a `part`, a value's fields and facts (D263).
+    #[cold]
     pub(super) fn cursor_member(&mut self, receiver: &syntax::Expression<'a>, part: bool) {
         if let syntax::ExpressionKind::TypeName(word) = &receiver.kind {
             let cases = self.cases_of(word.text);
@@ -194,6 +202,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D66. What a text's length can count, after `'len.`.
+    #[cold]
     fn kinds_of_length(receiver: &syntax::Expression<'a>) -> Vec<Member> {
         let syntax::ExpressionKind::Member { name, .. } = &receiver.kind else { return Vec::new() };
         if name.text != "len" {
@@ -210,6 +219,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D233. The cursor as a `|>` step, after `value`: its type's methods.
+    #[cold]
     pub(super) fn cursor_piped(&mut self, value: &syntax::Expression<'a>) {
         let checked = self.expression(value, None);
         let methods = self.members_of(checked.type_id, Reached::Pipe);
@@ -217,6 +227,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A `one_of`'s cases, each with the names of what it carries; `Maybe`'s two, too.
+    #[cold]
     fn cases_of(&self, type_name: &str) -> Option<Vec<(String, Vec<String>)>> {
         if type_name == "Maybe" {
             return Some(vec![("none".to_owned(), Vec::new()), ("some".to_owned(), vec!["value".to_owned()])]);
@@ -233,6 +244,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The cursor after `case` in a `match`: the cases of the value's `one_of` not handled yet (D37).
+    #[cold]
     pub(super) fn cursor_cases(&mut self, subject: TypeId, handled: &[&str]) {
         let base = match self.program.types.get(subject) {
             Type::Maybe(_) => "Maybe".to_owned(),
@@ -244,6 +256,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The cursor where a field starts in a record's or case's `{ }`: the fields not given yet (D27, D228).
+    #[cold]
     pub(super) fn cursor_fields(&mut self, of: &str, fields: &[(String, TypeId)], given: &[&str]) {
         let fields = fields
             .iter()
@@ -255,6 +268,7 @@ impl<'a> Checker<'a> {
 
     /// A value's members as `reached` reaches them: after `'`, and in text's braces, a record's fields and the facts
     /// Lohk gives its type (D12, D28); after `|>`, its methods, the script's own and Lohk's (D233).
+    #[cold]
     pub(super) fn members_of(&self, type_id: TypeId, reached: Reached) -> Vec<Member> {
         let in_text = reached != Reached::Pipe;
         let types = &self.program.types;
@@ -340,6 +354,7 @@ impl<'a> Checker<'a> {
 
     /// The cursor inside text's braces, after what's written there so far: a name, or after a name's `'`, its
     /// fields and facts (D12, D28).
+    #[cold]
     pub(super) fn cursor_in_braces(&mut self, inside: &str) {
         let before = inside.split(CURSOR).next().unwrap_or("");
         let Some(path) = before.strip_suffix('\'') else {

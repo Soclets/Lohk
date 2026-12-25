@@ -7,7 +7,7 @@
 use super::dict::Dict;
 use crate::compile::bytecode::{Layout, PLAIN_CASE};
 use crate::decimal::PackedDecimal;
-pub use crate::decimal::{Number, NumberRef};
+pub use crate::decimal::{Number, NumberRef, SmallDecimal};
 
 /// What every heap value costs beyond its contents, in bytes of the memory cap.
 pub const VALUE_COST: usize = 48;
@@ -398,55 +398,22 @@ impl Heap {
         }
     }
 
-    /// trace: D15, Building rule 5. Changes a `HugeDecimal` held by nothing else where it is, with
-    /// the number in `other` to read when there's one, counting what it costs afterwards. `change` says whether it
-    /// could. Nothing when it couldn't, the target is shared or isn't one of those, or `other` is the target itself.
+    /// trace: D254, Building rule 5. An exact number that's grown, from its magnitude's limbs, in the room of one freed earlier
+    /// when there is one.
     ///
     /// # Errors
     ///
-    /// Fails when the number grew past the script's cap (D14).
-    pub fn change_number(
-        &mut self,
-        target: u64,
-        other: Option<u64>,
-        change: impl FnOnce(&mut Number, Option<&Number>) -> bool,
-    ) -> Option<Result<(), HeapError>> {
-        let target_index = usize::try_from(target).ok()?;
-        let other_index = match other {
-            Some(other) => Some(usize::try_from(other).ok().filter(|&index| index != target_index)?),
-            None => None,
+    /// Fails when the script would hold more than its cap (D14).
+    pub fn new_grown(&mut self, negative: bool, limbs: &[u64]) -> Result<u64, HeapError> {
+        let mut boxed = self.spare_numbers.pop().unwrap_or_else(|| Box::new(Number::Grown(crate::big::Big::default())));
+        let mut value = match std::mem::replace(boxed.as_mut(), Number::Decimal(SmallDecimal::default())) {
+            Number::Grown(value) | Number::Huge(value) => value,
+            Number::Decimal(_) => crate::big::Big::default(),
         };
-        let (entry, other_entry) = match other_index {
-            None => (self.entries.get_mut(target_index)?, None),
-            Some(other_index) if other_index < target_index => {
-                let (low, high) = self.entries.split_at_mut(target_index);
-                (high.first_mut()?, Some(low.get(other_index)?))
-            }
-            Some(other_index) => {
-                let (low, high) = self.entries.split_at_mut(other_index);
-                (low.get_mut(target_index)?, Some(high.first()?))
-            }
-        };
-        if entry.holders != 1 {
-            return None;
-        }
-        let Object::Number(number) = &mut entry.object else { return None };
-        let other_number = match other_entry.map(|entry| &entry.object) {
-            None => None,
-            Some(Object::Number(other)) => Some(other.as_ref()),
-            Some(_) => return None,
-        };
-        let before = number.size();
-        if !change(number, other_number) {
-            return None;
-        }
-        let after = number.size();
-        Some(if after >= before {
-            self.charge(after - before)
-        } else {
-            self.refund(before - after);
-            Ok(())
-        })
+        value.set_limbs(negative, limbs);
+        let size = value.size();
+        *boxed = Number::Grown(value);
+        self.allocate(Object::Number(boxed), size)
     }
 
     /// trace: D15, Building rule 5. Puts a new number in place of the one a handle leads to, when nothing else holds
@@ -490,11 +457,7 @@ impl Heap {
     pub fn number(&self, handle: u64) -> Result<NumberRef<'_>, HeapError> {
         match self.get(handle)? {
             Object::Decimal(decimal) => Ok(NumberRef::Decimal((*decimal).into())),
-            Object::Number(number) => Ok(match number.as_ref() {
-                Number::Huge(value) => NumberRef::Huge(value),
-                Number::Decimal(value) => NumberRef::Decimal(*value),
-                Number::HugeDecimal(value) => NumberRef::HugeDecimal(value),
-            }),
+            Object::Number(number) => Ok(Number::as_ref(number)),
             _ => Err(HeapError::Broken("a handle that should lead to a number")),
         }
     }

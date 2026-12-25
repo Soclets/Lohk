@@ -74,10 +74,6 @@ fn doors(output: &Arc<Mutex<String>>, source: &str) -> Result<(Doors, String), M
     doors.add("ask", |_question: String| "7".to_owned())?;
     doors.add("rand", |low: i64, _high: i64| low)?.labels(["from", "to"])?;
     doors.add("wait", |_seconds: i64| Pause::<()>::new())?.labels(["seconds"])?;
-    // How a `HugeDecimal` is written as a type isn't decided, so a door gives the ones scripts work with.
-    doors.add("huge_decimal", |digits: String| {
-        lohk::decimal::HugeDecimal::from_text(&digits).unwrap_or_else(|| lohk::decimal::HugeDecimal::from_int(0))
-    })?;
     Ok((doors, first))
 }
 

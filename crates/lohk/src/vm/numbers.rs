@@ -11,7 +11,7 @@ use super::whole::Whole;
 use crate::big::Big;
 use crate::check::tree::{NumberConversion, NumberHow, NumberType, Rounding};
 use crate::compile::bytecode::{Register, number_operation as op};
-use crate::decimal::{Decimal, HugeDecimal, NumberError};
+use crate::decimal::{Decimal, Exact, NumberError, SmallDecimal};
 use crate::number::text_to_int;
 
 /// What an operation gives: a number, or a `Bool` for a comparison.
@@ -28,19 +28,14 @@ fn failed(what: &str, when: String, why: &str) -> Stop {
     Stop::CheckFailed { what: what.to_owned(), when: Some(when), why: Some(why.to_owned()) }
 }
 
-/// A number's exact value as a decimal.
-fn exact(number: NumberRef<'_>) -> HugeDecimal {
-    match number {
-        NumberRef::Huge(value) => HugeDecimal::from_big(value.clone()),
-        NumberRef::Decimal(value) => value.exact(),
-        NumberRef::HugeDecimal(value) => value.clone(),
-    }
-}
-
-/// How many 32-bit pieces a number has, for counting work: for a `HugeDecimal`, with its exponent's zeros, which
-/// lining two up can write out.
+/// How many 32-bit pieces a number has, for counting work: a small `Decimal`'s with its exponent's zeros, which lining it up
+/// with a grown one can write out.
 fn pieces(number: NumberRef<'_>) -> u64 {
-    (number.size() as u64 / 4).max(1)
+    let zeros = match number {
+        NumberRef::Decimal(value) => u64::from(value.exponent.unsigned_abs()) / 9,
+        _ => 0,
+    };
+    (number.size() as u64 / 4).max(1) + zeros
 }
 
 /// trace: D14. Counts work about to be done, refused before it starts when the steps left can't pay for it.
@@ -56,16 +51,8 @@ fn afford(heap: &mut Heap, work: u64) -> Result<(), Stop> {
 fn decimal_stop(error: NumberError, when: String) -> Stop {
     match error {
         NumberError::ByZero => failed("this divides by zero", when, "dividing by zero has no answer."),
-        NumberError::TooBig => failed(
-            "the result is too big for an exact number",
-            when,
-            "an exact number (`Decimal`, IEEE 754 decimal128) keeps 34 digits, up to almost 10 to the 6145.",
-        ),
-        NumberError::Inexact => failed(
-            "this has no exact decimal answer",
-            when,
-            "an exact number of any size (`HugeDecimal`) is never rounded, so `/` and `sqrt` give the whole answer or stop; one of 34 digits (`Decimal`, IEEE 754 decimal128) rounds.",
-        ),
+        // Every size fits (D254), so nothing gives this.
+        NumberError::TooBig => internal("an exact number that's too big"),
         NumberError::Negative => failed(
             "a negative number has no square root",
             when,
@@ -84,7 +71,7 @@ pub fn operation(code: u8, registers: &[u64], left: Register, right: Register, h
     if let Some(slot) = decimal_operation(code, registers, left, right, heap)? {
         return Ok(slot);
     }
-    if let Some(slot) = huge_decimal_operation(code, registers, left, right, heap)? {
+    if let Some(slot) = other_quick(code, registers, left, right, heap)? {
         return Ok(slot);
     }
     match worked_out(code, registers, left, right, heap)? {
@@ -96,9 +83,26 @@ pub fn operation(code: u8, registers: &[u64], left: Register, right: Register, h
     }
 }
 
-/// trace: D116, Building rule 5. `+`, `-`, `*` or `/` on two `Decimal`s, the commonest exact maths in a script, done as
-/// `worked_out` and `two` do them, with the same work counted and the same answer, but each number looked at once.
-/// Nothing, for the general way, for anything else, and for what stops the script, so that it stops with its message.
+/// What working out a power takes: a few dozen digits past the 34, or to its units when it grows (D254), so many digits as
+/// many times as the power has bits. Refused before it starts when what it gives couldn't fit.
+fn power_work(digits: u64, power: i64, heap: &Heap) -> Result<u64, Stop> {
+    let pieces = digits / 9;
+    if pieces.saturating_mul(4) > heap.room_left() as u64 {
+        let cap = heap.room_left();
+        return Err(Stop::OutOfMemory { needed: cap.saturating_add(1), in_use: 0, cap });
+    }
+    let rounds = u64::from(64 - power.unsigned_abs().min(u64::from(u32::MAX)).leading_zeros()) + 1;
+    Ok(4096u64.saturating_add(pieces.saturating_pow(2).saturating_mul(4)).saturating_mul(rounds))
+}
+
+/// What an operation on two numbers that haven't grown costs: each is four pieces at most, and each operation at most those
+/// multiplied, with the answer's.
+const SMALL_WORK: u64 = 20;
+
+/// trace: D116, Building rule 5. `+`, `-`, `*` or `/` on two exact numbers that haven't grown, the commonest exact maths in
+/// a script, done as `worked_out` and `two` do them, with the same answer, but each number looked at once. Nothing, for the
+/// ways after it, for anything else, for an answer that grows (D254), and for what stops the script, so that it stops with
+/// its message.
 #[inline]
 fn decimal_operation(
     code: u8,
@@ -107,8 +111,6 @@ fn decimal_operation(
     right: Register,
     heap: &mut Heap,
 ) -> Result<Option<u64>, Stop> {
-    // A `Decimal`'s number is always four pieces, and each operation at most the square of both.
-    const WORK: u64 = 64;
     if !(op::TYPE + op::ADD..=op::TYPE + op::DIVIDE).contains(&code) {
         return Ok(None);
     }
@@ -120,92 +122,129 @@ fn decimal_operation(
     let answer = match code - op::TYPE {
         op::ADD => first.add(&second),
         op::SUBTRACT => first.subtract(&second),
-        op::MULTIPLY => first.multiply(&second),
+        op::MULTIPLY => {
+            if first.product_may_grow(&second)
+                && let Some(slot) = multiply_growing(&first, &second, heap)?
+            {
+                return Ok(Some(slot));
+            }
+            first.multiply(&second)
+        }
         _ => first.divide(&second),
     };
     let Ok(answer) = answer else { return Ok(None) };
-    afford(heap, WORK)?;
-    heap.work = heap.work.saturating_add(4);
+    if answer.is_past_point() {
+        return Ok(None);
+    }
+    afford(heap, SMALL_WORK)?;
     heap.new_number(Number::Decimal(answer)).map(Some).map_err(Stop::from)
 }
 
-/// trace: D14, D115, D116, Building rule 5. `+`, `-` or `*` on two `HugeDecimal`s, done as `worked_out` and `two` do them, with the same work counted before and
-/// after and the same answer, but each number looked at once. Nothing, for the general way, for anything else, and
-/// for a product that might not fit the memory left, so that it stops exactly as it would.
-#[inline]
-fn huge_decimal_operation(
+/// trace: D254, Building rule 5. A product that's grown past 34 digits, when it has: its magnitude rounded to a whole number
+/// with nothing allocated, and put where a number freed earlier was.
+fn multiply_growing(first: &SmallDecimal, second: &SmallDecimal, heap: &mut Heap) -> Result<Option<u64>, Stop> {
+    let Some(product) = first.multiply_growing(second) else { return Ok(None) };
+    afford(heap, SMALL_WORK)?;
+    heap.new_grown(first.negative != second.negative, product.limbs()).map(Some).map_err(Stop::from)
+}
+
+/// trace: D254, Building rule 5. The rest of the quick ways: an exact number and an `Int`, and a power of 1 or more.
+fn other_quick(
     code: u8,
     registers: &[u64],
     left: Register,
     right: Register,
     heap: &mut Heap,
 ) -> Result<Option<u64>, Stop> {
-    let int_right = code & op::INT_RIGHT != 0;
-    let plain = code & !op::INT_RIGHT;
-    let operation = plain % op::TYPE;
-    if plain / op::TYPE == 1 || !matches!(operation, op::ADD | op::SUBTRACT | op::MULTIPLY) {
-        return Ok(None);
+    let slot = |register: Register| registers.get(usize::from(register)).copied();
+    if code == op::TYPE + op::POWER {
+        let (Some(base), Some(power)) = (slot(left), slot(right)) else { return Ok(None) };
+        return quick_power(base, power, heap);
     }
-    let (Some(&left_slot), Some(&right_slot)) = (registers.get(usize::from(left)), registers.get(usize::from(right)))
-    else {
+    let Some(answer) = with_int(code, slot(left), slot(right), heap) else { return Ok(None) };
+    afford(heap, SMALL_WORK)?;
+    heap.new_number(Number::Decimal(answer)).map(Some).map_err(Stop::from)
+}
+
+/// `+`, `-`, `*` or `/` on an exact number that hasn't grown and an `Int`, when the answer doesn't grow.
+fn with_int(code: u8, left: Option<u64>, right: Option<u64>, heap: &Heap) -> Option<SmallDecimal> {
+    if !(op::INT_RIGHT + op::TYPE + op::ADD..=op::INT_RIGHT + op::TYPE + op::DIVIDE).contains(&code) {
+        return None;
+    }
+    let (Ok(NumberRef::Decimal(first)), Whole::Slot(second)) = (heap.number(left?), heap.whole(right?)) else {
+        return None;
+    };
+    let second = SmallDecimal::from_int(second);
+    let answer = match code - op::INT_RIGHT - op::TYPE {
+        op::ADD => first.add(&second),
+        op::SUBTRACT => first.subtract(&second),
+        op::MULTIPLY => first.multiply(&second),
+        _ => first.divide(&second),
+    };
+    answer.ok().filter(|answer| !answer.is_past_point())
+}
+
+/// `**` on an exact number that hasn't grown, for a power of 1 or more.
+#[inline(never)]
+fn quick_power(base: u64, power: u64, heap: &mut Heap) -> Result<Option<u64>, Stop> {
+    let (Ok(NumberRef::Decimal(base)), Whole::Slot(power @ 1..)) = (heap.number(base), heap.whole(power)) else {
         return Ok(None);
     };
-    let (answer, work) = {
-        let Ok(first) = heap.number(left_slot) else { return Ok(None) };
-        let plain_right;
-        let second = if int_right {
-            plain_right = int_as(code, right_slot, heap)?;
-            number_ref(&plain_right)
-        } else {
-            match heap.number(right_slot) {
-                Ok(second) => second,
-                Err(_) => return Ok(None),
-            }
-        };
-        if operation == op::MULTIPLY && first.size().saturating_add(second.size()) > heap.room_left() {
+    let times = power.unsigned_abs();
+    if let Some(limbs) = base.power_growing(times) {
+        afford(heap, power_work(base.power_digits(power), power, heap)?)?;
+        heap.work = heap.work.saturating_add(limbs.as_slice().len() as u64 * 2);
+        let negative = base.negative && times % 2 == 1;
+        return heap.new_grown(negative, limbs.as_slice()).map(Some).map_err(Stop::from);
+    }
+    let Some(answer) = base.power_quickly(times) else { return Ok(None) };
+    afford(heap, power_work(base.power_digits(power), power, heap)?)?;
+    heap.new_number(Number::Decimal(answer)).map(Some).map_err(Stop::from)
+}
+
+/// `quick`'s answer to a change in place: the small operations, with the number put where the old one was.
+#[inline]
+fn small_change(
+    code: u8,
+    registers: &[u64],
+    target: Register,
+    right: Register,
+    heap: &mut Heap,
+) -> Result<Option<Number>, Stop> {
+    let slot = |register: Register| registers.get(usize::from(register)).copied();
+    let answer = if code & op::INT_RIGHT == 0 {
+        if !(op::TYPE + op::ADD..=op::TYPE + op::DIVIDE).contains(&code) {
             return Ok(None);
         }
-        let work = pieces(first).saturating_add(if int_right { 1 } else { pieces(second) }).saturating_pow(2);
-        let answer = match (first, second, operation) {
-            (NumberRef::HugeDecimal(first), NumberRef::HugeDecimal(second), op::ADD) => {
-                Number::HugeDecimal(first.add(second))
-            }
-            (NumberRef::HugeDecimal(first), NumberRef::HugeDecimal(second), op::SUBTRACT) => {
-                Number::HugeDecimal(first.subtract(second))
-            }
-            (NumberRef::HugeDecimal(first), NumberRef::HugeDecimal(second), _) => {
-                Number::HugeDecimal(first.multiply(second))
-            }
-            _ => return Ok(None),
+        let number = |slot: u64| match heap.number(slot) {
+            Ok(NumberRef::Decimal(value)) => Some(value),
+            _ => None,
         };
-        (answer, work)
+        let (Some(first), Some(second)) = (slot(target).and_then(number), slot(right).and_then(number)) else {
+            return Ok(None);
+        };
+        let answer = match code - op::TYPE {
+            op::ADD => first.add(&second),
+            op::SUBTRACT => first.subtract(&second),
+            op::MULTIPLY => first.multiply(&second),
+            _ => first.divide(&second),
+        };
+        answer.ok().filter(|answer| !answer.is_past_point())
+    } else {
+        with_int(code, slot(target), slot(right), heap)
     };
-    afford(heap, work)?;
-    heap.work = heap.work.saturating_add((answer.size() as u64 / 4).max(1));
-    heap.new_number(answer).map(Some).map_err(Stop::from)
+    let Some(answer) = answer else { return Ok(None) };
+    afford(heap, SMALL_WORK)?;
+    Ok(Some(Number::Decimal(answer)))
 }
 
-/// The number of an operation's type that a plain `Int` stands for, when `right` holds one (`INT_RIGHT`).
-fn int_as(code: u8, slot: u64, heap: &Heap) -> Result<Number, Stop> {
-    let kind = if (code & !op::INT_RIGHT) / op::TYPE == 1 { NumberType::Decimal } else { NumberType::HugeDecimal };
-    whole_as(kind, slot, heap)
-}
-
-/// A whole number as a `Decimal`, rounded to its 34 digits when it's longer, or a `HugeDecimal` (D116, D243).
-fn whole_as(kind: NumberType, slot: u64, heap: &Heap) -> Result<Number, Stop> {
-    Ok(match (heap.whole(slot), kind) {
-        (Whole::Slot(whole), NumberType::Decimal) => Number::Decimal(Decimal::from_int(whole)),
-        (Whole::Slot(whole), _) => Number::HugeDecimal(HugeDecimal::from_int(whole)),
-        (Whole::Kept(whole), kind) => {
-            let exact = HugeDecimal::from_big(whole.clone());
-            if kind == NumberType::Decimal {
-                let when = || format!("`{}` becomes an exact number", whole.to_decimal());
-                Number::Decimal(Decimal::rounded(&exact).map_err(|error| decimal_stop(error, when()))?)
-            } else {
-                Number::HugeDecimal(exact)
-            }
-        }
-    })
+/// A slot's whole number as an exact one, whatever its size (D115, D254).
+fn whole_as_decimal(slot: u64, heap: &Heap) -> Number {
+    match heap.whole(slot) {
+        Whole::Slot(whole) => Decimal::from_int(whole),
+        Whole::Kept(whole) => Decimal::from_big(whole),
+    }
+    .into()
 }
 
 /// A power as 64 bits hold it. Of one past them, only its sign and whether it's odd still matter: every number but
@@ -220,16 +259,8 @@ fn exponent(slot: u64, heap: &Heap) -> i64 {
     }
 }
 
-fn number_ref(number: &Number) -> NumberRef<'_> {
-    match number {
-        Number::Huge(value) => NumberRef::Huge(value),
-        Number::Decimal(value) => NumberRef::Decimal(*value),
-        Number::HugeDecimal(value) => NumberRef::HugeDecimal(value),
-    }
-}
-
 /// trace: D15, Building rule 5. Runs a `NumberUpdate`: `target = target op right`, giving the target's slot after.
-/// Adding to, taking from, or multiplying a `HugeDecimal` held by nothing else changes it where it is; any other operation's answer takes the old number's place when nothing else holds it.
+/// The answer takes the old number's place when nothing else holds it.
 ///
 /// # Errors
 ///
@@ -239,44 +270,17 @@ pub fn update(code: u8, registers: &[u64], target: Register, right: Register, he
     let slot = |register: Register| {
         registers.get(usize::from(register)).copied().ok_or_else(|| internal("a register outside its frame"))
     };
-    let (target_slot, right_slot) = (slot(target)?, slot(right)?);
-    let int_right = code & op::INT_RIGHT != 0;
-    let operation = (code & !op::INT_RIGHT) % op::TYPE;
-    let kind = (code & !op::INT_RIGHT) / op::TYPE;
-    // Adding, taking away, or multiplying by a number with few digits, of a `HugeDecimal`.
-    let in_place = kind != 1
-        && (!int_right || matches!(heap.whole(right_slot), Whole::Slot(_)))
-        && matches!(operation, op::ADD | op::SUBTRACT | op::MULTIPLY)
-        && (int_right || right_slot != target_slot);
-    if in_place {
-        // Each of these is linear, so that's what's paid, before anything's changed.
-        let size = |slot: u64| heap.number(slot).map_or(1, pieces);
-        let work = size(target_slot).saturating_add(if int_right { 1 } else { size(right_slot) });
-        afford(heap, work)?;
-        let other = (!int_right).then_some(right_slot);
-        let whole = right_slot.cast_signed();
-        let subtract = operation == op::SUBTRACT;
-        let changed = heap.change_number(target_slot, other, |number, other| match (number, other) {
-            (Number::HugeDecimal(value), Some(Number::HugeDecimal(other))) if operation == op::MULTIPLY => {
-                value.multiply_in_place(other)
-            }
-            (Number::HugeDecimal(value), Some(Number::HugeDecimal(other))) => value.add_in_place(other, subtract),
-            (Number::HugeDecimal(value), None) if operation == op::MULTIPLY => {
-                value.multiply_in_place(&HugeDecimal::from_int(whole))
-            }
-            (Number::HugeDecimal(value), None) => value.add_in_place(&HugeDecimal::from_int(whole), subtract),
-            _ => false,
-        });
-        if let Some(changed) = changed {
-            changed.map_err(Stop::from)?;
-            heap.work = heap.work.saturating_add(work);
-            return Ok(target_slot);
-        }
-    }
-    match worked_out(code, registers, target, right, heap)? {
+    let target_slot = slot(target)?;
+    let answer = match small_change(code, registers, target, right, heap)? {
+        Some(answer) => Answer::Number(answer),
+        None => worked_out(code, registers, target, right, heap)?,
+    };
+    match answer {
         Answer::Bool(_) => Err(internal("a comparison as a change")),
         Answer::Number(number) => {
-            heap.work = heap.work.saturating_add((number.size() as u64 / 4).max(1));
+            if !matches!(number, Number::Decimal(_)) {
+                heap.work = heap.work.saturating_add((number.size() as u64 / 4).max(1));
+            }
             match heap.replace_number(target_slot, number).map_err(Stop::from)? {
                 None => Ok(target_slot),
                 Some(number) => {
@@ -295,23 +299,26 @@ fn worked_out(code: u8, registers: &[u64], left: Register, right: Register, heap
         registers.get(usize::from(register)).copied().ok_or_else(|| internal("a register outside its frame"))
     };
     let int_right = code & op::INT_RIGHT != 0;
-    let code = code & !op::INT_RIGHT;
-    let operation = code % op::TYPE;
-    // Everything here is at most quadratic in the numbers' sizes, so that's what's paid before starting.
+    let operation = (code & !op::INT_RIGHT) % op::TYPE;
     let size =
         |register: Register| -> u64 { slot(register).ok().and_then(|slot| heap.number(slot).ok()).map_or(1, pieces) };
-    let plain_right = int_right || matches!(operation, op::POWER | op::NEGATE | op::ABS | op::SQRT);
-    let (left_size, right_size) = (size(left), if plain_right { 1 } else { size(right) });
-    let mut work = left_size.saturating_add(right_size).saturating_pow(2);
-    if operation == op::POWER {
-        let times = exponent(slot(right)?, heap).unsigned_abs().min(u64::from(u32::MAX));
-        work = if code / op::TYPE == 1 {
-            // A `Decimal`'s power is worked out to a few dozen digits past 34, never in full.
-            4096 * (u64::from(64 - times.leading_zeros()) + 1)
-        } else {
-            left_size.saturating_mul(times).saturating_pow(2)
-        };
-    }
+    let left_size = size(left);
+    // What each takes at most, paid before it starts: a sum is as long as its numbers, and a product, a quotient or a
+    // remainder their lengths multiplied.
+    let work = match operation {
+        op::NEGATE | op::ABS => left_size,
+        op::SQRT => left_size.saturating_pow(2).max(64),
+        op::POWER => {
+            let power = exponent(slot(right)?, heap);
+            let base = heap.number(slot(left)?).map_err(Stop::from)?.decimal().unwrap_or_default();
+            power_work(base.power_digits(power), power, heap)?
+        }
+        _ => {
+            let right_size = if int_right { 1 } else { size(right) };
+            let sum = matches!(operation, op::ADD | op::SUBTRACT | op::EQUAL..=op::AT_MOST | op::MIN | op::MAX);
+            if sum { left_size.saturating_add(right_size) } else { left_size.saturating_mul(right_size) }
+        }
+    };
     afford(heap, work)?;
     let heap: &Heap = heap;
     let number = |register: Register| heap.number(slot(register)?).map_err(Stop::from);
@@ -325,35 +332,33 @@ fn worked_out(code: u8, registers: &[u64], left: Register, right: Register, heap
             three(operation, first, second, third)?
         }
         _ if int_right => {
-            let whole = int_as(code, slot(right)?, heap)?;
-            two(operation, first, number_ref(&whole), room)?
+            let whole = whole_as_decimal(slot(right)?, heap);
+            two(operation, first, whole.as_ref(), room)?
         }
         _ => two(operation, first, number(right)?, room)?,
     })
 }
 
+/// The exact number an operation is on.
+fn exact(value: NumberRef<'_>) -> Result<Decimal, Stop> {
+    value.decimal().ok_or_else(|| internal("a number operation its type doesn't take"))
+}
+
 /// An operation on one number.
 fn one(operation: u8, value: NumberRef<'_>) -> Result<Answer, Stop> {
     let when = || format!("`sqrt({})`", number_text(value));
-    Ok(Answer::Number(match (operation, value) {
-        (op::NEGATE, NumberRef::Decimal(value)) => Number::Decimal(value.negated()),
-        (op::NEGATE, NumberRef::HugeDecimal(value)) => Number::HugeDecimal(value.negated()),
-        (op::ABS, NumberRef::Decimal(value)) => Number::Decimal(value.abs()),
-        (op::ABS, NumberRef::HugeDecimal(value)) => Number::HugeDecimal(value.abs()),
-        (op::SQRT, NumberRef::Decimal(value)) => {
-            Number::Decimal(value.square_root().map_err(|error| decimal_stop(error, when()))?)
-        }
-        (op::SQRT, NumberRef::HugeDecimal(value)) => {
-            Number::HugeDecimal(value.square_root().map_err(|error| decimal_stop(error, when()))?)
-        }
+    let number = exact(value)?;
+    Ok(Answer::Number(Number::from(match operation {
+        op::NEGATE => number.negated(),
+        op::ABS => number.abs(),
+        op::SQRT => number.square_root().map_err(|error| decimal_stop(error, when()))?,
         _ => return Err(internal("a number operation its type doesn't take")),
-    }))
+    })))
 }
 
 /// trace: D108, D127. A number to a whole power, with the memory it needs counted first.
 fn power(base: NumberRef<'_>, power: i64, room: usize) -> Result<Answer, Stop> {
     let when = || format!("`{} ** {power}`", number_text(base));
-    let room_digits = (room as u64).saturating_mul(2);
     let too_much = || Stop::OutOfMemory { needed: room.saturating_add(1), in_use: 0, cap: room };
     Ok(Answer::Number(match base {
         NumberRef::Huge(value) => {
@@ -372,12 +377,7 @@ fn power(base: NumberRef<'_>, power: i64, room: usize) -> Result<Answer, Stop> {
             }
             Number::Huge(if is_small && times > 2 { value.power(2 - (times % 2)) } else { value.power(times) })
         }
-        NumberRef::Decimal(value) => Number::Decimal(value.power(power).map_err(|error| decimal_stop(error, when()))?),
-        NumberRef::HugeDecimal(value) => match value.power(power, room_digits) {
-            Ok(raised) => Number::HugeDecimal(raised),
-            Err(NumberError::TooBig) => return Err(too_much()),
-            Err(error) => return Err(decimal_stop(error, when())),
-        },
+        _ => exact(base)?.power(power).map_err(|error| decimal_stop(error, when()))?.into(),
     }))
 }
 
@@ -436,29 +436,17 @@ fn two(operation: u8, left: NumberRef<'_>, right: NumberRef<'_>, room: usize) ->
                 if remainder { rest } else { quotient }
             }
         }),
-        (NumberRef::Decimal(left), NumberRef::Decimal(right)) => {
+        (NumberRef::Decimal(_) | NumberRef::Grown(_), NumberRef::Decimal(_) | NumberRef::Grown(_)) => {
             let stop = |error| decimal_stop(error, when());
-            Number::Decimal(match operation {
-                op::ADD => left.add(&right).map_err(stop)?,
-                op::SUBTRACT => left.subtract(&right).map_err(stop)?,
-                op::MULTIPLY => left.multiply(&right).map_err(stop)?,
+            let (left, right) = (exact(left)?, exact(right)?);
+            Number::from(match operation {
+                op::ADD => left.add(&right),
+                op::SUBTRACT => left.subtract(&right),
+                op::MULTIPLY => left.multiply(&right),
                 op::DIVIDE => left.divide(&right).map_err(stop)?,
                 _ => {
                     let (quotient, rest) = left.divide_int(&right, floor).map_err(stop)?;
                     if remainder { rest } else { quotient }
-                }
-            })
-        }
-        (NumberRef::HugeDecimal(left), NumberRef::HugeDecimal(right)) => {
-            let stop = |error| decimal_stop(error, when());
-            Number::HugeDecimal(match operation {
-                op::ADD => left.add(right),
-                op::SUBTRACT => left.subtract(right),
-                op::MULTIPLY => left.multiply(right),
-                op::DIVIDE => left.divide(right).map_err(stop)?,
-                _ => {
-                    let (quotient, rest) = left.divide_int(right, floor).map_err(stop)?;
-                    if remainder { rest } else { HugeDecimal::from_big(quotient) }
                 }
             })
         }
@@ -482,11 +470,7 @@ pub(super) fn crossed_stop([value, low, high]: &[String; 3]) -> Stop {
 /// `clamp` and `lerp` (D107, D114, D127).
 fn three(operation: u8, first: NumberRef<'_>, second: NumberRef<'_>, third: NumberRef<'_>) -> Result<Answer, Stop> {
     if operation == op::LERP {
-        let (NumberRef::Decimal(a), NumberRef::Decimal(b), NumberRef::Decimal(t)) = (first, second, third) else {
-            return Err(internal("`lerp` on numbers that aren't `Decimal`s"));
-        };
-        let when = || format!("`lerp({}, to: {}, by: {})`", a.to_text(), b.to_text(), t.to_text());
-        return Ok(Answer::Number(Number::Decimal(a.lerp(&b, &t).map_err(|error| decimal_stop(error, when()))?)));
+        return Ok(Answer::Number(exact(first)?.lerp(&exact(second)?, &exact(third)?).into()));
     }
     let order = |a: NumberRef<'_>, b: NumberRef<'_>| {
         compare_numbers(a, b).ok_or_else(|| internal("numbers of different types"))
@@ -517,48 +501,35 @@ pub enum Converted {
 /// The memory cap, or a bug in Lohk.
 pub fn convert(conversion: NumberConversion, failure: u16, slot: u64, heap: &mut Heap) -> Result<Converted, Stop> {
     let fail = Ok(Converted::Failed(u32::from(failure)));
-    // An `Int` becomes any of the three exactly, so it's made straight away, with no exact decimal on the way.
-    if conversion.from == NumberType::Int {
-        let made = match conversion.to {
-            NumberType::Decimal | NumberType::HugeDecimal => Some(whole_as(conversion.to, slot, heap)?),
-            _ => None,
-        };
-        if let Some(made) = made {
-            heap.work = heap.work.saturating_add((made.size() as u64 / 4).max(1));
-            return heap.new_number(made).map(Converted::Slot).map_err(Stop::from);
-        }
+    // An `Int` becomes an exact number as it stands, so it's made straight away.
+    if conversion.from == NumberType::Int && conversion.to == NumberType::Decimal {
+        let made = whole_as_decimal(slot, heap);
+        heap.work = heap.work.saturating_add((made.size() as u64 / 4).max(1));
+        return heap.new_number(made).map(Converted::Slot).map_err(Stop::from);
     }
     if !matches!(conversion.from, NumberType::Int | NumberType::BinRat | NumberType::Text) {
         let size = heap.number(slot).map_or(1, pieces);
         afford(heap, size.saturating_pow(2))?;
     }
-    let number = match conversion.from {
-        NumberType::Int => Number::HugeDecimal(HugeDecimal::from_big(heap.whole_big(slot))),
-        NumberType::BinRat => Number::Decimal(
-            match conversion.how {
-                NumberHow::Shown => Decimal::from_bin_rat_shown(f64::from_bits(slot)),
-                _ => Decimal::from_bin_rat_nearest(f64::from_bits(slot)),
-            }
-            .map_err(|_| internal("a `BinRat` too big for a `Decimal`"))?,
-        ),
+    let value = match conversion.from {
+        NumberType::Int => Exact::from_big(heap.whole_big(slot)),
+        NumberType::BinRat => match conversion.how {
+            NumberHow::Shown => Decimal::from_bin_rat_shown(f64::from_bits(slot)),
+            _ => Decimal::from_bin_rat_nearest(f64::from_bits(slot)),
+        }
+        .exact(),
         NumberType::Text => {
             // Reading digits into an integer is quadratic in how many there are.
             let length = heap.text(slot).map_err(Stop::from)?.len() as u64;
             afford(heap, (length / 8).saturating_add(1).saturating_pow(2))?;
-            let text = heap.text(slot).map_err(Stop::from)?;
-            match HugeDecimal::from_text(text) {
-                Some(read) => Number::HugeDecimal(read),
+            match Exact::from_text(heap.text(slot).map_err(Stop::from)?) {
+                Some(read) => read,
                 None => return fail,
             }
         }
-        _ => heap.number(slot).map_err(Stop::from)?.to_number(),
+        NumberType::Decimal => heap.number(slot).map_err(Stop::from)?.exact(),
     };
-    heap.work = heap.work.saturating_add((number.size() as u64 / 4).max(1));
-    let value = match &number {
-        Number::Huge(value) => HugeDecimal::from_big(value.clone()),
-        Number::Decimal(value) => value.exact(),
-        Number::HugeDecimal(value) => value.clone(),
-    };
+    heap.work = heap.work.saturating_add((value.coefficient.size() as u64 / 4).max(1));
     let whole = |rounding: Option<Rounding>| value.to_int(rounding.unwrap_or(Rounding::Trunc));
     let rounding = match conversion.how {
         NumberHow::Round(rounding) => Some(rounding),
@@ -578,14 +549,7 @@ pub fn convert(conversion: NumberConversion, failure: u16, slot: u64, heap: &mut
             });
         }
         NumberType::Text => return Err(internal("a number conversion to text")),
-        NumberType::Decimal => match number {
-            Number::Decimal(decimal) => Number::Decimal(decimal),
-            _ => match Decimal::rounded(&value) {
-                Ok(decimal) => Number::Decimal(decimal),
-                Err(_) => return fail,
-            },
-        },
-        NumberType::HugeDecimal => Number::HugeDecimal(value),
+        NumberType::Decimal => Number::from(Decimal::from(value)),
     };
     heap.new_number(made).map(Converted::Slot).map_err(Stop::from)
 }
@@ -612,7 +576,7 @@ fn read_int(text: &str) -> Option<Big> {
 /// on zero (D94, D125).
 #[must_use]
 pub fn with_places(number: NumberRef<'_>, places: u8) -> String {
-    exact(number).with_places(places)
+    number.exact().with_places(places)
 }
 
 // ---- whole numbers of any size (D243) ----
@@ -657,10 +621,11 @@ fn kept(value: Big, heap: &mut Heap) -> Result<u64, Stop> {
 ///
 /// As [`operation`].
 pub fn whole_operation(operation: u8, left: u64, right: u64, heap: &mut Heap) -> Result<u64, Stop> {
-    // Adding and comparing are linear in how long the numbers are, and the rest at most quadratic.
-    let pieces = whole_pieces(left, heap).saturating_add(whole_pieces(right, heap));
-    let linear = matches!(operation, op::ADD | op::SUBTRACT | op::EQUAL..=op::AT_MOST);
-    afford(heap, if linear { pieces } else { pieces.saturating_pow(2) })?;
+    // Adding and comparing go through both numbers once, and the rest through one for each piece of the other at most.
+    let (left_pieces, right_pieces) = (whole_pieces(left, heap), whole_pieces(right, heap));
+    let once = matches!(operation, op::ADD | op::SUBTRACT | op::EQUAL..=op::AT_MOST);
+    let work = if once { left_pieces.saturating_add(right_pieces) } else { left_pieces.saturating_mul(right_pieces) };
+    afford(heap, work)?;
     if let op::EQUAL..=op::AT_MOST = operation {
         let order = heap.whole_order(left, right);
         return Ok(u64::from(match operation {
@@ -827,22 +792,15 @@ pub fn land_exact(
     for (edge, is_min) in [(limits.min, true), (limits.max, false)] {
         let Some(edge) = edge else { continue };
         let number = heap.number(slot).map_err(Stop::from)?;
-        let huge = matches!(number, NumberRef::HugeDecimal(_));
         let edge_value = types.exact_edge_value(edge);
-        let order = exact(number).compare(&edge_value);
+        let order = number.exact().compare(&edge_value);
         let outside = if is_min { order == Ordering::Less } else { order == Ordering::Greater };
         if !outside {
             continue;
         }
         let edge_text = edge_value.to_text();
         if edge.clamp {
-            let landed = if huge {
-                Number::HugeDecimal(edge_value)
-            } else {
-                let when = || format!("`{edge_text}`, a limit, becomes an exact number");
-                Number::Decimal(Decimal::rounded(&edge_value).map_err(|error| decimal_stop(error, when()))?)
-            };
-            let made = heap.new_number(landed).map_err(Stop::from)?;
+            let made = heap.new_number(Decimal::from(edge_value).into()).map_err(Stop::from)?;
             heap.release(slot, &[]);
             return Ok(made);
         }

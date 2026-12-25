@@ -21,7 +21,7 @@ units, D267 and D273 to D275; (4) scripts in several files, D276 to D278, D280, 
 D254, measured first; (6) spectral-norm under Luau 0.751 at `-O2` (D264), then all of `bench/run.sh`; (7) a look at x86. Then
 the extension packaged and one message to the design session.
 
-**Done:** steps 1 to 4.
+**Done:** steps 1 to 5.
 
 **What was chosen where the decisions left it open:**
 
@@ -61,6 +61,20 @@ the extension packaged and one message to the design session.
   - The fuzzer splits scripts into files, which must do exactly what they did in one.
 - **Limits on exact numbers (D256).** One pulled back takes the limit as it's written, so `[min.clamp: 0]` gives `0`, and
   `[min.clamp: 0.00]` gives `0.00`.
+- **D254 is in,** measured first: see the table below. An exact number is a `SmallDecimal`, decimal128 as before, while 34
+  digits hold what's in front of its point, and past that a whole number of any size (`Decimal::Grown`), rounded to the nearest
+  whole one after each operation, a tie to even. It goes back to a small one when it shrinks. `HugeDecimal` is gone: written in a
+  script, it's refused with `Decimal` as the fix.
+  - Multiplying two 34-digit numbers and raising one to a power now keep every digit in front, so those two rows do more than they
+    did. They're as quick as before because they never ask for memory: fixed-size numbers, put where a freed one was.
+  - A number written out with more than 34 digits is refused when any of them behind the point wouldn't be kept.
+- **Work on big numbers is counted right (D14).** A step is 64 units, and a unit is a 32-bit piece gone through. Multiplying and
+  dividing counted the square of both lengths together, so a 420-piece number times a 1-piece one paid for 177,000 units where
+  the work is 420. Now it's one length times the other.
+- **A hole closed:** a tiny exact number to a huge power, as `0.5 ** 1000000000000`, asked its host for more memory than any
+  machine has, which ended the host. It was there before this job. The fuzzer now changes exact numbers over and over.
+- **Loading.** What a plain script never runs in the reader, checker and compiler is marked `#[cold]`, so a first load brings in
+  fewer pages of code. Which functions those are was recorded with a debugger, not guessed.
 
 ## The job of 2026-12-22: names, types and numbers (D235 to D253)
 

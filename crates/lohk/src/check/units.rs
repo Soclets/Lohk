@@ -7,7 +7,7 @@
 use super::Checker;
 use super::tree::{Conversion, Expression, ExpressionKind};
 use super::types::{
-    BIN_RAT, DECIMAL, HUGE_DECIMAL, INT, LOHK_PREFIXES, MOST_UNITS, Size, Type, TypeId, TypeTable, Unit, UnitGroupType,
+    BIN_RAT, DECIMAL, INT, LOHK_PREFIXES, MOST_UNITS, Size, Type, TypeId, TypeTable, Unit, UnitGroupType,
     UnitMemberType, UnitRef,
 };
 use crate::big::Big;
@@ -16,12 +16,13 @@ use crate::syntax::tree::{self as syntax, BinaryOperator};
 
 /// Whether a number type is one kept on the heap: an exact number, or one of any size (D115, D116).
 pub(super) fn is_big(base: TypeId) -> bool {
-    matches!(base, DECIMAL | HUGE_DECIMAL)
+    base == DECIMAL
 }
 
 /// trace: D116, D244. An exact number or one of any size times a unit's size: multiplied by what's over the line, then
 /// divided by what's under it, each only where it changes anything, as the number's own `*` and `/` do. `plain` is the
 /// number's type without its unit.
+#[cold]
 pub(super) fn scaled_exactly(value: Expression, size: Size, plain: TypeId, type_id: TypeId) -> Expression {
     let place = value.place;
     let base = value.type_id;
@@ -31,7 +32,7 @@ pub(super) fn scaled_exactly(value: Expression, size: Size, plain: TypeId, type_
         if amount == 1 {
             continue;
         }
-        let amount = super::numbers::constant(Big::from_u128(amount), plain, place);
+        let amount = super::numbers::constant(&Big::from_u128(amount), plain, place);
         scaled = Expression {
             kind: ExpressionKind::Binary { operator, left: Box::new(scaled), right: Box::new(amount) },
             type_id: base,
@@ -57,6 +58,7 @@ fn ratio(groups: &[UnitGroupType], from: UnitRef, to: UnitRef) -> Option<Size> {
 
 /// The units on one side of two lines, matched up: each the same as one on the other side, or another of its group with a
 /// fixed size. Gives the pairs that aren't the same, or nothing when some unit has no match.
+#[cold]
 fn matched(groups: &[UnitGroupType], left: &[UnitRef], right: &[UnitRef]) -> Option<Vec<(UnitRef, UnitRef)>> {
     if left.len() != right.len() {
         return None;
@@ -82,6 +84,7 @@ fn matched(groups: &[UnitGroupType], left: &[UnitRef], right: &[UnitRef]) -> Opt
 
 /// trace: D120, D221, D267. How a value in one unit becomes one in another: the factor to multiply by, when there's a
 /// fixed one.
+#[cold]
 pub(super) fn unit_factor(groups: &[UnitGroupType], from: Unit, to: Unit) -> Option<Size> {
     if from.point != to.point {
         return None;
@@ -96,6 +99,7 @@ pub(super) fn unit_factor(groups: &[UnitGroupType], from: Unit, to: Unit) -> Opt
 
 /// trace: D274. How many of an earlier unit a unit named with a prefix is: the prefix's size, and which of `earlier` it's in
 /// front of. Nothing when its name isn't one of them, or when it's more than one.
+#[cold]
 pub(crate) fn prefixed(name: &str, earlier: &[&str], own: &[(String, Size)]) -> Option<(Size, usize)> {
     let built_in = LOHK_PREFIXES.iter().filter_map(|(prefix, size)| Some((*prefix, Size::written(size)?)));
     let mut found =
@@ -109,6 +113,7 @@ pub(crate) fn prefixed(name: &str, earlier: &[&str], own: &[(String, Size)]) -> 
 
 /// Whether multiplying a number of a type by a factor loses nothing: always for one with a point, whose units convert into
 /// any other with a fixed size, for a whole one by a whole factor, and for an exact one by a factor that ends in tens.
+#[cold]
 fn keeps_all(base: TypeId, factor: Size) -> bool {
     match base {
         INT => factor.is_int(),
@@ -119,6 +124,7 @@ fn keeps_all(base: TypeId, factor: Size) -> bool {
 
 /// trace: D246. What's wrong with measuring a value in `from`, whose unit has no fixed size, in `to`, and what to do about
 /// it: divide or multiply by a rate between the two first. `who` is what would measure it. Nothing when both have a size.
+#[cold]
 pub(super) fn no_fixed_size(types: &TypeTable, from: Unit, to: Unit, who: &str) -> Option<(String, String)> {
     let size =
         |unit: UnitRef| types.unit_groups.get(usize::from(unit.group))?.members.get(usize::from(unit.member))?.size;
@@ -199,6 +205,17 @@ impl<'a> Checker<'a> {
     /// trace: D123. Each `group.unit`: exactly one member marked `base`, and each other so many of an earlier one,
     /// exactly; one written with `~` has no fixed size, so it never converts by itself.
     pub(super) fn declare_unit_groups(&mut self, script: &'a syntax::Script<'a>) {
+        // Most scripts have none, and there's nothing to do for them.
+        let made = |item: &syntax::Item| matches!(item, syntax::Item::UnitGroup(_) | syntax::Item::PrefixGroup(_));
+        if script.items.iter().any(made) {
+            self.declare_units_of(script);
+        }
+    }
+
+    /// [`Checker::declare_unit_groups`] for a script with some of its own.
+    #[cold]
+    #[inline(never)]
+    fn declare_units_of(&mut self, script: &'a syntax::Script<'a>) {
         let prefixes = self.declare_prefixes(script);
         for item in &script.items {
             let syntax::Item::UnitGroup(group) = item else { continue };
@@ -258,6 +275,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D273, D274. The script's own prefixes: each a number above 0 with a name none of the others has.
+    #[cold]
     fn declare_prefixes(&mut self, script: &'a syntax::Script<'a>) -> Vec<(String, Size)> {
         // The ones taken out of other files come first (D276).
         let mut prefixes: Vec<(String, Size)> =
@@ -288,6 +306,7 @@ impl<'a> Checker<'a> {
     /// trace: D274. The size of a unit whose line has no number: its name is a prefix in front of an earlier unit. The
     /// size is nothing when that unit has none; the whole is nothing when the name was refused.
     #[allow(clippy::option_option)] // refused, or a size, which may not be fixed
+    #[cold]
     fn size_by_name(
         &mut self,
         name: &syntax::Word<'a>,
@@ -321,6 +340,7 @@ impl<'a> Checker<'a> {
 
     /// An amount as written in a unit's definition times an earlier unit's size: the number as written, marked
     /// inexact when it's written with `~` (D123).
+    #[cold]
     fn amount_times(&mut self, amount: &syntax::Expression<'a>, size: Option<Size>) -> Option<Size> {
         let size = size?;
         let (amount_numerator, amount_denominator, inexact) = match &amount.kind {
@@ -456,6 +476,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A unit as written, found: `secs`, `px.point`, `px times px`, `px per secs per secs` (D112, D121, D267, D275).
+    #[cold]
     pub(super) fn resolve_unit(&mut self, written: &syntax::UnitWritten<'a>) -> Option<Unit> {
         let side = |checker: &mut Self, units: &[syntax::UnitName<'a>]| -> Option<Vec<UnitRef>> {
             units.iter().map(|unit| checker.unit_ref(unit)).collect()
@@ -492,6 +513,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A unit a host wrote for a door's value (D111), found as a script's is; a refusal names the host's unit.
+    #[cold]
     pub(super) fn host_unit(&mut self, text: &'a str) -> Option<Unit> {
         let written = super::expressions::unit_from_text(text, 0, 0)?;
         let before = self.messages.len();
@@ -515,6 +537,7 @@ impl<'a> Checker<'a> {
 
     /// A value moved into another unit of its groups, or `Err` with why it can't be (D120): into an `Int` only by
     /// an integer of times, into a `BinRat` by any fixed fraction, rounded once.
+    #[cold]
     fn converted(&mut self, value: Expression, to: Unit, to_base: TypeId) -> Result<Expression, String> {
         let types = &self.program.types;
         let Some((from_base, from)) = types.measured(value.type_id) else {
@@ -546,7 +569,7 @@ impl<'a> Checker<'a> {
         let place = value.place;
         Ok(Expression {
             kind: ExpressionKind::Convert {
-                conversion: Conversion::Scale { size, from_int: from_base == INT, to_bin_rat },
+                conversion: Conversion::Scale { size: Box::new(size), from_int: from_base == INT, to_bin_rat },
                 value: Box::new(value),
             },
             type_id: target,
@@ -585,6 +608,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A number, with a unit or without, made the bigger number type `to_base`, with the same unit (D115, D116, D244).
+    #[cold]
     fn widen_measured(&mut self, value: Expression, to_base: TypeId) -> Expression {
         let (base, unit) = match self.program.types.measured(value.type_id) {
             Some((base, unit)) => (base, Some(unit)),
@@ -695,6 +719,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A value with a unit that doesn't land where another is wanted, and `why`.
+    #[cold]
     fn refuse_landing(&mut self, value: &Expression, wanted: TypeId, base: TypeId, why: &str) {
         let (found, wanted_text) = (self.describe(value.type_id), self.describe(wanted));
         let found_base = self.program.types.measured(value.type_id).map(|(found_base, _)| found_base);
@@ -750,6 +775,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D122. `value in unit`: the plain number a value is, measured in a unit of its own group. It's a
     /// `Int` when the count is always an integer, and a `BinRat` otherwise.
+    #[cold]
     pub(super) fn measure_to(
         &mut self,
         value: &syntax::Expression<'a>,
@@ -805,7 +831,7 @@ impl<'a> Checker<'a> {
         }
         Expression {
             kind: ExpressionKind::Convert {
-                conversion: Conversion::Scale { size, from_int: base == INT, to_bin_rat: !whole },
+                conversion: Conversion::Scale { size: Box::new(size), from_int: base == INT, to_bin_rat: !whole },
                 value: Box::new(checked),
             },
             type_id: plain,
@@ -815,6 +841,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D221. A value whose unit is filled in, `?U`, measured in a named unit: allowed only where `?U` is
     /// limited to that unit's group, checked once, here in the body; the factor comes with each instance.
+    #[cold]
     fn measure_filled_in(
         &mut self,
         checked: Expression,
@@ -843,7 +870,11 @@ impl<'a> Checker<'a> {
             Some(_) => {
                 return Expression {
                     kind: ExpressionKind::Convert {
-                        conversion: Conversion::ScaleLater { from, to: target, from_int: base == INT },
+                        conversion: Conversion::ScaleLater {
+                            from: Box::new(from),
+                            to: Box::new(target),
+                            from_int: base == INT,
+                        },
                         value: Box::new(checked),
                     },
                     type_id: if is_big(base) { base } else { BIN_RAT },
@@ -857,6 +888,7 @@ impl<'a> Checker<'a> {
 
     /// Two values with units brought to one unit for adding, subtracting or comparing: the finer of each two over the
     /// line, and the coarser of each two under it, so `Int`s stay exact (D120, D267).
+    #[cold]
     fn common(
         &mut self,
         left: Expression,
@@ -925,6 +957,7 @@ impl<'a> Checker<'a> {
     /// scales an amount; and multiplying, dividing or raising two values does the same to their units (D267). Maths on
     /// points beyond a span stops as not designed yet.
     #[allow(clippy::too_many_lines)] // one case per operator, each with its own rules
+    #[cold]
     pub(super) fn measured_binary(
         &mut self,
         operator: BinaryOperator,
@@ -1060,6 +1093,7 @@ impl<'a> Checker<'a> {
     /// the same one under it, or another of its group with a fixed size, which it's brought to first; two of one group on
     /// the same side of the line are brought to one of them where nothing is lost; and the rest stay as they are.
     #[allow(clippy::too_many_lines)] // what cancels, then what meets, then what's left, in order
+    #[cold]
     fn worked_out(
         &mut self,
         operator: BinaryOperator,
@@ -1181,6 +1215,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D267, D275. A value with a unit raised to a whole number written out, and its unit with it, as `(4.0 px) ** 2`,
     /// which is in `px times px`.
+    #[cold]
     pub(super) fn measured_power(
         &mut self,
         left: Expression,
@@ -1238,12 +1273,14 @@ impl<'a> Checker<'a> {
     }
 
     /// A unit multiplied by itself, as a message shows it.
+    #[cold]
     fn squared_text(&self, unit: Unit) -> String {
         Unit::of(&unit.over().repeat(2), &unit.under().repeat(2))
             .map_or_else(|| "longer".to_owned(), |unit| format!("`{}`", self.program.types.unit_text(unit)))
     }
 
     /// trace: D267. The unit whose square a unit is, as `px` for `px times px`: each of its units there twice as often.
+    #[cold]
     pub(super) fn square_root_of(unit: Unit) -> Option<Unit> {
         let half = |units: &[UnitRef]| -> Option<Vec<UnitRef>> {
             units.chunks(2).map(|pair| matches!(pair, [first, second] if first == second).then(|| pair[0])).collect()
@@ -1266,6 +1303,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `rads`, the unit `asin`, `acos` and `atan2` give their angle in (D113).
+    #[cold]
     pub(super) fn radians(&mut self) -> TypeId {
         let unit = Unit::one(UnitRef { group: 1, member: 2 });
         self.measured_type(BIN_RAT, unit)

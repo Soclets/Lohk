@@ -118,7 +118,7 @@ struct NumberBenchmark {
 
 /// trace: D155, D159. Fixed once written, as D57's are: more may be added, none swapped or dropped. `money.BinRat` is
 /// a yardstick for what exactness costs, with no goal.
-const NUMBER_BENCHMARKS: [NumberBenchmark; 7] = [
+const NUMBER_BENCHMARKS: [NumberBenchmark; 6] = [
     NumberBenchmark {
         name: "factorial.normal",
         title: "`Int`: 3000 factorial, 9,131 digits",
@@ -153,17 +153,9 @@ const NUMBER_BENCHMARKS: [NumberBenchmark; 7] = [
     },
     NumberBenchmark {
         name: "interest.normal",
-        title: "`HugeDecimal`: 2,000 years of exact 5% interest, 4,048 digits",
-        argument: 2000,
-        expected: "4048",
-        python: true,
-        gmpy2: false,
-    },
-    NumberBenchmark {
-        name: "money.huge",
-        title: "`HugeDecimal`: the money sums, kept exactly",
-        argument: 1_000_000,
-        expected: "6786395",
+        title: "`Decimal`: 40,000 years of 5% interest, growing to 850 digits",
+        argument: 40_000,
+        expected: "850",
         python: true,
         gmpy2: false,
     },
@@ -180,20 +172,10 @@ const NUMBER_BENCHMARKS: [NumberBenchmark; 7] = [
 /// trace: D184. How many days the pandemic simulator runs for each germ.
 const PANDEMIC_DAYS: i64 = 200;
 
-/// trace: D243, D245. The programs that hold a `HugeDecimal`, whose type no decision says how to write, so Lohk can't run
-/// them for now. Their rows say so.
-const WAITING: [&str; 3] = ["interest.normal", "money.huge", "bignum.hugedecimal"];
-
-/// What a waiting program's row says.
-const WAITS: &str = "not run: how a `HugeDecimal` is written as a type isn't decided";
-
 /// trace: D155, D187, D188, D243. The big-number speed job's fixed set (PROGRESS.md, C42): each type's program, its name in
 /// the report, whether `gmpy2` has a version, and its sizes in digits. Fixed once written, as the benchmarks are.
-const BIG_NUMBER_SET: [(&str, &str, bool, &[i64]); 3] = [
-    ("hugeint", "`Int`", true, &[18, 300, 3000]),
-    ("decimal", "`Decimal`", false, &[6, 34]),
-    ("hugedecimal", "`HugeDecimal`", false, &[18, 300, 3000]),
-];
+const BIG_NUMBER_SET: [(&str, &str, bool, &[i64]); 2] =
+    [("hugeint", "`Int`", true, &[18, 300, 3000]), ("decimal", "`Decimal`", false, &[6, 34])];
 
 /// The fixed set's operations, numbered from 1 as each program's `run` takes them.
 const BIG_NUMBER_OPERATIONS: [&str; 5] = ["adding", "multiplying", "dividing", "powers", "showing as text"];
@@ -990,9 +972,8 @@ impl Report {
             self.out,
             "The fixed set of the big-number speed job: each type's operations on numbers of each size, over and over, \
              with the same programs in Lohk (`bench/programs/bignum.TYPE.lohk`), in Python (`bignum.TYPE.py`, with \
-             `int`, or `decimal` set to decimal128's rules for `Decimal` and with room for every digit for \
-             `HugeDecimal`) and, for `Int`, in `gmpy2` for reference. Sizes are in digits; a `Decimal` holds 34 at \
-             most. Python is the bar; `gmpy2` has no target.\n"
+             `int`, or `decimal` set to decimal128's rules for `Decimal`) and, for `Int`, in `gmpy2` for \
+             reference. Sizes are in digits; a `Decimal` holds 34 before it grows. Python is the bar; `gmpy2` has no target.\n"
         );
         let _ = writeln!(
             self.out,
@@ -1000,10 +981,6 @@ impl Report {
         );
         let _ = writeln!(self.out, "|---|---|---|---|---|---|---|---|---|");
         for (name, title, gmpy2, sizes) in BIG_NUMBER_SET {
-            if WAITING.contains(&format!("bignum.{name}").as_str()) {
-                let _ = writeln!(self.out, "| {title} | every operation | | {WAITS} | | | | | |");
-                continue;
-            }
             let program = self.root.join(format!("bench/programs/bignum.{name}.lohk"));
             for (operation, what) in (1i64..).zip(BIG_NUMBER_OPERATIONS) {
                 for &digits in sizes {
@@ -1058,7 +1035,7 @@ impl Report {
         let _ = writeln!(
             self.out,
             "Python's built-ins are the bar: `int` for `Int`, and `decimal` for `Decimal` (set to decimal128's \
-             rules) and `HugeDecimal` (with room for every digit, so it's exact). `gmpy2`, Python's binding to GMP, is \
+             rules, with `int` once it grows past them). `gmpy2`, Python's binding to GMP, is \
              shown for reference, with no target; it has no decimal type, so it runs the `Int` programs only. \
              The `BinRat` row shows what exactness costs.\n"
         );
@@ -1068,10 +1045,6 @@ impl Report {
         );
         let _ = writeln!(self.out, "|---|---|---|---|---|---|---|---|");
         for benchmark in &NUMBER_BENCHMARKS {
-            if WAITING.contains(&benchmark.name) {
-                let _ = writeln!(self.out, "| {} | {WAITS} | | | | | | |", benchmark.title);
-                continue;
-            }
             let program = self.root.join(format!("bench/programs/{}.lohk", benchmark.name));
             let checked = |engine: &str, measured: Result<Measured, String>, problems: &mut Vec<String>| match measured
             {

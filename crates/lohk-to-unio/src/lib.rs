@@ -112,7 +112,7 @@ impl Translator<'_> {
             Type::Maybe(_) => return not_shared("a `Maybe`"),
             Type::Ranged { .. } => return not_shared("a ranged number"),
             Type::Measured { .. } => return not_shared("a number with a unit"),
-            Type::Decimal | Type::HugeDecimal => return not_shared("the new number types"),
+            Type::Decimal => return not_shared("the new number types"),
             Type::Parameter(_) => return not_shared("a generic procedure"),
             Type::Nothing | Type::Error | Type::Variable(_) => return not_shared("a value with no type to write"),
         })

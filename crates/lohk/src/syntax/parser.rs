@@ -105,6 +105,7 @@ impl std::fmt::Display for Note<'_> {
 
 /// A line indented by anything but 4 spaces a level is refused, with the line indented right as the fix (D63, Unio
 /// D10).
+#[cold]
 fn wrong_indentation(line: &Line, wanted: u32) -> Message {
     Message::refused(
         Place::new(line.place.line, 1, line.indentation.max(1)),
@@ -426,6 +427,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Steps past the next token, giving its place.
+    #[cold]
     fn advance_place(&mut self) -> Place {
         let place = self.peek().map_or(Place::default(), |token| token.place);
         self.advance();
@@ -447,6 +449,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Puts a token just taken back, for reading it another way.
+    #[cold]
     fn put_back(&mut self, token: Token<'a>) {
         self.position = self.position.saturating_sub(1);
         if let Some(slot) = self.tokens.get_mut(self.line_start + self.position) {
@@ -469,10 +472,12 @@ impl<'a> Parser<'a> {
             .map_or(self.line_place(), |token| Place::new(token.place.line, token.place.column + token.place.width, 1))
     }
 
+    #[cold]
     fn here(&self) -> Place {
         self.peek().map_or_else(|| self.end_place(), |token| token.place)
     }
 
+    #[cold]
     fn unexpected(&self, wanted: &str) -> Message {
         match self.peek() {
             Some(token) => {
@@ -563,6 +568,7 @@ impl<'a> Parser<'a> {
 
     /// trace: D228. The line with the bracket about to be read and the one that closes it written as `open` and
     /// `close`, when both are on one line: the fix that shows an old bracket's new form.
+    #[cold]
     fn swapped(&self, open: char, close: char) -> Option<String> {
         let start = self.line_start + self.position;
         let first = self.tokens.get(start)?.place;
@@ -592,6 +598,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D228, D232. A list after a word written in `[ ]`, as before D228, refused with it in `{ }` as the fix.
+    #[cold]
     fn old_list(&self, what: &str) -> Message {
         let mut message = Message::refused(self.here(), format!("{what} is listed in `{{ }}`"))
             .with_why("`{ }` lists the parts of something; `[ ]` only says which one, as `xs[pos: 1]`.");
@@ -602,6 +609,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The `{` of a list after a word, or the old `[` refused with its new form (D228, D232).
+    #[cold]
     fn open_list(&mut self, what: &str) -> Result<(), Message> {
         if self.at_symbol(Symbol::OpenSquare) {
             return Err(self.old_list(what));
@@ -781,6 +789,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D20
+    #[cold]
     fn no_end(&self, opener: &Opener<'a>) -> Message {
         let place = self.line().map_or(opener.place, |line| line.place);
         Message::refused(place, format!("the `{}` on line {} has no `end`", opener.word, opener.place.line))
@@ -826,12 +835,14 @@ impl<'a> Parser<'a> {
     }
 
     /// The script's line as written, by its number.
+    #[cold]
     fn physical_line(&self, number: u32) -> String {
         let line = self.source.split('\n').nth(number.saturating_sub(1 + self.lines_before) as usize).unwrap_or("");
         line.strip_suffix('\r').unwrap_or(line).to_owned()
     }
 
     /// trace: D63, D91. A `///` comment goes only before a declaration.
+    #[cold]
     fn refuse_doc(&self, place: Place) -> Message {
         let _ = self;
         Message::refused(place, "this `///` has no declaration after it")
@@ -861,6 +872,7 @@ impl<'a> Parser<'a> {
 
     /// The files and folders in one `{ }` of a `uses` line, whose `{` is read, `folders` being the ones it's inside. What's
     /// in a `{ }` of its own says which each one is: a file holds only names, and a folder names with a `{ }` (D281).
+    #[cold]
     fn used_files(&mut self, folders: &mut Vec<Word<'a>>, used: &mut Vec<UsedFile<'a>>) -> Result<(), Message> {
         const HOLDS: &str = "a file on a `uses` line has what's taken out of it in `{ }`, as `items{make_sword}`, and a folder its files, as `mobs{goblin{Goblin}}`.";
         self.deeper()?;
@@ -916,6 +928,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Something taken out of a file: a name, or a type's.
+    #[cold]
     fn taken_name(&mut self) -> Result<Word<'a>, Message> {
         match self.peek_kind() {
             Some(TokenKind::TypeName(_)) => self.expect_type_name(),
@@ -924,6 +937,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The name something taken out goes by here, after `as`: a type's stays a type's (D24).
+    #[cold]
     fn alias_of(&mut self, name: &Word<'a>) -> Result<Word<'a>, Message> {
         let alias = self.taken_name()?;
         let is_type = |word: &Word<'a>| word.text.starts_with(|first: char| first.is_ascii_uppercase());
@@ -939,6 +953,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D278. `priv` in front of something the top level makes, read past, so the line reads as if it weren't there.
+    #[cold]
     fn private_mark(&mut self) -> Result<(), Message> {
         let mark = self.advance_place();
         self.line_start += 1;
@@ -1041,6 +1056,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D168. `requirement Name`, and the headers of the methods a type meeting it has, each with no body.
+    #[cold]
     fn requirement(&mut self) -> Result<RequirementDeclaration<'a>, Message> {
         let mut opener = self.opener("requirement");
         self.advance();
@@ -1261,6 +1277,7 @@ impl<'a> Parser<'a> {
 
     /// trace: D229. The line with the type just read written after each of `waiting`, the names grouped before it, when
     /// they're all on one line.
+    #[cold]
     fn ungrouped(&self, waiting: &[Parameter<'a>], written_type: &TypeExpression<'a>) -> Option<String> {
         let written = self.written_at(written_type.place)?;
         let mut line: Vec<char> = self.physical_line(written_type.place.line).chars().collect();
@@ -1345,6 +1362,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D42, D282. A `defaults { … }` line: a value for each label or field that can be left out.
+    #[cold]
     fn defaults(&mut self, what: &str) -> Result<Vec<DefaultDeclaration<'a>>, Message> {
         self.expect_keyword(Keyword::Defaults)?;
         self.open_list("`defaults`")?;
@@ -1365,6 +1383,7 @@ impl<'a> Parser<'a> {
 
     /// `group.handler name`: an optional `handles { … }` line, then its members, each `::name` with its parameters
     /// and its cases (D97, D110, Unio D42, D44).
+    #[cold]
     fn handler_group(&mut self) -> Result<HandlerGroup<'a>, Message> {
         let mut opener = self.opener("group.handler");
         self.advance();
@@ -1426,6 +1445,7 @@ impl<'a> Parser<'a> {
     }
 
     /// One handler: `_::name(parameters)`, its `labels` and `defaults`, and its cases (D110, D179, Unio D42, D44).
+    #[cold]
     fn handler(&mut self) -> Result<Handler<'a>, Message> {
         let mut opener = self.opener("_::");
         self.advance();
@@ -1450,6 +1470,7 @@ impl<'a> Parser<'a> {
 
     /// A handler where it's used, after `??` or `include`: `_::name` for the groups handling the call, `group::name`,
     /// `*` before a name that can jump, and the arguments in `( )` (D98, D110, D179, Unio D42, D44).
+    #[cold]
     fn handler_use(&mut self) -> Result<HandlerUse<'a>, Message> {
         let place = self.here();
         let group = match self.peek_kind() {
@@ -1490,6 +1511,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D123, D179. `group.unit name`, then each member: `_::name base`, or `_::name = amount unit`.
+    #[cold]
     fn unit_group(&mut self) -> Result<UnitGroup<'a>, Message> {
         let mut opener = self.opener("group.unit");
         self.advance();
@@ -1546,6 +1568,7 @@ impl<'a> Parser<'a> {
 
     /// A unit's name, with its group before `::` when it's written (D112), or a unit to be filled in, as `?U`
     /// (D218).
+    #[cold]
     fn unit_name(&mut self) -> Result<UnitName<'a>, Message> {
         if let Some(Token { kind: TokenKind::TypeName(text), place, .. }) = self.peek()
             && text.starts_with('?')
@@ -1563,6 +1586,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D273, D274. `group.prefix name`, then each member: `_::name = number`.
+    #[cold]
     fn prefix_group(&mut self) -> Result<PrefixGroup<'a>, Message> {
         let mut opener = self.opener("group.prefix");
         self.advance();
@@ -1601,6 +1625,7 @@ impl<'a> Parser<'a> {
 
     /// A unit as written: its name, `.point` when it's a point, and each more after `times`, multiplying, or `per`,
     /// dividing, read left to right; one with nothing over the line starts with `per` (D112, D121, D267, D275).
+    #[cold]
     fn unit_written(&mut self) -> Result<UnitWritten<'a>, Message> {
         let start = self.here();
         let (mut over, mut under) = (Vec::new(), Vec::new());
@@ -1626,6 +1651,7 @@ impl<'a> Parser<'a> {
 
     /// trace: D275. A `**` right after a unit, which could raise the unit or the whole number: refused, with both ways
     /// to write it. `number` is the number's place, or nothing for a type's unit, which has only one.
+    #[cold]
     fn power_of_unit(&self, number: Option<Place>, unit: &UnitWritten<'a>) -> Message {
         let at = self.here();
         let last = unit.under.last().or(unit.over.last());
@@ -1665,12 +1691,14 @@ impl<'a> Parser<'a> {
     }
 
     /// Whether `_::` starts here: a member of the group around it, or one the call before it is handled by (D179).
+    #[cold]
     fn at_assumed_path(&self) -> bool {
         matches!(self.peek_kind(), Some(TokenKind::Underscore))
             && matches!(self.peek_at(1).map(|token| &token.kind), Some(TokenKind::Symbol(Symbol::Path)))
     }
 
     /// trace: D179. A `::` with nothing on its left, refused with the line as it's written now, `_` before it.
+    #[cold]
     fn bare_path(&self) -> Message {
         let at = self.here();
         let line = self.physical_line(at.line);
@@ -1856,6 +1884,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D164. A field or case written after a method.
+    #[cold]
     fn after_methods(&self, what: &str, belong: &str) -> Message {
         Message::refused(self.here(), format!("{what} comes after a method"))
             .with_why(format!("{belong} come first, then its methods, so a type's data reads before what it does."))
@@ -1864,12 +1893,14 @@ impl<'a> Parser<'a> {
     // ---- types ----
 
     /// Whether a type starts here (D262).
+    #[cold]
     fn at_type(&self) -> bool {
         matches!(self.peek_kind(), Some(TokenKind::TypeName(_)))
             || (self.cursor && matches!(self.peek_kind(), Some(TokenKind::Name(super::lexer::CURSOR))))
     }
 
     /// The line `place` is on, with what stands from it up to `end` replaced by `text`.
+    #[cold]
     fn line_with(&self, place: Place, end: Place, text: &str) -> Option<String> {
         if end.line != place.line {
             return None;
@@ -1884,6 +1915,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D262. A type with nothing in front of it, refused with the mark that goes there as the fix.
+    #[cold]
     fn unmarked_type(&self, mark: &str, what: &str) -> Message {
         let before = self.previous_place();
         let after = Place::new(before.line, before.column + before.width, 0);
@@ -1953,6 +1985,7 @@ impl<'a> Parser<'a> {
     }
 
     /// `[limit: value, …]`, after a type or a new name (D107, D239).
+    #[cold]
     fn settings(&mut self) -> Result<Settings<'a>, Message> {
         self.expect_symbol(Symbol::OpenSquare)?;
         let mut settings = Vec::new();
@@ -1991,6 +2024,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D265. A type's unit written after a limit, refused with it in front as the fix.
+    #[cold]
     fn unit_after_limits(&self, before: &Settings<'a>, unit: Place) -> Message {
         let message = Message::refused(unit, "a type's unit goes before its limits")
             .with_why("the unit comes first in a number type's `[ ]`, as `BinRat[unit: secs, min: 0]`.");
@@ -2020,6 +2054,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The script as written at `place`, when it's on one line.
+    #[cold]
     fn written_at(&self, place: Place) -> Option<String> {
         let line: Vec<char> = self.physical_line(place.line).chars().collect();
         let from = place.column.checked_sub(1)? as usize;
@@ -2028,6 +2063,7 @@ impl<'a> Parser<'a> {
 
     /// trace: D239. A name being made with its type written, as before D239: refused, with the type gone, or only its
     /// limits kept, and the `=` or `<-` its making takes, as the fix.
+    #[cold]
     fn typed_name(&mut self, name: Place, makes_mutable: bool) -> Message {
         let mut message = Message::refused(self.here(), "a name never has its type written")
             .with_why("Lohk works a name's type out from its value before the script runs, and checks it just as strictly; only a limit is written, right after the name, as `mut hp[min: 0] <- 30`.");
@@ -2079,6 +2115,7 @@ impl<'a> Parser<'a> {
     }
 
     /// A new name's limits, in `[ ]` right after it (D239).
+    #[cold]
     fn name_limits(&mut self) -> Result<Settings<'a>, Message> {
         let limits = self.settings()?;
         match limits.iter().find(|(_, value)| matches!(value.kind, ExpressionKind::Unit(_))) {
@@ -2283,6 +2320,7 @@ impl<'a> Parser<'a> {
     }
 
     /// trace: D37, Unio D40
+    #[cold]
     fn otherwise(&mut self, call: Expression<'a>) -> Result<Expression<'a>, Message> {
         let opener = self.opener("otherwise");
         let place = call.place;
@@ -2527,6 +2565,7 @@ impl<'a> Parser<'a> {
 
     // ---- expressions ----
 
+    #[cold]
     fn too_deep(&self) -> Message {
         Message::not_built_yet(
             self.here(),
@@ -2811,6 +2850,7 @@ impl<'a> Parser<'a> {
     }
 
     /// A refusal whose one fix brackets what's at `place`, when it's all on one line.
+    #[cold]
     fn bracketed_message(&self, place: Place, what: &str, why: &str) -> Message {
         let message = Message::refused(place, what).with_why(why);
         let line: Vec<char> = self.physical_line(place.line).chars().collect();
@@ -3360,6 +3400,7 @@ fn type_rooted(expression: &Expression<'_>) -> Option<String> {
 }
 
 /// A name with its fields and facts, as braces can hold it (D28, D75).
+#[cold]
 fn braced(expression: &Expression<'_>) -> Option<String> {
     match &expression.kind {
         ExpressionKind::Name(name) => Some((*name).to_owned()),

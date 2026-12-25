@@ -268,6 +268,7 @@ impl Message {
     }
 
     /// Fills in the file's name and the source lines the message shows.
+    #[cold]
     pub fn locate(&mut self, file: &str, source: &str) {
         file.clone_into(&mut self.file);
         self.source_line = source_line(source, self.place.line);
@@ -283,6 +284,7 @@ impl Message {
     /// trace: D277. Fills in the file's name and the source lines as [`Message::locate`] does, for a script in several files,
     /// whose whole text `source` is: each line becomes its own file's, and one in another file says which. With no `parts`,
     /// the script is in one file, `name`.
+    #[cold]
     pub fn locate_in(&mut self, parts: &[FilePart], name: &str, source: &str) {
         let Some(part) = FilePart::holding(parts, self.place.line) else {
             self.locate(name, source);

@@ -32,8 +32,6 @@ ROWS += [
     ("idle.normal", ["lohk", "idle.normal.lohk", "20000", "2", "5"]),
     ("money.normal", ["lohk", "money.normal.lohk", "1000000", "2", "5"]),
     ("savings.normal", ["lohk", "savings.normal.lohk", "1000000", "2", "5"]),
-    ("interest.normal", ["lohk", "interest.normal.lohk", "2000", "2", "5"]),
-    ("money.huge", ["lohk", "money.huge.lohk", "1000000", "2", "5"]),
     ("money.binrat", ["lohk", "money.binrat.lohk", "1000000", "2", "5"]),
     ("pandemic", ["pandemic", "pandemic.normal.lohk", "200", "2", "5"]),
     ("patrol", ["patrol", "patrol.normal.lohk", "1000", "100"]),
@@ -41,7 +39,7 @@ ROWS += [
     ("a door call", ["doors", "1000000"]),
 ]
 # The fixed set of the big number types (PROGRESS.md, C42): the operation times 100,000 plus the digits.
-for kind, sizes in [("decimal", [6, 34]), ("hugeint", [18, 300, 3000]), ("hugedecimal", [18, 300, 3000])]:
+for kind, sizes in [("decimal", [6, 34]), ("hugeint", [18, 300, 3000])]:
     for operation, what in enumerate(["add", "multiply", "divide", "power", "show"], start=1):
         for digits in sizes:
             ROWS.append((f"{kind} {what} {digits}", ["lohk", f"bignum.{kind}.lohk", str(operation * 100_000 + digits), "0", "2"]))

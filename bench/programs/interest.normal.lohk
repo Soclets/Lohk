@@ -1,10 +1,10 @@
-// trace: D116, D127. Exact compound interest in a `HugeDecimal`, its digits growing every year.
+// trace: D254. Interest on an idle game's gold, past the 34 digits an exact number keeps: it grows in front of its point.
 proc run(n : Int) -> Int
-    mut savings : HugeDecimal = 100.00
-    mut year : _ = 0
+    mut savings <- exactly 100.00
+    mut year <- 0
     while year < n
-        savings = savings * 1.05
-        year = year + 1
+        savings <- savings * 1.05
+        year <- year + 1
     end
-    return be.Text(savings)'len
+    return (savings as Text)'len
 end

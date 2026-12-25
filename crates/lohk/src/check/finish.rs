@@ -292,6 +292,7 @@ impl Facts<'_> {
         }
     }
 
+    #[cold]
     fn names(&self, failures: &[FailureId]) -> String {
         failures
             .iter()
@@ -566,6 +567,7 @@ impl Checker<'_> {
 
     /// trace: D166, D168. Refuses something a type parameter's value can't do: with no requirement, only what every
     /// type can do; with `Number`, maths and ordering too; with a requirement listing methods, those methods.
+    #[cold]
     pub(super) fn refuse_on_parameter(&mut self, subject: TypeId, place: Place, action: &str) {
         let parameter = self.program.types.first_parameter(subject).unwrap_or(subject);
         let name = self.program.types.written(parameter);
@@ -656,13 +658,13 @@ impl Checker<'_> {
             Requirement::Number => {
                 if !matches!(
                     kind,
-                    Type::Int | Type::BinRat | Type::Measured { .. } | Type::Decimal | Type::HugeDecimal
+                    Type::Int | Type::BinRat | Type::Measured { .. } | Type::Decimal
                 ) {
                     self.refuse(place, format!("{purpose}, but this is {found}"));
                 }
             }
             Requirement::Ordered => match kind {
-                Type::Int | Type::BinRat | Type::Decimal | Type::HugeDecimal => {}
+                Type::Int | Type::BinRat | Type::Decimal => {}
                 // trace: D96
                 Type::Text => self.refuse_why(
                     place,

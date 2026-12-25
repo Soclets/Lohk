@@ -36,6 +36,7 @@ const MOST_FILES: usize = 1000;
 
 /// trace: D281. A file out of a folder on disk: `folder/mobs/goblin.lohk` for `["mobs", "goblin"]`. The names follow Lohk's
 /// spelling, so none can climb out of the folder.
+#[cold]
 pub(crate) fn from_folder(folder: &Path, path: &[&str]) -> Result<String, FileProblem> {
     let mut at: PathBuf = folder.to_path_buf();
     let Some((name, folders)) = path.split_last() else { return Err(FileProblem::Missing) };
@@ -74,6 +75,7 @@ struct Found {
 }
 
 impl Found {
+    #[cold]
     fn new(path: Vec<String>, text: String) -> Result<Found, Message> {
         let uses = parse(&text)?.uses;
         let uses = uses
@@ -111,6 +113,7 @@ impl WholeScript {
     /// # Errors
     ///
     /// The first file that can't be read, isn't there, or uses itself through others, as a message with its file and line.
+    #[cold]
     pub fn read(name: &str, source: &str, files: Option<FilesFrom>) -> Result<WholeScript, Message> {
         WholeScript::read_as(own_path(name), name, source, files)
     }
@@ -121,6 +124,7 @@ impl WholeScript {
     /// # Errors
     ///
     /// As [`WholeScript::read`].
+    #[cold]
     pub fn read_as(
         path: Vec<String>,
         name: &str,
@@ -217,6 +221,7 @@ impl WholeScript {
     /// # Errors
     ///
     /// As [`WholeScript::read`], which has read them once already.
+    #[cold]
     pub(crate) fn again(parts: &[FilePart], text: &str) -> Result<WholeScript, Message> {
         let Some(first) = parts.first() else { return Err(Message::internal("a script in several files has none")) };
         WholeScript::read(&first.name, first.text(text), Some(&|path| from_parts(parts, text, path)))
@@ -224,6 +229,7 @@ impl WholeScript {
 
     /// trace: D204. Gives `work` the script's types alone, with a file after them that takes every one out and has the
     /// procedure `procedure`, whose result is a value written for the debugger.
+    #[cold]
     pub(crate) fn with_value<T>(&self, procedure: &str, work: impl FnOnce(&[ScriptFile]) -> T) -> Result<T, Message> {
         let mut trees = Vec::with_capacity(self.order.len() + 1);
         let mut first_id = 0;
@@ -282,6 +288,7 @@ impl WholeScript {
     }
 
     /// The files joined into one text, each starting on a line of its own.
+    #[cold]
     fn joined(name: &str, found: Vec<Found>, order: Vec<usize>, shown: impl Fn(&[String]) -> String) -> WholeScript {
         let mut whole = WholeScript { text: String::new(), parts: Vec::new(), order, used: Vec::new() };
         let mut lines = 0u32;
@@ -323,6 +330,7 @@ impl WholeScript {
     /// # Errors
     ///
     /// When a file doesn't read.
+    #[cold]
     pub fn checked_with<'m, T>(
         &self,
         main_taken_from: bool,
@@ -374,6 +382,7 @@ impl WholeScript {
 }
 
 /// One of a script's files out of its whole text, as a door for files gives it.
+#[cold]
 pub(crate) fn from_parts(parts: &[FilePart], text: &str, path: &[&str]) -> Result<String, FileProblem> {
     let part = parts.iter().find(|part| part.path == path).ok_or(FileProblem::Missing)?;
     Ok(part.text(text).to_owned())
@@ -393,6 +402,7 @@ fn type_name<'a>(item: &Item<'a>) -> Option<&'a str> {
 
 /// Leaves only a script's types: what a value is written with, and nothing that runs (D204). A method runs, so one is left
 /// only where its type says it meets a requirement, and a default that's a name's value is left out with the name.
+#[cold]
 pub(crate) fn only_types(tree: &mut Script) {
     tree.private.clear();
     tree.items.retain(|item| type_name(item).is_some());
@@ -411,6 +421,7 @@ pub(crate) fn only_types(tree: &mut Script) {
 }
 
 /// trace: D280. Files that use each other, refused at the first of them, with the circle shown.
+#[cold]
 fn circle(
     found: &[Found],
     open: &[(usize, usize)],

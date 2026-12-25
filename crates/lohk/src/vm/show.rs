@@ -96,7 +96,7 @@ pub fn show(
             Type::Bool => out.push_str(if slot == 0 { "false" } else { "true" }),
             Type::Text => write_quoted(heap.text(slot)?, out),
             // trace: D115, D124, D125
-            Type::Decimal | Type::HugeDecimal => write_number_text(heap.number(slot)?, out),
+            Type::Decimal => write_number_text(heap.number(slot)?, out),
             Type::List { item, .. } | Type::Array { item, .. } => {
                 let Object::List { items, .. } = heap.get(slot)? else {
                     return Err(HeapError::Broken("a handle that should lead to a list"));
@@ -226,7 +226,7 @@ pub fn equal(
             Type::Bool => left == right,
             Type::Text => left == right || heap.text(left)? == heap.text(right)?,
             // trace: D125. Amounts are compared, so `3.00 eq 3.0`.
-            Type::Decimal | Type::HugeDecimal => {
+            Type::Decimal => {
                 let (left, right) = (heap.number(left)?, heap.number(right)?);
                 *work = work.saturating_add(left.size() as u64 / 8);
                 compare_numbers(left, right) == Some(std::cmp::Ordering::Equal)
@@ -333,7 +333,7 @@ pub fn equal(
     Ok(true)
 }
 
-/// A `Decimal` or `HugeDecimal` as it's shown (D115, D124, D125).
+/// An exact number as it's shown (D115, D124, D125).
 #[must_use]
 pub fn number_text(number: NumberRef<'_>) -> String {
     let mut text = String::new();
@@ -344,9 +344,8 @@ pub fn number_text(number: NumberRef<'_>) -> String {
 /// A number as it's shown, written onto the end of `out`.
 pub fn write_number_text(number: NumberRef<'_>, out: &mut String) {
     match number {
-        NumberRef::Huge(value) => value.write_decimal_to(out),
+        NumberRef::Huge(value) | NumberRef::Grown(value) => value.write_decimal_to(out),
         NumberRef::Decimal(value) => value.write_text_to(out),
-        NumberRef::HugeDecimal(value) => value.write_text_to(out),
     }
 }
 
@@ -354,9 +353,17 @@ pub fn write_number_text(number: NumberRef<'_>, out: &mut String) {
 #[must_use]
 pub fn compare_numbers(left: NumberRef<'_>, right: NumberRef<'_>) -> Option<std::cmp::Ordering> {
     match (left, right) {
-        (NumberRef::Huge(left), NumberRef::Huge(right)) => Some(left.compare(right)),
+        (NumberRef::Huge(left), NumberRef::Huge(right)) | (NumberRef::Grown(left), NumberRef::Grown(right)) => {
+            Some(left.compare(right))
+        }
         (NumberRef::Decimal(left), NumberRef::Decimal(right)) => Some(left.compare(&right)),
-        (NumberRef::HugeDecimal(left), NumberRef::HugeDecimal(right)) => Some(left.compare(right)),
+        // trace: D254. A grown one is further from zero than any small one.
+        (NumberRef::Grown(left), NumberRef::Decimal(_)) => {
+            Some(if left.is_negative() { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater })
+        }
+        (NumberRef::Decimal(_), NumberRef::Grown(right)) => {
+            Some(if right.is_negative() { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Less })
+        }
         _ => None,
     }
 }

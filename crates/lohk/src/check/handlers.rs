@@ -36,6 +36,7 @@ fn can_jump(block: &[syntax::Statement], loops: &[super::LoopNames]) -> bool {
 }
 
 /// Whether an `otherwise` block inside an expression can leave the code around it.
+#[cold]
 fn expression_can_jump(expression: &syntax::Expression, loops: &[super::LoopNames]) -> bool {
     match &expression.kind {
         syntax::ExpressionKind::Otherwise { call, cases, .. } => {
@@ -137,14 +138,7 @@ impl<'a> Checker<'a> {
         }
         let written = syntax::Handles::Conversion { way: way.cloned(), target: target.clone() }.text();
         let can_fail = way.is_none()
-            && matches!(
-                to,
-                super::types::INT
-                    | super::types::BIN_RAT
-                    | super::types::DECIMAL
-                    | super::types::HUGE_DECIMAL
-                    | super::types::BOOL
-            );
+            && matches!(to, super::types::INT | super::types::BIN_RAT | super::types::DECIMAL | super::types::BOOL);
         if !can_fail {
             self.refuse_why(
                 target.place,
@@ -155,7 +149,7 @@ impl<'a> Checker<'a> {
     }
 
     /// How a conversion that can fail is listed in `handles`, as `as Int`; its unit has nothing to do with it (D257).
-    fn handled_as(&self, conversion: super::tree::Conversion, to: TypeId) -> Option<String> {
+    fn handled_as(&self, conversion: &super::tree::Conversion, to: TypeId) -> Option<String> {
         use super::tree::Conversion;
         let fails = match conversion {
             Conversion::TextToInt | Conversion::TextToBool => true,
@@ -169,6 +163,7 @@ impl<'a> Checker<'a> {
     /// A handler's cases, checked where it's used as if written at the call, each after lines that make its
     /// parameters from its arguments (D98, D110, Unio D40, D42, D44).
     #[allow(clippy::too_many_lines)] // finding the handler, its mark, its arguments and its cases, in order
+    #[cold]
     pub(super) fn handler_cases(
         &mut self,
         call: &Expression,
@@ -186,7 +181,7 @@ impl<'a> Checker<'a> {
             }
             ExpressionKind::DoorCall { door, .. } => self.doors.get(*door as usize).map(|door| door.name.clone()),
             // trace: D259. A conversion is handled by the groups listing `as` and its type.
-            ExpressionKind::Convert { conversion, .. } => self.handled_as(*conversion, call.type_id),
+            ExpressionKind::Convert { conversion, .. } => self.handled_as(conversion, call.type_id),
             _ => None,
         };
         let member = using.name.text;

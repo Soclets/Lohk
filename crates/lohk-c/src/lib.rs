@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use lohk::decimal::{Decimal, HugeDecimal};
+use lohk::decimal::Decimal;
 use lohk::vm::machine::DoorAnswer;
 use lohk::{
     Argument, Called, Doors, Error, FileProblem, HostType, Limits, Message, MessageKind, Script, TaskId, Value,
@@ -41,7 +41,6 @@ const BIN_RAT: lohk_kind = 2;
 const BOOL: lohk_kind = 3;
 const TEXT: lohk_kind = 4;
 const DECIMAL: lohk_kind = 6;
-const HUGE_DECIMAL: lohk_kind = 7;
 const LIST: lohk_kind = 8;
 const MAYBE: lohk_kind = 9;
 const DICT: lohk_kind = 10;
@@ -396,7 +395,6 @@ fn kind_name(kind: lohk_kind) -> &'static str {
         BOOL => "`LOHK_BOOL`",
         TEXT => "`LOHK_TEXT`",
         DECIMAL => "`LOHK_DECIMAL`",
-        HUGE_DECIMAL => "`LOHK_HUGE_DECIMAL`",
         LIST => "`LOHK_LIST`",
         MAYBE => "`LOHK_MAYBE`",
         DICT => "`LOHK_DICT`",
@@ -414,7 +412,6 @@ fn kind_of(value: &Value) -> lohk_kind {
         Value::Bool(_) => BOOL,
         Value::Text(_) => TEXT,
         Value::Decimal(_) => DECIMAL,
-        Value::HugeDecimal(_) => HUGE_DECIMAL,
         Value::List(_) => LIST,
         Value::Maybe(_) => MAYBE,
         Value::Dict(_) => DICT,
@@ -437,7 +434,7 @@ fn receive(argument: lohk_arg, take: bool) -> Result<Value, String> {
         }
         // A C `int` is the low four bytes; the others may be anything.
         BOOL => Value::Bool(argument.bits & 0xffff_ffff != 0),
-        TEXT | DECIMAL | HUGE_DECIMAL | LIST | MAYBE | DICT | RECORD | CASE => {
+        TEXT | DECIMAL | LIST | MAYBE | DICT | RECORD | CASE => {
             let number = usize::try_from(argument.bits).map_err(|_| "a handle that isn't one".to_owned())?;
             let value = VALUES.with(|values| {
                 let mut values = values.borrow_mut();
@@ -477,7 +474,6 @@ fn read_type(written: &str) -> Result<HostType, String> {
         "Bool" => HostType::Bool,
         "Text" => HostType::Text,
         "Decimal" => HostType::Decimal,
-        "HugeDecimal" => HostType::HugeDecimal,
         _ => {
             if let Some(item) = inner("List<") {
                 HostType::List(Box::new(read_type(item)?))
@@ -514,8 +510,7 @@ fn fits(value: &Value, wanted: &HostType) -> bool {
         | (Value::Int(_), HostType::Int)
         | (Value::Bool(_), HostType::Bool)
         | (Value::Text(_), HostType::Text)
-        | (Value::Decimal(_), HostType::Decimal)
-        | (Value::HugeDecimal(_), HostType::HugeDecimal) => true,
+        | (Value::Decimal(_), HostType::Decimal) => true,
         (Value::BinRat(bin_rat), HostType::BinRat) => bin_rat.is_finite(),
         (Value::List(items), HostType::List(item)) => items.iter().all(|value| fits(value, item)),
         (Value::Maybe(inner), HostType::Maybe(item)) => inner.as_deref().is_none_or(|value| fits(value, item)),
@@ -535,7 +530,6 @@ fn crossing_kind(host_type: &HostType) -> lohk_kind {
         HostType::Bool => BOOL,
         HostType::Text => TEXT,
         HostType::Decimal => DECIMAL,
-        HostType::HugeDecimal => HUGE_DECIMAL,
         HostType::List(_) => LIST,
         HostType::Dict(..) => DICT,
         HostType::Maybe(_) => MAYBE,
@@ -1443,7 +1437,7 @@ pub unsafe extern "C" fn lohk_value_text(text: *const c_char, length: usize) -> 
     })
 }
 
-/// `lohk_value_number`: a `Decimal` or `HugeDecimal` from its digits, as a script writes them.
+/// `lohk_value_number`: a `Decimal` from its digits, as a script writes them.
 ///
 /// # Safety
 ///
@@ -1455,19 +1449,14 @@ pub unsafe extern "C" fn lohk_value_number(kind: lohk_kind, written: *const c_ch
         let Ok(written) = (unsafe { text_in("lohk_value_number", "written", written) }) else {
             return None;
         };
-        let value = match kind {
-            DECIMAL => {
-                HugeDecimal::from_text(written).and_then(|exact| Decimal::rounded(&exact).ok()).map(Value::Decimal)
-            }
-            HUGE_DECIMAL => HugeDecimal::from_text(written).map(Value::HugeDecimal),
-            _ => {
-                mistake(&format!(
-                    "`lohk_value_number`: `kind` is {kind}, but it makes only `LOHK_DECIMAL` or \
-                     `LOHK_HUGE_DECIMAL`; a plain number goes in a `lohk_arg` itself"
-                ));
-                return None;
-            }
-        };
+        if kind != DECIMAL {
+            mistake(&format!(
+                "`lohk_value_number`: `kind` is {kind}, but it makes only `LOHK_DECIMAL`; a plain number goes in a \
+                 `lohk_arg` itself"
+            ));
+            return None;
+        }
+        let value = Decimal::from_text(written).map(Value::Decimal);
         let Some(value) = value else {
             mistake(&format!("`lohk_value_number`: `{written}` isn't a number written as a script writes one"));
             return None;
@@ -1579,7 +1568,6 @@ pub unsafe extern "C" fn lohk_value_get_text(
             let written = match &held.value {
                 Value::Text(text) => text.clone(),
                 Value::Decimal(decimal) => decimal.to_text(),
-                Value::HugeDecimal(exact) => exact.to_text(),
                 other => return Some(Err(kind_of(other))),
             };
             let kept = held.text.insert(c_text(&written));

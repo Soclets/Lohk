@@ -59,6 +59,7 @@ fn end_of_text(characters: &[char], start: usize) -> Option<usize> {
 }
 
 /// The last word of what's written so far.
+#[cold]
 fn last_word(written: &str) -> &str {
     let written = written.trim_end();
     let start =
@@ -86,6 +87,7 @@ fn starts_bare_type(characters: &[char], index: usize, written: &str) -> bool {
 }
 
 /// Puts a type after what's written so far, with the mark that stands in front of it there.
+#[cold]
 fn put_type(fixed: &mut String, name: &str, comes_out: bool) {
     let before = fixed.trim_end().to_owned();
     let word = last_word(&before);
@@ -106,10 +108,12 @@ struct Written {
 }
 
 impl Written {
+    #[cold]
     fn named(name: impl Into<String>) -> Self {
         Written { name: name.into(), settings: Vec::new() }
     }
 
+    #[cold]
     fn text(&self) -> String {
         if self.settings.is_empty() {
             self.name.clone()
@@ -129,6 +133,7 @@ impl Reader<'_> {
         text.chars().enumerate().all(|(offset, character)| self.characters.get(self.index + offset) == Some(&character))
     }
 
+    #[cold]
     fn take(&mut self, text: &str) -> bool {
         let there = self.at(text);
         if there {
@@ -150,6 +155,7 @@ impl Reader<'_> {
         self.characters.get(start..self.index).unwrap_or(&[]).iter().collect()
     }
 
+    #[cold]
     fn part(&mut self) -> Option<Written> {
         let mut written = if self.take("\"\"") {
             Written::named("Text")
@@ -194,6 +200,7 @@ impl Reader<'_> {
     }
 
     /// A number's type, with the unit after it when there's one.
+    #[cold]
     fn number(&mut self, name: &str) -> Written {
         let mut written = Written::named(name);
         if self.take(" ") {
@@ -204,6 +211,7 @@ impl Reader<'_> {
     }
 
     /// The limits in a type's `[ ]`; a list with a `len:` is an array.
+    #[cold]
     fn limits(&mut self, written: &mut Written) -> Option<()> {
         if self.take("[") {
             let limits = self.until(|character| character == ']');

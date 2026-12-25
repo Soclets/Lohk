@@ -19,11 +19,8 @@ pub const INT: TypeId = TypeId(2);
 pub const BIN_RAT: TypeId = TypeId(3);
 pub const BOOL: TypeId = TypeId(4);
 pub const TEXT: TypeId = TypeId(5);
-/// An integer of any size (D115).
-/// IEEE 754's decimal128 (D116).
+/// An exact number (D116, D254).
 pub const DECIMAL: TypeId = TypeId(6);
-/// An exact decimal of any size (D116).
-pub const HUGE_DECIMAL: TypeId = TypeId(7);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
@@ -35,11 +32,8 @@ pub enum Type {
     BinRat,
     Bool,
     Text,
-    /// An integer of any size (D115).
-    /// IEEE 754's decimal128 (D116).
+    /// An exact number (D116, D254).
     Decimal,
-    /// An exact decimal of any size (D116).
-    HugeDecimal,
     /// `List<T>`, with the most it may hold when it has `len.max` (Unio D167).
     List {
         item: TypeId,
@@ -159,6 +153,7 @@ impl Unit {
 
     /// trace: D246, D267. The units over the line and under it, with each that's on both sides gone from both.
     #[must_use]
+    #[cold]
     pub fn cancelled(over: &[UnitRef], under: &[UnitRef]) -> Option<Unit> {
         let mut left = Vec::with_capacity(over.len());
         let mut under = under.to_vec();
@@ -286,6 +281,7 @@ impl Size {
     /// An amount as written in a unit's size: an integer or one with a point, `_` between digits, and `exactly`
     /// before it for an exact one or `~` for an inexact one (D123, D274).
     #[must_use]
+    #[cold]
     pub fn written(amount: &str) -> Option<Size> {
         let amount = amount.strip_prefix("exactly ").unwrap_or(amount);
         let (inexact, amount) = match amount.strip_prefix('~') {
@@ -314,6 +310,7 @@ impl Size {
     /// Whether this ends when written in tens, so an exact number, which counts in them, takes it with nothing lost
     /// (D124, D244).
     #[must_use]
+    #[cold]
     pub fn ends_in_tens(self) -> bool {
         let mut under = self.denominator.max(1);
         for factor in [2, 5] {
@@ -457,7 +454,7 @@ pub struct TypeTable {
     /// The `Int` edges past 64 bits, each once, so equal limits make the same type (D115).
     big_edges: Vec<crate::big::Big>,
     /// The exact numbers' edges, each once as it's written (D256).
-    exact_edges: Vec<crate::decimal::HugeDecimal>,
+    exact_edges: Vec<crate::decimal::Exact>,
     /// Each generic procedure's type parameters, as written, `?` and all, each a [`Type::Parameter`] (D161).
     pub parameters: Vec<String>,
     /// What each type parameter requires: [`NUMBER`], or one of the script's requirements by its number (D166).
@@ -506,6 +503,7 @@ impl Default for TypeTable {
 impl TypeTable {
     /// An `Int`'s edge with this value (D107, D115, D243): its bits when it fits in 64, and otherwise
     /// its place among the big edges.
+    #[cold]
     pub fn whole_edge(&mut self, value: &crate::big::Big, clamp: bool) -> Edge {
         if let Some(small) = value.to_i64() {
             return Edge { bits: small.cast_unsigned(), clamp, big: false };
@@ -519,7 +517,8 @@ impl TypeTable {
     }
 
     /// trace: D256. An exact number's edge, as it's written.
-    pub fn exact_edge(&mut self, value: crate::decimal::HugeDecimal, clamp: bool) -> Edge {
+    #[cold]
+    pub fn exact_edge(&mut self, value: crate::decimal::Exact, clamp: bool) -> Edge {
         let known = self.exact_edges.iter().position(|known| *known == value);
         let place = known.unwrap_or_else(|| {
             self.exact_edges.push(value);
@@ -530,7 +529,7 @@ impl TypeTable {
 
     /// An exact number's edge's value (D256).
     #[must_use]
-    pub fn exact_edge_value(&self, edge: Edge) -> crate::decimal::HugeDecimal {
+    pub fn exact_edge_value(&self, edge: Edge) -> crate::decimal::Exact {
         usize::try_from(edge.bits).ok().and_then(|place| self.exact_edges.get(place)).cloned().unwrap_or_default()
     }
 
@@ -602,13 +601,13 @@ impl TypeTable {
             Type::Bool,
             Type::Text,
             Type::Decimal,
-            Type::HugeDecimal,
         ]);
         table.unit_groups = std::sync::Arc::new(lohk_unit_groups());
         table
     }
 
     /// The unit groups, to add one to.
+    #[cold]
     pub fn unit_groups_mut(&mut self) -> &mut Vec<UnitGroupType> {
         std::sync::Arc::make_mut(&mut self.unit_groups)
     }
@@ -623,7 +622,6 @@ impl TypeTable {
             Type::Bool => Some(BOOL),
             Type::Text => Some(TEXT),
             Type::Decimal => Some(DECIMAL),
-            Type::HugeDecimal => Some(HUGE_DECIMAL),
             _ => None,
         };
         if let Some(id) = fixed {
@@ -639,6 +637,7 @@ impl TypeTable {
     }
 
     /// trace: D161. A new type parameter, as `?Item`, of one generic procedure.
+    #[cold]
     pub fn new_parameter(&mut self, name: &str, required: Option<u32>) -> TypeId {
         let number = u32::try_from(self.parameters.len()).unwrap_or(u32::MAX);
         self.parameters.push(name.to_owned());
@@ -664,6 +663,7 @@ impl TypeTable {
     /// trace: D166, D167. Whether a type meets a requirement: a number type meets `Number`, a script's type meets what
     /// its `meets { … }` line names, and a type parameter meets what it requires.
     #[must_use]
+    #[cold]
     pub fn meets_requirement(&self, id: TypeId, requirement: u32) -> bool {
         if self.requirement_of(id) == Some(requirement) {
             return true;
@@ -687,7 +687,7 @@ impl TypeTable {
             };
         }
         if requirement == NUMBER {
-            return matches!(self.get(id), Type::Int | Type::BinRat | Type::Decimal | Type::HugeDecimal);
+            return matches!(self.get(id), Type::Int | Type::BinRat | Type::Decimal);
         }
         let id = self.resolve(id);
         self.meets.iter().any(|&(meets, what)| self.resolve(meets) == id && what == requirement)
@@ -695,6 +695,7 @@ impl TypeTable {
 
     /// A requirement's name, `Number` included.
     #[must_use]
+    #[cold]
     pub fn requirement_name(&self, requirement: u32) -> &str {
         if requirement == NUMBER {
             return "Number";
@@ -710,6 +711,7 @@ impl TypeTable {
     }
 
     /// trace: D161. The type with each type parameter in `map` put in place of what it stands for, all the way down.
+    #[cold]
     pub fn substitute(&mut self, id: TypeId, map: &[(u32, TypeId)]) -> TypeId {
         let id = self.resolve_variables(id);
         match self.raw(id).clone() {
@@ -752,6 +754,7 @@ impl TypeTable {
 
     /// trace: D218. A unit with each unit parameter in `map` put in place of the unit that fills it in.
     #[must_use]
+    #[cold]
     pub fn substitute_unit(&self, unit: Unit, map: &[(u32, TypeId)]) -> Unit {
         let filled = |unit_ref: UnitRef| -> UnitRef {
             if unit_ref.group != UNIT_PARAMETER {
@@ -792,6 +795,7 @@ impl TypeTable {
 
     /// trace: D222. The record or `one_of` declared that a filled-in one comes from, as a type, or the type itself.
     #[must_use]
+    #[cold]
     pub fn template_of(&self, id: TypeId) -> TypeId {
         let Some((one_of, generic)) = self.generic_of(id) else { return self.resolve(id) };
         let declared = if one_of { Type::OneOf(generic.template) } else { Type::Record(generic.template) };
@@ -800,6 +804,7 @@ impl TypeTable {
 
     /// trace: D222. A generic record (or, with `one_of`, a `one_of`) filled in with `args`: its fields' (or cases')
     /// types with the args in place of its type parameters. The same args always give the same type.
+    #[cold]
     pub fn filled_in(&mut self, one_of: bool, template: u32, args: Vec<TypeId>) -> TypeId {
         let declared = if one_of {
             self.one_ofs.get(template as usize).map(|found| (found.name.clone(), found.generic.clone()))
@@ -891,6 +896,7 @@ impl TypeTable {
 
     /// A unit with each unit a call works out that's bound followed to what it's bound to.
     #[must_use]
+    #[cold]
     pub fn resolved_unit(&self, unit: Unit) -> Unit {
         if unit.parts().any(|part| part.group == UNIT_VARIABLE) {
             unit.mapped(|part| self.resolved_unit_ref(part))
@@ -914,6 +920,7 @@ impl TypeTable {
 
     /// trace: D218. Makes two units the same, binding a unit a call works out to the other; points and rates must
     /// match as they're written (D120, D220).
+    #[cold]
     fn unify_units(&mut self, left: Unit, right: Unit) -> bool {
         let (left, right) = (self.resolved_unit(left), self.resolved_unit(right));
         left.point == right.point
@@ -922,6 +929,7 @@ impl TypeTable {
     }
 
     /// The units on one side of two units' lines: what's on both is the same, and what's left is matched in order.
+    #[cold]
     fn unify_unit_sides(&mut self, left: &[UnitRef], right: &[UnitRef]) -> bool {
         if left.len() != right.len() {
             return false;
@@ -986,6 +994,7 @@ impl TypeTable {
 
     /// trace: D161. Whether one type parameter is anywhere in the type.
     #[must_use]
+    #[cold]
     pub fn mentions_parameter(&self, id: TypeId, parameter: TypeId) -> bool {
         let (id, parameter) = (self.resolve(id), self.resolve(parameter));
         if id == parameter {
@@ -1016,6 +1025,7 @@ impl TypeTable {
 
     /// trace: D161. The first type parameter in a type, the type itself when it is one.
     #[must_use]
+    #[cold]
     pub fn first_parameter(&self, id: TypeId) -> Option<TypeId> {
         match self.get(id) {
             Type::Parameter(_) => Some(id),
@@ -1045,6 +1055,7 @@ impl TypeTable {
 
     /// The type with every variable bound so far followed all the way down, so nothing in it changes later; one
     /// still open stays open.
+    #[cold]
     pub fn settled_copy(&mut self, id: TypeId) -> TypeId {
         let id = self.resolve_variables(id);
         match self.raw(id).clone() {
@@ -1125,9 +1136,26 @@ impl TypeTable {
         self.types.get(id.0 as usize).unwrap_or(&Type::Error)
     }
 
+    /// Whether a unit has cancelled to nothing, now that the units a call works out are bound. On its own, so that
+    /// [`TypeTable::resolve`], asked of every type over and over, has nothing to set up for it.
+    #[cold]
+    #[inline(never)]
+    fn cancels(&self, unit: &Unit) -> bool {
+        self.resolved_unit(*unit).is_plain()
+    }
+
     /// Follows bound variables until a real type, or a variable still open.
     #[must_use]
-    pub fn resolve(&self, mut id: TypeId) -> TypeId {
+    #[inline]
+    pub fn resolve(&self, id: TypeId) -> TypeId {
+        // Most types stand for themselves, and this is asked of every one over and over.
+        match self.raw(id) {
+            Type::Variable(_) | Type::Ranged { .. } | Type::Measured { .. } => self.resolve_through(id),
+            _ => id,
+        }
+    }
+
+    fn resolve_through(&self, mut id: TypeId) -> TypeId {
         // A chain of bindings is never longer than the number of variables.
         for _ in 0..=self.bindings.len() + 1 {
             match self.raw(id) {
@@ -1138,11 +1166,7 @@ impl TypeTable {
                 // trace: D128. A ranged number is its plain type, as far as every type rule goes.
                 Type::Ranged { base, .. } => id = *base,
                 // trace: D246. A unit a call worked out that cancels, as `secs per secs`, leaves a plain number.
-                Type::Measured { base, unit }
-                    if !self.unit_bindings.is_empty() && self.resolved_unit(*unit).is_plain() =>
-                {
-                    id = *base;
-                }
+                Type::Measured { base, unit } if !self.unit_bindings.is_empty() && self.cancels(unit) => id = *base,
                 _ => return id,
             }
         }
@@ -1156,12 +1180,14 @@ impl TypeTable {
     }
 
     #[must_use]
+    #[cold]
     pub fn is_error(&self, id: TypeId) -> bool {
         matches!(self.get(id), Type::Error)
     }
 
     /// Whether the type's outermost shape is still open.
     #[must_use]
+    #[cold]
     pub fn is_open(&self, id: TypeId) -> bool {
         matches!(self.get(id), Type::Variable(_))
     }
@@ -1287,6 +1313,7 @@ impl TypeTable {
     /// trace: D239. The line that settled a type a name was waiting for, when that's where `id`, or a part of it, comes
     /// from.
     #[must_use]
+    #[cold]
     pub fn settled_by(&self, id: TypeId) -> Option<Place> {
         let mut inside = vec![id];
         let mut looked = 0usize;
@@ -1327,6 +1354,7 @@ impl TypeTable {
 
     /// A unit's name as it's written, with its group when another group has a unit of the same name (D112).
     #[must_use]
+    #[cold]
     pub fn unit_name(&self, unit: UnitRef) -> String {
         let unit = self.resolved_unit_ref(unit);
         match unit.group {
@@ -1360,6 +1388,7 @@ impl TypeTable {
 
     /// A unit as it's written: `secs`, `px.point`, `px times px`, `px per secs per secs`, `per secs` (D112, D121, D267, D275).
     #[must_use]
+    #[cold]
     pub fn unit_text(&self, unit: Unit) -> String {
         let over: Vec<String> = unit.over().iter().map(|&part| self.unit_name(part)).collect();
         let mut text = over.join(" times ");
@@ -1375,6 +1404,7 @@ impl TypeTable {
 
     /// A number type's unit, when it has one, and its plain number type.
     #[must_use]
+    #[cold]
     pub fn measured(&self, id: TypeId) -> Option<(TypeId, Unit)> {
         match self.get(id) {
             Type::Measured { base, unit } => Some((*base, self.resolved_unit(*unit))),
@@ -1392,6 +1422,7 @@ impl TypeTable {
     }
 
     /// Gives every variable still open inside a type the refused type, so nothing more is said about it.
+    #[cold]
     pub fn settle_as_error(&mut self, id: TypeId) {
         let id = self.resolve(id);
         match self.raw(id).clone() {
@@ -1412,6 +1443,7 @@ impl TypeTable {
     /// trace: D241, D242. A type in a message: how a value of it is written, with an example, and then its name and what
     /// it's based on in brackets. A script's own type goes by its name.
     #[must_use]
+    #[cold]
     pub fn describe(&self, id: TypeId) -> String {
         self.described(id, true)
     }
@@ -1432,7 +1464,6 @@ impl TypeTable {
             Type::Int => format!("a whole number{} (`Int`, any size)", like(id)),
             Type::BinRat => format!("a number written with a point{} (`BinRat`, IEEE 754 binary64)", like(id)),
             Type::Decimal => format!("an exact number{} (`Decimal`, IEEE 754 decimal128)", like(id)),
-            Type::HugeDecimal => "an exact number of any size (`HugeDecimal`)".to_owned(),
             Type::Text => {
                 let (major, _, _) = crate::text::UNICODE_VERSION;
                 format!("text in quotes{} (`Text`, Unicode {major} in UTF-8)", like(id))
@@ -1453,7 +1484,6 @@ impl TypeTable {
                 let (what, based_on) = match self.get(*base) {
                     Type::BinRat => ("a number written with a point", "`BinRat`, IEEE 754 binary64"),
                     Type::Decimal => ("an exact number", "`Decimal`, IEEE 754 decimal128"),
-                    Type::HugeDecimal => ("an exact number of any size", "`HugeDecimal`"),
                     _ => ("a whole number", "`Int`, any size"),
                 };
                 if example {
@@ -1477,7 +1507,7 @@ impl TypeTable {
         match self.get(id) {
             Type::Int => "5".to_owned(),
             Type::BinRat => "1.0".to_owned(),
-            Type::Decimal | Type::HugeDecimal => "exactly 4.99".to_owned(),
+            Type::Decimal => "exactly 4.99".to_owned(),
             Type::Text => "\"hi\"".to_owned(),
             Type::Bool => "true".to_owned(),
             Type::List { item, .. } | Type::Array { item, .. } => match self.get(*item) {
@@ -1526,6 +1556,7 @@ impl TypeTable {
 
     /// trace: D239. Whether a type says what it holds, all the way down: one made empty, and never used, doesn't.
     #[must_use]
+    #[cold]
     pub fn says_what_it_holds(&self, id: TypeId) -> bool {
         match self.get(id) {
             Type::Nothing | Type::Variable(_) => false,
@@ -1546,7 +1577,6 @@ impl TypeTable {
             Type::Bool => "Bool".to_owned(),
             Type::Text => "Text".to_owned(),
             Type::Decimal => "Decimal".to_owned(),
-            Type::HugeDecimal => "HugeDecimal".to_owned(),
             Type::List { item, max } => {
                 let limit = max.map_or_else(String::new, |max| format!("[len.max: {max}]"));
                 format!("List<{}>{limit}", self.written(*item))
@@ -1578,7 +1608,6 @@ impl TypeTable {
         match self.get(id) {
             Type::Text
             | Type::Decimal
-            | Type::HugeDecimal
             | Type::List { .. }
             | Type::Array { .. }
             | Type::Dict { .. }
@@ -1598,7 +1627,7 @@ impl TypeTable {
 // ---- in a `.lohkc` file (D141) ----
 
 /// How many types Lohk's own table starts with, each at its fixed number.
-const FIXED_TYPES: usize = HUGE_DECIMAL.0 as usize + 1;
+const FIXED_TYPES: usize = DECIMAL.0 as usize + 1;
 
 /// The lists [`TypeTable::verify`] works in: each type's parts, how deep each is, which are being walked, and the
 /// walk itself.
@@ -1653,7 +1682,6 @@ impl TypeTable {
                 Type::Bool => out.u8(5),
                 Type::Text => out.u8(6),
                 Type::Decimal => out.u8(8),
-                Type::HugeDecimal => out.u8(9),
                 Type::List { item, max } => {
                     out.u8(10);
                     out.u32(item.0);
@@ -1797,7 +1825,6 @@ impl TypeTable {
                 5 => Type::Bool,
                 6 => Type::Text,
                 8 => Type::Decimal,
-                9 => Type::HugeDecimal,
                 10 => {
                     let item = TypeId(input.u32()?);
                     let has_max = input.flag()?;
@@ -1971,16 +1998,7 @@ impl TypeTable {
                 .is_some_and(|found| usize::from(unit.member) < found.members.len()),
         };
         // Lohk's own plain types have fixed numbers (D140), so a table always starts with them.
-        let fixed = [
-            Type::Error,
-            Type::Nothing,
-            Type::Int,
-            Type::BinRat,
-            Type::Bool,
-            Type::Text,
-            Type::Decimal,
-            Type::HugeDecimal,
-        ];
+        let fixed = [Type::Error, Type::Nothing, Type::Int, Type::BinRat, Type::Bool, Type::Text, Type::Decimal];
         for (number, kind) in fixed.iter().enumerate() {
             if self.types.get(number) != Some(kind) {
                 return Err("its types don't start with Lohk's own".to_owned());

@@ -683,7 +683,7 @@ pub fn instruction(
             return Ok(Next::Return);
         }
         Instruction::IntToBinRat { to, from } => {
-            let value = crate::decimal::HugeDecimal::from_big(heap.whole_big(slot(from))).to_bin_rat();
+            let value = crate::decimal::Exact::from_big(heap.whole_big(slot(from))).to_bin_rat();
             if !value.is_finite() {
                 // trace: D18
                 return Err(stop(Stop::CheckFailed {
@@ -709,7 +709,7 @@ pub fn instruction(
         }
         // trace: Unio D178
         Instruction::BinRatToInt { to, from, rounding } => {
-            let value = crate::decimal::HugeDecimal::from_bin_rat(f64::from_bits(slot(from)));
+            let value = crate::decimal::Exact::from_bin_rat(f64::from_bits(slot(from)));
             let whole = value.to_int(super::machine::bin_rat_rounding(rounding).0);
             let made = heap.keep_whole(whole).map_err(|error| stop(error.into()))?;
             if let Some(result) = registers.get_mut(usize::from(to)) {

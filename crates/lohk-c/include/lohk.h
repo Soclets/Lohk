@@ -33,7 +33,6 @@ typedef enum {
     LOHK_BOOL = 3,
     LOHK_TEXT = 4,
     LOHK_DECIMAL = 6,
-    LOHK_HUGE_DECIMAL = 7,
     LOHK_LIST = 8,
     LOHK_MAYBE = 9,
     LOHK_DICT = 10,
@@ -71,7 +70,7 @@ typedef lohk_status (*lohk_file_function)(void *host_data, const char *path, loh
 lohk_doors *lohk_doors_new(void);
 void lohk_doors_free(lohk_doors *doors);
 /* Types are written as a script writes them: "Int", "BinRat", "Bool", "Text", "Decimal",
- * "HugeDecimal", "List<Int>", "Maybe<Text>", "Dict<key: Text, value: Int>", and "Nothing" for no result. */
+ * "List<Int>", "Maybe<Text>", "Dict<key: Text, value: Int>", and "Nothing" for no result. */
 lohk_status lohk_doors_add(lohk_doors *doors, const char *name, const char *const *value_types, size_t count,
                            const char *result_type, const char *const *failures, size_t failure_count,
                            int can_pause, lohk_door_function function, void *host_data);
@@ -139,7 +138,7 @@ uint32_t lohk_message_width(size_t index);
 
 /* ---- values that aren't plain ---- */
 lohk_value *lohk_value_text(const char *text, size_t length); /* NULL, with a message, unless UTF-8 */
-lohk_value *lohk_value_number(lohk_kind kind, const char *written); /* a Decimal or HugeDecimal */
+lohk_value *lohk_value_number(lohk_kind kind, const char *written); /* LOHK_DECIMAL, of any size (D254) */
 lohk_value *lohk_value_list(const lohk_arg *items, size_t count);   /* takes the items' handles over */
 lohk_value *lohk_value_maybe(const lohk_arg *inner);                /* NULL for none; takes its handle over */
 void lohk_value_free(lohk_value *value);

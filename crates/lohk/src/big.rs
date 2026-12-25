@@ -32,6 +32,27 @@ impl Default for Digits {
     }
 }
 
+impl Big {
+    /// trace: Building rule 5. Becomes the number of these 64-bit limbs, least significant first with no zeros at the top,
+    /// in the room its digits have already.
+    pub fn set_limbs(&mut self, negative: bool, limbs: &[u64]) {
+        let mut digits = match std::mem::take(&mut self.digits) {
+            Digits::Large(digits) => digits,
+            Digits::Small { .. } => Vec::with_capacity(limbs.len() * 2),
+        };
+        digits.clear();
+        for limb in limbs {
+            digits.push(*limb as u32);
+            digits.push((*limb >> 32) as u32);
+        }
+        if digits.last() == Some(&0) {
+            digits.pop();
+        }
+        self.negative = negative && !digits.is_empty();
+        self.digits = if digits.len() <= 4 { Digits::from_vec(digits) } else { Digits::Large(digits) };
+    }
+}
+
 impl Digits {
     /// Digits with no zeros at the top, held in place when there are four or fewer.
     fn from_vec(digits: Vec<u32>) -> Digits {

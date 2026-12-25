@@ -20,7 +20,7 @@ pub(crate) use expressions::unit_from_text;
 use names::Names;
 use std::collections::{HashMap, HashSet};
 
-use crate::decimal::{HugeDecimal, Number};
+use crate::decimal::{Exact, Number};
 use crate::message::{Message, MessageKind, Place};
 use crate::signature::{DoorSignature, HostType, HostUnitGroup};
 use crate::syntax::tree as syntax;
@@ -37,8 +37,7 @@ const BUILT_IN_WORDS: [&str; 16] = [
 ];
 
 /// The types Lohk provides itself (D16, D32, D38).
-const BUILT_IN_TYPES: [&str; 10] =
-    ["Int", "BinRat", "Decimal", "HugeDecimal", "Bool", "Text", "List", "Array", "Dict", "Maybe"];
+const BUILT_IN_TYPES: [&str; 9] = ["Int", "BinRat", "Decimal", "Bool", "Text", "List", "Array", "Dict", "Maybe"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProcedureState {
@@ -145,6 +144,7 @@ impl<'a> Context<'a> {
     }
 
     /// Opens a scope, with a table kept from an earlier one when there is one.
+    #[cold]
     fn open_scope(&mut self) {
         let scope = self.spare_scope();
         self.scopes.push(scope);
@@ -478,18 +478,22 @@ fn keep_set<K>(mut set: HashSet<K>) -> HashSet<K> {
 impl<'a> Checker<'a> {
     // ---- messages ----
 
+    #[cold]
     fn refuse(&mut self, place: Place, what: impl Into<String>) {
         self.messages.push(Message::refused(place, what));
     }
 
+    #[cold]
     fn refuse_why(&mut self, place: Place, what: impl Into<String>, why: &str) {
         self.messages.push(Message::refused(place, what).with_why(why));
     }
 
+    #[cold]
     fn not_designed(&mut self, place: Place, what: impl AsRef<str>) {
         self.messages.push(Message::not_designed_yet(place, what));
     }
 
+    #[cold]
     fn not_built(&mut self, place: Place, what: impl AsRef<str>) {
         self.messages.push(Message::not_built_yet(place, what));
     }
@@ -840,6 +844,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D282. What a record's field takes where it's left out, at `place` when the record is made there; nothing where
     /// it has no default.
+    #[cold]
     fn field_default(&mut self, record: u32, field: &str, wanted: TypeId, place: Option<Place>) -> Option<Expression> {
         let &(declared, file) = self.record_defaults.get(&record)?;
         let default = declared.defaults.iter().find(|default| default.label.text == field)?;
@@ -999,6 +1004,7 @@ impl<'a> Checker<'a> {
 
     /// A whole number or one with a point with its limits, `min:` and `max:` stopping the script past them and
     /// `min.clamp:` and `max.clamp:` pulling a value back, one of each kind per edge (D107). `place` is what has them.
+    #[cold]
     fn ranged_type(&mut self, base: TypeId, settings: &[&Setting<'a>], place: Place) -> TypeId {
         let whole = place;
         let plain =
@@ -1007,7 +1013,7 @@ impl<'a> Checker<'a> {
             INT => LimitKind::Whole,
             BIN_RAT => LimitKind::BinRat,
             // trace: D256
-            types::DECIMAL | types::HUGE_DECIMAL => LimitKind::Exact,
+            types::DECIMAL => LimitKind::Exact,
             ERROR => return ERROR,
             _ => {
                 let (limit, found) = (limit_name(settings), self.describe(base));
@@ -1110,7 +1116,7 @@ impl<'a> Checker<'a> {
             }
             // trace: D256. A whole number is exact as it stands.
             (ExpressionKind::Int(value), LimitKind::Exact) => {
-                Some(self.program.types.exact_edge(HugeDecimal::from_int(*value), clamp))
+                Some(self.program.types.exact_edge(Exact::from_int(*value), clamp))
             }
             (ExpressionKind::Number(value), LimitKind::Exact) => {
                 Some(self.program.types.exact_edge(value.exact(), clamp))
@@ -1388,6 +1394,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A type nothing declares, which may be one Lohk used to have by another name (D243, D266).
+    #[cold]
     fn refuse_unknown_type(&mut self, name: &syntax::Word<'a>) {
         let (now, what, why) = match name.text {
             "Float" => (
@@ -1399,6 +1406,12 @@ impl<'a> Checker<'a> {
                 "Int",
                 "a whole number is any size, so there's no `HugeInt`",
                 "every whole number (`Int`) can be any size, so they share one type.",
+            ),
+            // trace: D254
+            "HugeDecimal" => (
+                "Decimal",
+                "an exact number is any size in front of its point, so there's no `HugeDecimal`",
+                "an exact number (`Decimal`) keeps 34 digits, and past that grows in front of its point, so they share one type.",
             ),
             unknown => {
                 self.refuse(name.place, format!("there's no type named `{unknown}`"));
@@ -1537,6 +1550,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D34
+    #[cold]
     fn check_key_type(&mut self, key: TypeId, place: Place) -> bool {
         match self.program.types.get(key) {
             Type::Int | Type::Text | Type::Bool | Type::Error | Type::Variable(_) => true,
@@ -2315,6 +2329,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D56
+    #[cold]
     fn refuse_existing(&mut self, name: &syntax::Word<'a>, existing: VariableId) {
         let earlier = self.variable(existing).map_or(Place::default(), |variable| variable.place);
         self.messages.push(
@@ -2504,6 +2519,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D68, Unio D9, D57. Nothing follows a line that always leaves, or an `if` where any way leaves.
+    #[cold]
     fn refuse_after_leaving(&mut self, place: Place, before: Place, leaving: Leaving) {
         match leaving {
             Leaving::Always => self.messages.push(
@@ -2769,6 +2785,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D241, D242. What was found where something else goes: the value as it's written and what it is, as
     /// "`\"five\"` is text in quotes (`Text`, …)", or "this is …" where it's long or holds a backtick.
+    #[cold]
     fn found(&self, place: Place, type_id: TypeId) -> String {
         let line = &self.source_line(place.line);
         let from = place.column.saturating_sub(1) as usize;
@@ -3056,6 +3073,7 @@ impl<'a> Checker<'a> {
     }
 
     /// trace: D237. A change written with `=`, refused with the same line and `<-` as the fix.
+    #[cold]
     fn refuse_equals_change(&mut self, target: Place) {
         let symbol = self.symbol_after(target);
         let mut message = Message::refused(target.to(symbol), "a change is written with `<-`")
@@ -3067,6 +3085,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Where the `=` or `<-` after a name or a part of one is, past its limits: the first one outside text on its line.
+    #[cold]
     fn symbol_after(&self, target: Place) -> Place {
         let line: Vec<char> = self.source_line(target.line).chars().collect();
         let start = (target.column + target.width).saturating_sub(1) as usize;
@@ -3095,6 +3114,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The line with the `=` or `<-` at `place` written as `symbol`.
+    #[cold]
     fn with_symbol(&self, place: Place, symbol: &str) -> Option<String> {
         let mut line: Vec<char> = self.source_line(place.line).chars().collect();
         let from = place.column.checked_sub(1)? as usize;
@@ -3491,6 +3511,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A hidden name, for a value worked out ahead of a change or for the part being changed (D62).
+    #[cold]
     fn hidden(&mut self, type_id: TypeId, place: Place, mutable: bool) -> VariableId {
         self.new_variable(Variable {
             name: String::new(),
@@ -3834,6 +3855,7 @@ impl<'a> Checker<'a> {
 
     /// The numbers of a `range(…)` as other languages write it, refused already: where it starts, where it ends and whether the end is in it, and its step (D22, Unio
     /// D170, D172). A range of plain numbers that could never end is refused.
+    #[cold]
     pub(super) fn range_parts(
         &mut self,
         entries: &[syntax::Entry<'a>],
@@ -3875,6 +3897,7 @@ impl<'a> Checker<'a> {
 
     /// trace: D172. The `for` line for a `for_each` over a `range(…)` written on one line, when its parts are
     /// `from:`, `to:` or `before:` and `step_by:`.
+    #[cold]
     fn counting_line(
         &self,
         item: &syntax::Word<'a>,
@@ -4121,6 +4144,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Turns a host's type into the script's. A record or a `one_of` must be declared by the script, the same way.
+    #[cold]
     fn host_type(&mut self, host: &'a HostType) -> TypeId {
         match host {
             HostType::Nothing => NOTHING,
@@ -4129,7 +4153,6 @@ impl<'a> Checker<'a> {
             HostType::Bool => BOOL,
             HostType::Text => TEXT,
             HostType::Decimal => types::DECIMAL,
-            HostType::HugeDecimal => types::HUGE_DECIMAL,
             HostType::List(item) => {
                 let item = self.host_type(item);
                 self.program.types.list(item)
@@ -4248,7 +4271,6 @@ fn plain_number_type(name: &str) -> Option<TypeId> {
         "Int" => Some(INT),
         "BinRat" => Some(BIN_RAT),
         "Decimal" => Some(types::DECIMAL),
-        "HugeDecimal" => Some(types::HUGE_DECIMAL),
         _ => None,
     }
 }
@@ -4302,7 +4324,7 @@ fn edge_passed(
     let order = match value {
         // trace: D256
         ExpressionKind::Int(number) if kind == LimitKind::Exact => {
-            HugeDecimal::from_int(*number).compare(&types.exact_edge_value(edge))
+            Exact::from_int(*number).compare(&types.exact_edge_value(edge))
         }
         ExpressionKind::Number(number) if kind == LimitKind::Exact => {
             number.exact().compare(&types.exact_edge_value(edge))
