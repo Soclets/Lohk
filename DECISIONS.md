@@ -9004,3 +9004,30 @@ The message no longer says "for now".
 
 **Tankun's words.** Asked "So: names stay in English letters for now, and text can be anything. OK?", the owner chose: "English
 only"
+
+## D285. The logo is a dark stone world, cut open to its glowing core
+
+2026-12-25.
+
+**Chosen.** Lohk's logo is a world of dark stone with a corner cut out, glowing from dull red under its crust to white at its core, on
+no background. It's [`docs/images/lohk.png`](docs/images/lohk.png), at the top of the README.
+
+- **It's what the name means** (D279), and a sealed world with everything going on inside.
+- **The colours come from heat,** worked out by temperature in Blender, cooler than the Earth's real ones so that each layer keeps its
+  own. The layers sit about where the Earth's do, and the land is made up.
+- **It replaces the wax seal.** The website keeps the old one until it's redesigned.
+- **The large master and the script that renders it** are in the website's repository, in `logo/lohk/`.
+
+**Not decided.** A flat version in one or two colours, for tiny icons and print. Which licence covers the logo.
+
+**Weighed.**
+- A flat world with one open door and the moon seen through it, for Lua. Friendly, but close to a children's game.
+- The Earth's layers in flat, bright colours. Tankun found the colours not serious and the shape generic.
+- A small moon beside the world. Too close to Lua's own logo, a disc with a small moon at its top right.
+
+**Why this won.** It looks real, it can be told apart at 16 pixels on light and on dark, and it doesn't clash: Tankun had another
+Claude draw the same idea, and it came out nothing like it.
+
+**Tankun's words.** Tankun: "Let me see the Earth's core, in thermal, layers" Tankun: "The colors are way too not serious. Make it like
+less generic, and more "real", yk" Tankun: "It's great. But before I approve it, let me go test something real quick." Then, with the
+other Claude's picture, Tankun: "Another Claude made that. So, yeah. The logos aren't gonna clash so easily, Thart's the logo"
