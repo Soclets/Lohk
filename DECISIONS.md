@@ -8351,11 +8351,11 @@ like that, with `px per secs per secs`, `px ** 2` and `per secs`?", the owner ch
 > **A comment can follow code on any line, open brackets or not.**
 
 ```
-loot = {
-    "Gem", // rare
-    "Key"
-}
+loot = {"Gem", // rare
+    "Key"}
 ```
+
+(Corrected the same day: the example first had its `}` on a line of its own, at the start, which Wax's layout refuses.)
 
 D91 left this out: it allows a comment on a line of its own inside an open bracket, and one after code where none is open.
 
