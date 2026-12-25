@@ -73,6 +73,34 @@ struct Function {
     /// trace: D223, D225. Where each part being changed sits in what holds it: the holder's register and the field or
     /// item, so a part lent to a call takes its new value back there.
     part_homes: HashMap<VariableId, (Register, PartAt)>,
+    /// Building rule 5. Each `Int` name that's another register and a number, as the offset of a `for_each`'s item is its
+    /// position less one, and the register it goes in when it's wanted by itself.
+    shifted: HashMap<VariableId, Shifted>,
+    /// Building rule 5. The sums of two registers this statement has worked out, each still in a register, with where in the
+    /// code it was: `(left, right, sum, at)`.
+    sums: Vec<(Register, Register, Register, usize)>,
+}
+
+/// An `Int` that's what a register holds and a number.
+#[derive(Clone, Copy, Debug)]
+struct Shifted {
+    from: Register,
+    by: i16,
+    own: Register,
+}
+
+/// One of the values a sum of `Int`s adds up, or takes away.
+#[derive(Clone, Copy)]
+enum Term<'e> {
+    Value(&'e Expression),
+    Register(Register),
+}
+
+/// What keeping a name as another and a number costs, in instructions, against working it out once each time round.
+#[derive(Default)]
+struct ShiftCost {
+    kept: i64,
+    worked_out: i64,
 }
 
 /// A part's place in what holds it (D62, D223).
@@ -136,6 +164,8 @@ struct Compiler<'p> {
     debug: Option<super::bytecode::DebugInfo>,
     /// Names whose block has ended, so the debugger no longer shows them.
     out_of_reach: std::collections::HashSet<VariableId>,
+    /// The furthest place in the code that a jump leads to: what's before it may not have run by then.
+    joined: usize,
 }
 
 /// Which of the compiler's shortcuts a script is compiled with. A host always gets `All`; the others are for the
@@ -272,6 +302,7 @@ fn compile_parts_for(
         current: None,
         debug: debugging.then(super::bytecode::DebugInfo::default),
         out_of_reach: std::collections::HashSet::new(),
+        joined: 0,
     };
     for (index, variable) in (0u32..).zip(&program.variables) {
         if variable.top_level && variable.captured {
@@ -334,6 +365,7 @@ impl<'p> Compiler<'p> {
 
     /// Points the jump at `at` to `target`.
     fn patch(&mut self, at: usize, target: usize) {
+        self.joined = self.joined.max(target);
         let distance = i64::try_from(target).unwrap_or(0) - i64::try_from(at).unwrap_or(0) - 1;
         let Ok(long) = i32::try_from(distance) else {
             self.too_big("scripts with more than two thousand million instructions");
@@ -386,6 +418,12 @@ impl<'p> Compiler<'p> {
 
     fn allocate_many(&mut self, count: u32) -> Register {
         let first = self.function.next;
+        // A register given out again holds something else from here on.
+        if !self.function.sums.is_empty() {
+            let given = first..first.saturating_add(count);
+            let kept = |register: Register| !given.contains(&u32::from(register));
+            self.function.sums.retain(|&(left, right, sum, _)| kept(left) && kept(right) && kept(sum));
+        }
         self.function.next = self.function.next.saturating_add(count);
         self.function.high_water = self.function.high_water.max(self.function.next);
         if self.function.next >= u32::from(u16::MAX) {
@@ -1017,6 +1055,10 @@ impl<'p> Compiler<'p> {
     fn location(&mut self, variable: VariableId) -> Location {
         if let Some(&location) = self.function.locations.get(&variable) {
             location
+        } else if let Some(&Shifted { from, by, own }) = self.function.shifted.get(&variable) {
+            // Wanted by itself, so it's worked out here.
+            self.emit(Instruction::AddIntSmall { to: own, left: from, right: by });
+            Location::Register(own)
         } else {
             self.internal("a name with no place to live");
             Location::Register(0)
@@ -1663,11 +1705,13 @@ impl<'p> Compiler<'p> {
     }
 
     fn statement(&mut self, statement: &Statement) {
+        self.function.sums.clear();
         if self.debug.is_some() {
             self.debug_statement(statement);
-            return;
+        } else {
+            self.compile_statement(statement);
         }
-        self.compile_statement(statement);
+        self.function.sums.clear();
     }
 
     /// trace: D202. A statement compiled for the debugger: a `DebugLine` first, with the names in reach, and after it
@@ -2279,8 +2323,15 @@ impl<'p> Compiler<'p> {
             }
             Some((variable, PositionKind::Offset)) => {
                 let counter = self.allocate();
-                self.function.locations.insert(variable, Location::Register(counter));
-                offset_counter = Some(counter);
+                // Building rule 5. The offset is the position less one, which mostly folds into the sums it's in.
+                let mut cost = ShiftCost { kept: 0, worked_out: 1 };
+                self.shift_cost_of_block(body, variable, -1, 1, &mut cost);
+                if !self.plain && self.debug.is_none() && cost.kept < cost.worked_out {
+                    self.function.shifted.insert(variable, Shifted { from: base + 1, by: -1, own: counter });
+                } else {
+                    self.function.locations.insert(variable, Location::Register(counter));
+                    offset_counter = Some(counter);
+                }
             }
             None => {}
         }
@@ -2472,9 +2523,19 @@ impl<'p> Compiler<'p> {
         if let Some(register) = self.view_field(expression) {
             return register;
         }
+        // Building rule 5. A sum this statement has worked out already is read where it is.
+        let sum = self.sum_of_two(expression);
+        if let Some((left, right)) = sum
+            && let Some(register) = self.held_sum(left, right)
+        {
+            return register;
+        }
         let register = self.allocate();
         if self.value_into(expression, register) {
             self.hold(register);
+        }
+        if let Some((left, right)) = sum {
+            self.function.sums.push((left, right, register, self.here().saturating_sub(1)));
         }
         register
     }
@@ -2695,18 +2756,38 @@ impl<'p> Compiler<'p> {
                 let program = self.program;
                 let Some(callee) = program.procedure(*procedure) else { return false };
                 let Some(body) = self.inlined_body(procedure.0) else { return false };
-                let registers: Vec<Register> = arguments.iter().map(|argument| self.value(argument)).collect();
+                // An argument that's a name kept as another and a number stays one in the body.
+                let mut shifted = Vec::new();
+                let mut registers: Vec<Register> = Vec::with_capacity(arguments.len());
+                for (argument, &parameter) in arguments.iter().zip(&callee.parameters) {
+                    if let ExpressionKind::Variable(name) = &argument.kind
+                        && !self.function.locations.contains_key(name)
+                        && let Some(&kept) = self.function.shifted.get(name)
+                    {
+                        shifted.push((parameter, self.function.locations.remove(&parameter)));
+                        self.function.shifted.insert(parameter, kept);
+                        registers.push(kept.own);
+                    } else {
+                        registers.push(self.value(argument));
+                    }
+                }
                 // The body's last step writes its result; if that would land on an argument still being read, the
                 // result goes through a register of its own.
                 let target = if registers.contains(&to) { self.allocate() } else { to };
                 let mut before = Vec::new();
                 for (&parameter, &register) in callee.parameters.iter().zip(&registers) {
+                    if shifted.iter().any(|(known, _)| *known == parameter) {
+                        continue;
+                    }
                     before.push((parameter, self.function.locations.insert(parameter, Location::Register(register))));
                 }
                 self.inlining.push(procedure.0);
                 let held = self.value_into(body, target);
                 self.inlining.pop();
-                for (parameter, earlier) in before {
+                for (parameter, _) in &shifted {
+                    self.function.shifted.remove(parameter);
+                }
+                for (parameter, earlier) in before.into_iter().chain(shifted) {
                     match earlier {
                         Some(location) => self.function.locations.insert(parameter, location),
                         None => self.function.locations.remove(&parameter),
@@ -3456,6 +3537,265 @@ impl<'p> Compiler<'p> {
         }
     }
 
+    // ---- sums of whole numbers (Building rule 5) ----
+    //
+    // A whole number is any size (D243), so adding several gives the same in any order, and the numbers written among them
+    // can be added up while compiling.
+
+    /// Whether an expression is a sum or a difference of whole numbers.
+    fn is_int_sum<'e>(&self, expression: &'e Expression) -> Option<(&'e Expression, bool, &'e Expression)> {
+        match &expression.kind {
+            ExpressionKind::Binary { operator: BinaryOperator::Add, left, right }
+                if matches!(self.kind(expression.type_id), Type::Int) =>
+            {
+                Some((left, false, right))
+            }
+            ExpressionKind::Binary { operator: BinaryOperator::Subtract, left, right }
+                if matches!(self.kind(expression.type_id), Type::Int) =>
+            {
+                Some((left, true, right))
+            }
+            _ => None,
+        }
+    }
+
+    /// The values a sum adds up, each with whether it's taken away, in the order they're written, and the numbers written in
+    /// it, added up. Gives how many of those there are.
+    fn terms<'e>(
+        &self,
+        expression: &'e Expression,
+        negative: bool,
+        terms: &mut Vec<(Term<'e>, bool)>,
+        number: &mut i128,
+    ) -> usize {
+        if let Some((left, taken, right)) = self.is_int_sum(expression) {
+            return self.terms(left, negative, terms, number) + self.terms(right, negative != taken, terms, number);
+        }
+        let mut add = |value: i64| *number += if negative { -i128::from(value) } else { i128::from(value) };
+        match &expression.kind {
+            ExpressionKind::Int(value) => {
+                add(*value);
+                return 1;
+            }
+            ExpressionKind::Variable(name) if !self.function.locations.contains_key(name) => {
+                if let Some(shifted) = self.function.shifted.get(name) {
+                    add(i64::from(shifted.by));
+                    terms.push((Term::Register(shifted.from), negative));
+                    return 1;
+                }
+            }
+            _ => {}
+        }
+        terms.push((Term::Value(expression), negative));
+        0
+    }
+
+    /// Whether a sum has two numbers written in it, or more.
+    fn has_numbers(&self, sum: &Expression) -> bool {
+        fn count(compiler: &Compiler, value: &Expression) -> usize {
+            match compiler.is_int_sum(value) {
+                Some((left, _, right)) => count(compiler, left) + count(compiler, right),
+                None => usize::from(matches!(value.kind, ExpressionKind::Int(_))),
+            }
+        }
+        count(self, sum) >= 2
+    }
+
+    /// Works out a sum with its numbers added up here, when that takes fewer instructions; false, emitting nothing, when it
+    /// has at most one number, which is added on its way as it is.
+    fn sum(&mut self, whole: &Expression, to: Register) -> bool {
+        // Most sums have a number at most, and no name to fold into them, and are left as they are.
+        if self.plain || (self.function.shifted.is_empty() && !self.has_numbers(whole)) {
+            return false;
+        }
+        let (mut terms, mut number) = (Vec::new(), 0i128);
+        let numbers = self.terms(whole, false, &mut terms, &mut number);
+        let kept = terms.iter().any(|(term, _)| matches!(term, Term::Register(_)));
+        let Ok(number) = i16::try_from(number) else { return false };
+        // The first is never taken away: it's the leftmost, unless a number is.
+        if (numbers < 2 && !kept) || !matches!(terms.first(), Some((_, false))) {
+            return false;
+        }
+        let mut terms = terms.into_iter().peekable();
+        let mut total = match terms.next() {
+            Some((term, _)) => self.term(term),
+            None => return false,
+        };
+        self.place = whole.place;
+        while let Some((term, negative)) = terms.next() {
+            let next = self.term(term);
+            self.place = whole.place;
+            let last = number == 0 && terms.peek().is_none();
+            if !negative
+                && !last
+                && let Some(held) = self.held_sum(total, next)
+            {
+                total = held;
+                continue;
+            }
+            let into = if last { to } else { self.allocate() };
+            if negative {
+                self.emit(Instruction::SubtractInt { to: into, left: total, right: next });
+            } else {
+                let at = self.emit(Instruction::AddInt { to: into, left: total, right: next });
+                if !last {
+                    self.function.sums.push((total, next, into, at));
+                }
+            }
+            total = into;
+        }
+        if number != 0 {
+            self.emit(Instruction::AddIntSmall { to, left: total, right: number });
+        } else if total != to {
+            self.emit(Instruction::Move { to, from: total });
+        }
+        true
+    }
+
+    fn term(&mut self, term: Term) -> Register {
+        match term {
+            Term::Register(register) => register,
+            Term::Value(value) => self.value(value),
+        }
+    }
+
+    /// The two registers an expression adds up, when it's no more than that.
+    fn sum_of_two(&self, expression: &Expression) -> Option<(Register, Register)> {
+        if self.plain {
+            return None;
+        }
+        let (left, _, right) = self.is_int_sum(expression)?;
+        let is_name = |side: &Expression| matches!(side.kind, ExpressionKind::Variable(_));
+        if self.function.shifted.is_empty() && !(is_name(left) && is_name(right)) {
+            return None;
+        }
+        let (mut terms, mut number) = (Vec::new(), 0i128);
+        self.terms(expression, false, &mut terms, &mut number);
+        let register = |term: &Term| match term {
+            Term::Register(register) => Some(*register),
+            Term::Value(Expression { kind: ExpressionKind::Variable(name), .. }) => {
+                match self.function.locations.get(name) {
+                    Some(&Location::Register(register)) => Some(register),
+                    _ => None,
+                }
+            }
+            Term::Value(_) => None,
+        };
+        match terms.as_slice() {
+            [(left, false), (right, false)] if number == 0 => Some((register(left)?, register(right)?)),
+            _ => None,
+        }
+    }
+
+    /// The register holding the sum of two registers, when this statement has worked it out already, on every way here.
+    fn held_sum(&self, left: Register, right: Register) -> Option<Register> {
+        self.function
+            .sums
+            .iter()
+            .find(|&&(a, b, _, at)| at >= self.joined && ((a, b) == (left, right) || (a, b) == (right, left)))
+            .map(|&(_, _, sum, _)| sum)
+    }
+
+    /// Adds up what a block costs with `name` kept as another register and `by`, and with it worked out once, `times` being
+    /// how often the block runs, roughly. It needn't be exact: either way gives the same.
+    fn shift_cost_of_block(&self, block: &[Statement], name: VariableId, by: i16, times: i64, cost: &mut ShiftCost) {
+        for statement in block {
+            let mut value = |value: &Expression| self.shift_cost(value, name, by, times, cost);
+            match &statement.kind {
+                StatementKind::Make { value: made, .. }
+                | StatementKind::Set { value: made, .. }
+                | StatementKind::SetField { value: made, .. }
+                | StatementKind::Evaluate(made)
+                | StatementKind::Use(made)
+                | StatementKind::Return(Some(made)) => value(made),
+                StatementKind::SetItem { index: first, value: second, .. }
+                | StatementKind::SetKey { key: first, value: second, .. } => {
+                    value(first);
+                    value(second);
+                }
+                StatementKind::Inside { change, .. } => {
+                    // The way in reads its places by themselves.
+                    if block_uses(std::slice::from_ref(statement), name) {
+                        cost.kept += times;
+                    }
+                    self.shift_cost_of_block(std::slice::from_ref(&**change), name, by, times, cost);
+                }
+                StatementKind::If { branches, .. } => branches.iter().for_each(|(condition, _)| value(condition)),
+                StatementKind::While { condition, .. } => self.shift_cost(condition, name, by, times * 8, cost),
+                StatementKind::ForRange { from, end, step, .. } => {
+                    value(from);
+                    value(end);
+                    if let Some(step) = step {
+                        value(step);
+                    }
+                }
+                StatementKind::ForEach { source, .. } => value(source),
+                StatementKind::Match { subject, .. } => value(subject),
+                StatementKind::Return(None) | StatementKind::Break(_) | StatementKind::Fail(_) => {}
+            }
+            let times = match &statement.kind {
+                StatementKind::While { .. } | StatementKind::ForRange { .. } | StatementKind::ForEach { .. } => {
+                    times * 8
+                }
+                _ => times,
+            };
+            for inner in inner_blocks(statement) {
+                self.shift_cost_of_block(inner, name, by, times, cost);
+            }
+        }
+    }
+
+    /// As [`Compiler::shift_cost_of_block`], for one value.
+    fn shift_cost(&self, expression: &Expression, name: VariableId, by: i16, times: i64, cost: &mut ShiftCost) {
+        if self.is_int_sum(expression).is_some() {
+            let (mut terms, mut number) = (Vec::new(), 0i128);
+            self.terms(expression, false, &mut terms, &mut number);
+            let mut shift = 0i128;
+            for (term, negative) in &terms {
+                match term {
+                    Term::Value(Expression { kind: ExpressionKind::Variable(read), .. }) if *read == name => {
+                        shift += i128::from(if *negative { -by } else { by });
+                    }
+                    Term::Value(value) => self.shift_cost(value, name, by, times, cost),
+                    Term::Register(_) => {}
+                }
+            }
+            if shift != 0 {
+                cost.kept += times * i64::from(number + shift != 0);
+                cost.worked_out += times * i64::from(number != 0);
+            }
+            return;
+        }
+        match &expression.kind {
+            ExpressionKind::Variable(read) => {
+                if *read == name {
+                    cost.kept += times;
+                }
+            }
+            // A body written out in place reads its parameter where the name was given.
+            ExpressionKind::Call { procedure, arguments, .. } if self.inlined_body(procedure.0).is_some() => {
+                let parameters = self.program.procedure(*procedure).map_or(&[][..], |callee| &callee.parameters);
+                for (argument, &parameter) in arguments.iter().zip(parameters) {
+                    if matches!(argument.kind, ExpressionKind::Variable(read) if read == name) {
+                        if let Some(body) = self.inlined_body(procedure.0) {
+                            self.shift_cost(body, parameter, by, times, cost);
+                        }
+                    } else {
+                        self.shift_cost(argument, name, by, times, cost);
+                    }
+                }
+            }
+            _ => {
+                for_inner_values(expression, &mut |inner| self.shift_cost(inner, name, by, times, cost));
+                if let ExpressionKind::Otherwise { cases, .. } = &expression.kind {
+                    for (_, body) in cases {
+                        self.shift_cost_of_block(body, name, by, times, cost);
+                    }
+                }
+            }
+        }
+    }
+
     fn inlined_body(&self, procedure: u32) -> Option<&'p Expression> {
         let program: &'p Program = self.program;
         let found = program.procedures.get(procedure as usize)?;
@@ -3772,6 +4112,9 @@ impl<'p> Compiler<'p> {
             return self.number_binary(operator, left, right, whole, to);
         }
         let is_bin_rat = matches!(self.kind(left.type_id), Type::BinRat);
+        if !is_bin_rat && matches!(operator, BinaryOperator::Add | BinaryOperator::Subtract) && self.sum(whole, to) {
+            return;
+        }
         if !is_bin_rat
             && matches!(operator, BinaryOperator::Add | BinaryOperator::Subtract)
             && let Some(small) = small_int(right)
@@ -4071,6 +4414,70 @@ fn block_uses(block: &[Statement], variable: VariableId) -> bool {
         StatementKind::Return(value) => value.as_ref().is_some_and(uses),
         StatementKind::Break(_) | StatementKind::Fail(_) => false,
     })
+}
+
+/// Gives `each` every value directly inside an expression, those in blocks aside.
+fn for_inner_values(expression: &Expression, each: &mut dyn FnMut(&Expression)) {
+    match &expression.kind {
+        ExpressionKind::Error
+        | ExpressionKind::Variable(_)
+        | ExpressionKind::Int(_)
+        | ExpressionKind::BinRat(_)
+        | ExpressionKind::Bool(_)
+        | ExpressionKind::Number(_)
+        | ExpressionKind::Text(_) => {}
+        ExpressionKind::Inside { change: inner, .. }
+        | ExpressionKind::Member { receiver: inner, .. }
+        | ExpressionKind::Convert { value: inner, .. }
+        | ExpressionKind::Sqrt(inner)
+        | ExpressionKind::MaybeCrash(inner)
+        | ExpressionKind::Land { value: inner, .. }
+        | ExpressionKind::ShowPlaces { value: inner, .. }
+        | ExpressionKind::Negate(inner)
+        | ExpressionKind::Not(inner)
+        | ExpressionKind::Repeat { value: inner, .. }
+        | ExpressionKind::Try(inner)
+        | ExpressionKind::ListRemove { position: inner, .. }
+        | ExpressionKind::DictRemove { key: inner, .. }
+        | ExpressionKind::Otherwise { call: inner, .. } => each(inner),
+        ExpressionKind::Item { receiver: first, index: second, .. }
+        | ExpressionKind::Lookup { dict: first, key: second }
+        | ExpressionKind::Has { dict: first, key: second }
+        | ExpressionKind::Split { text: first, by: second, .. }
+        | ExpressionKind::Binary { left: first, right: second, .. }
+        | ExpressionKind::MaybeOr { maybe: first, fallback: second } => {
+            each(first);
+            each(second);
+        }
+        ExpressionKind::Call { arguments: items, .. }
+        | ExpressionKind::Maths { arguments: items, .. }
+        | ExpressionKind::DoorCall { arguments: items, .. }
+        | ExpressionKind::Join(items)
+        | ExpressionKind::List(items) => items.iter().for_each(each),
+        ExpressionKind::BuildRecord { fields, .. } | ExpressionKind::BuildCase { fields, .. } => {
+            for (_, value) in fields {
+                each(value);
+            }
+        }
+        ExpressionKind::Dict(pairs) => {
+            for (key, value) in pairs {
+                each(key);
+                each(value);
+            }
+        }
+        ExpressionKind::Handle { call, fallback } => {
+            each(call);
+            if let HandleFallback::Value(value) = fallback {
+                each(value);
+            }
+        }
+        ExpressionKind::ListAdd { value, position, .. } => {
+            each(value);
+            if let Some((position, _)) = position {
+                each(position);
+            }
+        }
+    }
 }
 
 /// How many values an expression is made of, roughly: how much code writing it out costs.

@@ -9,7 +9,11 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const LUAU: &str = "/Users/ts/.rokit/bin/luau";
+/// trace: D264. The newest Luau at its best: its version, which the program itself doesn't say, the official build of it for this
+/// Mac, which `bench/run.sh` checks is there and is the one it should be, and its highest level.
+const LUAU_VERSION: &str = "0.751";
+const LUAU: &str = "target/luau-0.751/luau";
+const LUAU_FLAGS: &[&str] = &["-O2"];
 const LUAJIT: &str = "/opt/homebrew/bin/luajit";
 const NODE: &str = "/usr/local/bin/node";
 /// Java, the `HotSpot` virtual machine from `OpenJDK`, as Homebrew installs it, and its compiler, which turns a program into bytecode before
@@ -305,7 +309,7 @@ struct Engine {
 // trace: D142. LuaJIT runs the Luau programs as they are, which are plain Lua; with `-joff` it's its interpreter alone.
 // Java's are measured for reference, at Tankun's asking: `-Xint` is HotSpot's bytecode interpreter alone.
 const ENGINES: [Engine; 8] = [
-    Engine { name: "Luau (interpreter)", program: LUAU, flags: &[], extension: "luau", warmups: 2 },
+    Engine { name: "Luau (interpreter)", program: LUAU, flags: LUAU_FLAGS, extension: "luau", warmups: 2 },
     Engine { name: "LuaJIT `-joff`", program: LUAJIT, flags: &["-joff"], extension: "luau", warmups: 2 },
     Engine { name: "LuaJIT (JIT)", program: LUAJIT, flags: &[], extension: "luau", warmups: 2 },
     Engine { name: "Node `--jitless`", program: NODE, flags: &["--jitless"], extension: "js", warmups: 2 },
@@ -1316,15 +1320,6 @@ fn java_version() -> String {
         .unwrap_or_else(|| "?".to_owned())
 }
 
-fn luau_version() -> String {
-    version(LUAU, "--version")
-        .split(['/', ' '])
-        .find(|part| {
-            part.split('.').count() == 3 && part.chars().all(|character| character.is_ascii_digit() || character == '.')
-        })
-        .map_or_else(|| "?".to_owned(), str::to_owned)
-}
-
 fn version(program: &str, flag: &str) -> String {
     Command::new(program)
         .arg(flag)
@@ -1443,8 +1438,8 @@ pub fn report(options: &[&str]) -> Result<String, String> {
     );
     let _ = writeln!(
         text,
-        "- **Luau:** `{}`, its interpreter, with native code generation off (the default of the `luau` command).",
-        luau_version()
+        "- **Luau:** `{LUAU_VERSION}`, the newest, at its highest level, `{}` (D264): its interpreter, with native code generation off.",
+        LUAU_FLAGS.join(" ")
     );
     let _ = writeln!(
         text,

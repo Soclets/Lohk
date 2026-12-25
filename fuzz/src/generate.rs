@@ -1426,6 +1426,7 @@ impl Generator {
                         let position = self.fresh();
                         let label = if self.random.chance(1, 2) { "pos" } else { "offset" };
                         self.line(&format!("for_each {item} at {label} {position} in {list}"));
+                        self.position_sums(&position);
                         self.loop_body("for_each", &[(item, item_kind), (position, Kind::Int)]);
                     } else {
                         self.line(&format!("for_each {item} in {list}"));
@@ -1596,7 +1597,7 @@ impl Generator {
             "[min.clamp: 0]",
             "[min: -1000000, max.clamp: 9.99]",
             "[max.clamp: 100000000000000000000000000000000000000]",
-            "[min.clamp: -0.5, max: 99999999999999999999999999999999999999999.5]",
+            "[min.clamp: -0.5, max: 99999999999999999999999999999999999999999]",
         ];
         const STARTS: [&str; 5] =
             ["4.99", "0.01", "10.00", "9999999999999999999999999999999999", "123456789012345678901234567890.5"];
@@ -1609,11 +1610,13 @@ impl Generator {
         let rounds = 1 + self.random.below(12);
         let round = self.fresh();
         self.line(&format!("for {round} from 1 to {rounds}"));
+        self.depth += 1;
         for _ in 0..=self.random.below(3) {
             let change = self.random.pick(&CHANGES).copied().unwrap_or("_");
-            self.line(&format!("    {name} <- {change}"));
+            self.line(&format!("{name} <- {change}"));
         }
-        self.line(&format!("    show_msg(\"{{{round}}}\")"));
+        self.line(&format!("show_msg(\"{{{round}}}\")"));
+        self.depth -= 1;
         self.line("end");
         self.line(&format!("show_msg(\"{name}: {{{name}}}\")"));
     }
@@ -1624,6 +1627,40 @@ impl Generator {
                 name.frozen = frozen;
             }
         }
+    }
+
+    /// trace: Building rule 5. Sums of a loop's position with whole numbers written among them, the same one more than once and in
+    /// and out of conditions, which the compiler adds up beforehand and works out once.
+    fn position_sums(&mut self, position: &str) {
+        let other = self.value(Kind::Int, 0);
+        let sum = |random: &mut Random| {
+            let mut sum = random.pick(&[position, other.as_str(), "7"]).copied().unwrap_or("1").to_owned();
+            for _ in 0..1 + random.below(4) {
+                let sign = if random.chance(2, 3) { "+" } else { "-" };
+                let next = random
+                    .pick(&[position, position, other.as_str(), "1", "2", "9223372036854775807", "40000"])
+                    .copied()
+                    .unwrap_or("1");
+                let next = if next.starts_with('-') { format!("({next})") } else { next.to_owned() };
+                let nested = random.chance(1, 6);
+                sum = if nested { format!("{next} {sign} ({sum})") } else { format!("{sum} {sign} {next}") };
+            }
+            sum
+        };
+        let (first, second, third) = (sum(&mut self.random), sum(&mut self.random), sum(&mut self.random));
+        let name = self.fresh();
+        self.depth += 1;
+        self.line(&format!("{name} = ({first}) * 3 - ({second}) * ({first})"));
+        self.line(&format!("if {third} > {first} and {second} < {third} or {first} eq {third}"));
+        self.depth += 1;
+        self.line(&format!("show_msg(\"{{{name}}}\")"));
+        self.depth -= 1;
+        self.line("else");
+        self.depth += 1;
+        self.line(&format!("show_msg(\"{{{name}}} {{{position}}}\")"));
+        self.depth -= 1;
+        self.line("end");
+        self.depth -= 1;
     }
 
     /// A loop's body, with the names its line makes, each of which the body reads, closed with the note `word`.

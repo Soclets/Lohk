@@ -243,6 +243,35 @@ fn d254_an_exact_number_grows_in_front_of_its_point() {
     assert!(refusal(old).contains("fix:     `proc total(n : Decimal) -> Int`"), "{}", refusal(old));
 }
 
+// trace: D172, D243, Building rule 5. Sums of whole numbers, whose numbers the compiler adds up and which it works out once,
+// give what they'd give one step at a time, at both ends of what 64 bits hold too.
+#[test]
+fn d243_sums_are_the_same_however_theyre_worked_out() {
+    let script = "proc pair(i : Int, j : Int) -> Int\n    return (i + j) * (i + j + 1) div.floor 2 + i + 1\nend\n\nitems = {5, 6, 7}\nfor_each item at offset j in items\n    a = 10 + j + 1 - 3\n    b = j - item - 2 + j\n    c = 9223372036854775806 + j + 1 - 1\n    d = pair(j, 4) + pair(4, j)\n    e = items[offset: j] + j\n    same = j + item > 6 and j + item < 9 or j + item eq 5\n    f = item - (j + 1) - (2 - j)\n    show_msg(\"{j} {a} {b} {c} {d} {e} {same} {f}\")\n    if j > 0\n        for_each other at offset k in items\n            g = j + k + other + 1\n            h = j + k\n            show_msg(\"{g} {h}\")\n        end\n    end\nend\n";
+    let answer: Vec<String> = {
+        let pair = |i: i128, j: i128| (i + j) * (i + j + 1) / 2 + i + 1;
+        let items = [5i128, 6, 7];
+        let mut lines = Vec::new();
+        for (j, item) in (0i128..).zip(items) {
+            let same = (j + item > 6 && j + item < 9) || j + item == 5;
+            lines.push(format!(
+                "{j} {} {} {} {} {} {same} {}",
+                8 + j,
+                2 * j - item - 2,
+                9_223_372_036_854_775_806i128 + j,
+                pair(j, 4) + pair(4, j),
+                item + j,
+                item - 3
+            ));
+            if j > 0 {
+                lines.extend((0i128..).zip(items).map(|(k, other)| format!("{} {}", j + k + other + 1, j + k)));
+            }
+        }
+        lines
+    };
+    assert_eq!(shows(script), answer);
+}
+
 // trace: D14, D127. A tiny number to a huge power is nothing, found with next to no work: it once asked its host for more
 // memory than any machine has.
 #[test]

@@ -4,6 +4,14 @@
 set -e
 cores=3
 
+# trace: D264. The newest Luau, which every Lua goal is judged against: the official build for this Mac, from
+# https://github.com/luau-lang/luau/releases, put there by hand and checked here.
+luau=81ccbc6e91d8a94e889a926f4d741f7039cb51c02239e010b35e78a8d4679d25
+if [ "$(shasum -a 256 target/luau-0.751/luau 2>/dev/null | cut -d' ' -f1)" != "$luau" ]; then
+    echo "target/luau-0.751/luau isn't there, or isn't the official Luau 0.751 for macOS"
+    exit 1
+fi
+
 # trace: D159. Python with `gmpy2`, for the big number types' bar and reference rows, in a virtual environment of the
 # benchmarks' own, made once.
 if [ ! -x target/bench-python/bin/python ]; then
