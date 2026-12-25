@@ -8659,3 +8659,54 @@ This replaces D267's `px ** 2`, and settles what D267 left open, two different u
 **Why this won.** Dividing units already used a word, `per`, and never had this trouble.
 
 **Tankun's words.** Asked "Take `times`, in place of `px ** 2`?", the owner chose: "Y"
+
+## D276. `uses {…}` lists the scripts a script uses, and what it takes out of each
+
+2026-12-25.
+
+**Chosen.**
+
+> **`uses {…}` is a script's first line. It lists the scripts it uses, and in each one's `{ }`, what's taken out of it.**
+
+```
+uses {
+    enemies{Enemy, make_goblin},
+    items{make as make_item}
+}
+
+goblin = make_goblin()
+sword = make_item("Sword")
+
+proc greet(enemy : Enemy)
+    show_msg("Hi, {enemy'name}")
+end
+```
+
+- **What's taken out is written bare,** as if it were the script's own, a type's methods coming with it.
+- **`as` settles a clash,** by D248's rule: `a as b` gives `a` in the form `b`. Two of the same name are refused without it (D71).
+- **It's checked before anything runs,** like the rest of a script.
+- **The game decides what each name gives,** through a door made for it, so Wax never opens a file itself (D11). Usually a name is
+  a file's, without `.wax`, following D24's spelling, and a game can hand over a script of its own. A game that opens no such door
+  refuses `uses`, and a name it doesn't have stops the script from loading.
+- **`::` stays for groups only.**
+
+**Not decided.** Whether a script chooses what others can take out. Names that change. When a used script's top level runs, and
+whether two scripts using it share it. Scripts that use each other. Folders.
+
+**Weighed.**
+- An ordinary door, as Tankun first asked. A door is called while the script runs, and records and procedures have to be known
+  before, to be checked.
+- `import`, an order where Wax's other first lines say something about what they're in, as `handles {…}` and `meets {…}` do. `req`,
+  for request: it can be read as short for `requirement` (D166).
+- `enemies::Enemy`. A group's members belong together, and a script is only a place, so Tankun found it didn't feel like the same
+  thing.
+- `enemies:::Enemy`, everywhere or only at a clash. It's hard to tell from `::`, and at a clash every use would carry it, where `as`
+  settles it once, on the first line.
+- The costs: further down, nothing on the line says where a name came from, and the list grows. The editor can show the one and
+  write the other.
+
+**Why this won.** It's how parts are already taken out of a case, `case hurt{amount}`, and it needs no new mark.
+
+**Tankun's words.** Tankun: "Does Luau even have that?" Tankun: "What about letting the host make a door for that" Tankun: "What
+abt `uses`" Tankun: "It doesn't feel like the same thing, though." Tankun: "How abt `:::` only when it clashes" Asked "Take the
+list, with `as` for clashes?", the owner chose: "Y"

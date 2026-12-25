@@ -129,4 +129,22 @@ on one line or split over several, and one left out between two items is refused
 
 A script is one file ending in `.wax` (D25).
 
-**Not decided:** whether a script can use another script.
+**A script can use others, on its first line** (D276). `uses {…}` lists them, and in each one's `{ }`, what's taken out of it:
+
+```
+uses {
+    enemies{Enemy, make_goblin},
+    items{make as make_item}
+}
+
+goblin = make_goblin()
+sword = make_item("Sword")
+```
+
+- **What's taken out is written bare,** as the script's own names are. `as` gives one another name, which settles a clash (D248,
+  D71).
+- **The game decides what each name gives,** through a door of its own. Usually it's the file of that name, without `.wax`. A game
+  that opens no such door refuses `uses`.
+
+**Not decided:** what a script lets others take out; names that change; when a used script's top level runs, and whether two
+scripts using it share it; scripts using each other; folders.
