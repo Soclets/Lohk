@@ -380,8 +380,18 @@ pub fn lohk_unit_groups() -> Vec<UnitGroupType> {
 pub struct Limits {
     pub min: Option<Edge>,
     pub max: Option<Edge>,
-    /// The values are `BinRat`s' bits, not `Int`s'.
-    pub bin_rat: bool,
+    /// Which kind of number they're for.
+    pub kind: LimitKind,
+}
+
+/// The kinds of number limits are for, each with its own way to keep an edge (D107, D256).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LimitKind {
+    Whole,
+    /// Each edge is a `BinRat`'s bits.
+    BinRat,
+    /// Each edge's `bits` is its place among the table's exact edges.
+    Exact,
 }
 
 impl Limits {
@@ -446,6 +456,8 @@ pub struct TypeTable {
     pub unit_groups: std::sync::Arc<Vec<UnitGroupType>>,
     /// The `Int` edges past 64 bits, each once, so equal limits make the same type (D115).
     big_edges: Vec<crate::big::Big>,
+    /// The exact numbers' edges, each once as it's written (D256).
+    exact_edges: Vec<crate::decimal::HugeDecimal>,
     /// Each generic procedure's type parameters, as written, `?` and all, each a [`Type::Parameter`] (D161).
     pub parameters: Vec<String>,
     /// What each type parameter requires: [`NUMBER`], or one of the script's requirements by its number (D166).
@@ -478,6 +490,7 @@ impl Default for TypeTable {
             one_ofs: Vec::new(),
             unit_groups: NO_UNIT_GROUPS.get_or_init(std::sync::Arc::default).clone(),
             big_edges: Vec::new(),
+            exact_edges: Vec::new(),
             parameters: Vec::new(),
             required: Vec::new(),
             requirement_names: Vec::new(),
@@ -503,6 +516,22 @@ impl TypeTable {
             self.big_edges.len() - 1
         });
         Edge { bits: u64::try_from(place).unwrap_or(u64::MAX), clamp, big: true }
+    }
+
+    /// trace: D256. An exact number's edge, as it's written.
+    pub fn exact_edge(&mut self, value: crate::decimal::HugeDecimal, clamp: bool) -> Edge {
+        let known = self.exact_edges.iter().position(|known| *known == value);
+        let place = known.unwrap_or_else(|| {
+            self.exact_edges.push(value);
+            self.exact_edges.len() - 1
+        });
+        Edge { bits: u64::try_from(place).unwrap_or(u64::MAX), clamp, big: false }
+    }
+
+    /// An exact number's edge's value (D256).
+    #[must_use]
+    pub fn exact_edge_value(&self, edge: Edge) -> crate::decimal::HugeDecimal {
+        usize::try_from(edge.bits).ok().and_then(|place| self.exact_edges.get(place)).cloned().unwrap_or_default()
     }
 
     /// An `Int` edge's value (D115).
@@ -546,6 +575,7 @@ impl TypeTable {
             && self.records.is_empty()
             && self.one_ofs.is_empty()
             && self.big_edges.is_empty()
+            && self.exact_edges.is_empty()
             && self.parameters.is_empty()
             && self.requirement_names.is_empty()
             && self.meets.is_empty()
@@ -1719,6 +1749,11 @@ impl TypeTable {
         for edge in &self.big_edges {
             edge.write_file(out);
         }
+        out.count(self.exact_edges.len());
+        for edge in &self.exact_edges {
+            edge.coefficient.write_file(out);
+            out.u64(edge.exponent.cast_unsigned());
+        }
         out.count(self.parameters.len());
         for (parameter, &required) in self.parameters.iter().zip(&self.required) {
             out.text(parameter);
@@ -1848,6 +1883,11 @@ impl TypeTable {
         for _ in 0..count {
             big_edges.push(crate::big::Big::read_file(input)?);
         }
+        let count = input.count(9)?;
+        let mut exact_edges = Vec::with_capacity(count);
+        for _ in 0..count {
+            exact_edges.push(crate::compile::file::read_exact(input)?);
+        }
         let count = input.count(4)?;
         let mut parameters = Vec::with_capacity(count);
         let mut required = Vec::with_capacity(count);
@@ -1878,6 +1918,7 @@ impl TypeTable {
             // Lohk's own, and no others, are shared as a table made from text shares them (D140).
             unit_groups: if only_own { own } else { std::sync::Arc::new(unit_groups) },
             big_edges,
+            exact_edges,
             parameters,
             required,
             requirement_names,
@@ -1965,7 +2006,10 @@ impl TypeTable {
                 }
                 Type::Ranged { base, limits } => {
                     for edge in [limits.min, limits.max].into_iter().flatten() {
-                        if edge.big && usize::try_from(edge.bits).unwrap_or(usize::MAX) >= self.big_edges.len() {
+                        let place = usize::try_from(edge.bits).unwrap_or(usize::MAX);
+                        if (edge.big && place >= self.big_edges.len())
+                            || (limits.kind == LimitKind::Exact && place >= self.exact_edges.len())
+                        {
                             return Err("a limit that isn't one of the script's".to_owned());
                         }
                     }

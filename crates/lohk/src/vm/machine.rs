@@ -9,7 +9,7 @@ use super::heap::{Heap, HeapError, Object, SLOT_COST, TextHash};
 use super::show::{equal, show};
 use super::whole::{self, Next, Whole};
 use crate::check::tree::Rounding;
-use crate::check::types::{Limits, TypeId};
+use crate::check::types::{LimitKind, Limits, TypeId};
 use crate::compile::bytecode::{
     BULK_UNIT, Compiled, Crossing, FAR, Instruction, JoinPiece, Layout, PLAIN_CASE, ProcedureEntry, Register,
 };
@@ -436,7 +436,12 @@ fn rare_instruction(
                 return Err(broken("a ranged number's check that isn't there", pc));
             };
             let held = get(registers, register)?;
-            let value = if !limits.bin_rat && (limits.has_big_edge() || matches!(heap.whole(held), Whole::Kept(_))) {
+            let value = if limits.kind == LimitKind::Exact {
+                // trace: D256
+                super::numbers::land_exact(held, limits, &compiled.types, heap).map_err(stop)?
+            } else if limits.kind == LimitKind::Whole
+                && (limits.has_big_edge() || matches!(heap.whole(held), Whole::Kept(_)))
+            {
                 // trace: D115, D243
                 super::numbers::land_whole(held, limits, &compiled.types, heap).map_err(stop)?
             } else {
@@ -505,15 +510,12 @@ fn rare_instruction(
 /// pulled back to it. Kept out of [`run`]'s loop.
 #[inline(never)]
 pub(crate) fn land(bits: u64, limits: &Limits, pc: usize) -> Result<u64, Stopped> {
+    let bin_rat = limits.kind == LimitKind::BinRat;
     let shown = |bits: u64| {
-        if limits.bin_rat { bin_rat_to_text(f64::from_bits(bits)) } else { bits.cast_signed().to_string() }
+        if bin_rat { bin_rat_to_text(f64::from_bits(bits)) } else { bits.cast_signed().to_string() }
     };
     let below = |value: u64, edge: u64| {
-        if limits.bin_rat {
-            f64::from_bits(value) < f64::from_bits(edge)
-        } else {
-            value.cast_signed() < edge.cast_signed()
-        }
+        if bin_rat { f64::from_bits(value) < f64::from_bits(edge) } else { value.cast_signed() < edge.cast_signed() }
     };
     for (edge, is_min) in [(limits.min, true), (limits.max, false)] {
         let Some(edge) = edge else { continue };

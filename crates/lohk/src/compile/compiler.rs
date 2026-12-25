@@ -3222,7 +3222,14 @@ impl<'p> Compiler<'p> {
             }
             // trace: D107, D128. The value is checked, or pulled back, as it lands.
             ExpressionKind::Land { value, target } => {
-                let held = self.value_into(value, to);
+                // trace: D256. An exact number pulled back is let go for a new one, so it has a holder's count of its own.
+                let exact = self.is_reference(value.type_id);
+                let held = if exact {
+                    self.held_into(value, to);
+                    true
+                } else {
+                    self.value_into(value, to)
+                };
                 self.check_limits(*target, to);
                 held
             }

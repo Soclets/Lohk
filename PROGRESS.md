@@ -59,6 +59,8 @@ the extension packaged and one message to the design session.
   - A script may be in 1,000 files, and a plain value in 64 variables, one made from another; past either it stops as not built
     yet.
   - The fuzzer splits scripts into files, which must do exactly what they did in one.
+- **Limits on exact numbers (D256).** One pulled back takes the limit as it's written, so `[min.clamp: 0]` gives `0`, and
+  `[min.clamp: 0.00]` gives `0.00`.
 
 ## The job of 2026-12-22: names, types and numbers (D235 to D253)
 

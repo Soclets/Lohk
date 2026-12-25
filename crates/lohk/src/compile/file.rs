@@ -19,7 +19,7 @@ use super::bytecode::{
 use super::instruction_file::{self, Table};
 use crate::big::Big;
 use crate::check::tree::{NumberConversion, NumberHow, NumberType, Rounding};
-use crate::check::types::{Edge, Limits, Size, TypeTable};
+use crate::check::types::{Edge, LimitKind, Limits, Size, TypeTable};
 use crate::decimal::{Decimal, HugeDecimal, Number};
 use crate::host::Value;
 use crate::message::Place;
@@ -1245,7 +1245,11 @@ pub(crate) fn write_limits(limits: Limits, out: &mut Writer) {
             None => out.flag(false),
         }
     }
-    out.flag(limits.bin_rat);
+    out.u8(match limits.kind {
+        LimitKind::Whole => 0,
+        LimitKind::BinRat => 1,
+        LimitKind::Exact => 2,
+    });
 }
 
 pub(crate) fn read_limits(input: &mut Reader) -> Result<Limits, FileError> {
@@ -1257,7 +1261,13 @@ pub(crate) fn read_limits(input: &mut Reader) -> Result<Limits, FileError> {
         })
     };
     let (min, max) = (edge()?, edge()?);
-    Ok(Limits { min, max, bin_rat: input.flag()? })
+    let kind = match input.u8()? {
+        0 => LimitKind::Whole,
+        1 => LimitKind::BinRat,
+        2 => LimitKind::Exact,
+        _ => return Err(FileError::Damaged("limits for no kind of number")),
+    };
+    Ok(Limits { min, max, kind })
 }
 
 fn write_number(number: &Number, out: &mut Writer) {
@@ -1280,6 +1290,11 @@ fn write_number(number: &Number, out: &mut Writer) {
     }
 }
 
+/// An exact value of any size.
+pub(crate) fn read_exact(input: &mut Reader) -> Result<HugeDecimal, FileError> {
+    Ok(HugeDecimal::new(Big::read_file(input)?, input.u64()?.cast_signed()))
+}
+
 fn read_number(input: &mut Reader) -> Result<Number, FileError> {
     Ok(match input.u8()? {
         0 => Number::Huge(Big::read_file(input)?),
@@ -1294,7 +1309,7 @@ fn read_number(input: &mut Reader) -> Result<Number, FileError> {
             }
             Number::Decimal(decimal)
         }
-        2 => Number::HugeDecimal(HugeDecimal::new(Big::read_file(input)?, input.u64()?.cast_signed())),
+        2 => Number::HugeDecimal(read_exact(input)?),
         _ => return Err(FileError::Damaged("a number that isn't one")),
     })
 }

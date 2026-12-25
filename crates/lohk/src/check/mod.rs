@@ -20,6 +20,7 @@ pub(crate) use expressions::unit_from_text;
 use names::Names;
 use std::collections::{HashMap, HashSet};
 
+use crate::decimal::{HugeDecimal, Number};
 use crate::message::{Message, MessageKind, Place};
 use crate::signature::{DoorSignature, HostType, HostUnitGroup};
 use crate::syntax::tree as syntax;
@@ -27,7 +28,7 @@ use tree::{
     Block, Expression, ExpressionKind, FailureId, Inside, MatchArm, PathStep, Procedure, ProcedureId, Program,
     Statement, StatementKind, Variable, VariableId, VariableKind,
 };
-use types::{BIN_RAT, BOOL, CaseType, ERROR, INT, NOTHING, OneOfType, RecordType, TEXT, Type, TypeId};
+use types::{BIN_RAT, BOOL, CaseType, ERROR, INT, LimitKind, NOTHING, OneOfType, RecordType, TEXT, Type, TypeId};
 
 /// The words Lohk provides itself (D11, D22, D107, D109, D114, D118). A script's own names can't take them.
 const BUILT_IN_WORDS: [&str; 16] = [
@@ -1002,15 +1003,12 @@ impl<'a> Checker<'a> {
         let whole = place;
         let plain =
             self.program.types.measured(base).map_or_else(|| self.program.types.resolve(base), |(plain, _)| plain);
-        let bin_rat = match plain {
-            INT => false,
-            BIN_RAT => true,
+        let kind = match plain {
+            INT => LimitKind::Whole,
+            BIN_RAT => LimitKind::BinRat,
+            // trace: D256
+            types::DECIMAL | types::HUGE_DECIMAL => LimitKind::Exact,
             ERROR => return ERROR,
-            types::DECIMAL | types::HUGE_DECIMAL => {
-                // D107 gives limits to an `Int` and a `BinRat`; nothing gives a decimal any.
-                self.not_designed(place, "a limit on an exact number");
-                return ERROR;
-            }
             _ => {
                 let (limit, found) = (limit_name(settings), self.describe(base));
                 self.refuse_why(
@@ -1021,7 +1019,7 @@ impl<'a> Checker<'a> {
                 return ERROR;
             }
         };
-        let mut limits = types::Limits { min: None, max: None, bin_rat };
+        let mut limits = types::Limits { min: None, max: None, kind };
         for (path, value) in settings {
             let setting = path.iter().map(|word| word.text).collect::<Vec<_>>().join(".");
             let place = path.first().map_or(whole, |word| word.place);
@@ -1039,7 +1037,7 @@ impl<'a> Checker<'a> {
                     return ERROR;
                 }
             };
-            let Some(edge) = self.plain_edge(value, bin_rat, clamp) else { return ERROR };
+            let Some(edge) = self.plain_edge(value, kind, clamp) else { return ERROR };
             let slot = if is_min { &mut limits.min } else { &mut limits.max };
             if slot.is_some() {
                 let edge = if is_min { "lowest" } else { "highest" };
@@ -1053,11 +1051,15 @@ impl<'a> Checker<'a> {
             *slot = Some(edge);
         }
         if let (Some(min), Some(max)) = (limits.min, limits.max) {
-            let crossed = if bin_rat {
-                f64::from_bits(min.bits) > f64::from_bits(max.bits)
-            } else {
-                let types = &self.program.types;
-                types.edge_value(min).compare(&types.edge_value(max)) == std::cmp::Ordering::Greater
+            let types = &self.program.types;
+            let crossed = match kind {
+                LimitKind::BinRat => f64::from_bits(min.bits) > f64::from_bits(max.bits),
+                LimitKind::Whole => {
+                    types.edge_value(min).compare(&types.edge_value(max)) == std::cmp::Ordering::Greater
+                }
+                LimitKind::Exact => {
+                    types.exact_edge_value(min).compare(&types.exact_edge_value(max)) == std::cmp::Ordering::Greater
+                }
             };
             if crossed {
                 self.refuse_why(
@@ -1072,35 +1074,54 @@ impl<'a> Checker<'a> {
     }
 
     /// A ranged number's edge: a number written there, `-` allowed, or a top-level name made from one with no `mut`,
-    /// an `Int` of any size or a `BinRat` as the type is (D103, D107, D115).
-    fn plain_edge(&mut self, expression: &syntax::Expression<'a>, bin_rat: bool, clamp: bool) -> Option<types::Edge> {
-        let written = match &expression.kind {
-            syntax::ExpressionKind::Name(name) => {
-                if let Some(&global) = self.globals.get(name) {
-                    self.mark_read(global);
-                }
-                let Some(files::Plain { value, .. }) = self.plain_names.get(name).copied() else {
-                    self.refuse_why(
-                        expression.place,
-                        format!("`{name}` isn't an immutable top-level variable made from a number written out"),
-                        "a number's limits are known while loading: a number written there, or an immutable top-level variable made from one.",
-                    );
-                    return None;
-                };
-                value
+    /// an `Int` of any size, a `BinRat` or an exact number as the type is (D103, D107, D115, D256).
+    fn plain_edge(&mut self, expression: &syntax::Expression<'a>, kind: LimitKind, clamp: bool) -> Option<types::Edge> {
+        if let syntax::ExpressionKind::Name(name) = &expression.kind
+            && !self.plain_names.contains_key(name)
+        {
+            if let Some(&global) = self.globals.get(name) {
+                self.mark_read(global);
             }
-            _ => expression,
+            self.refuse_why(
+                expression.place,
+                format!("`{name}` isn't an immutable top-level variable made from a number written out"),
+                "a number's limits are known while loading: a number written there, or an immutable top-level variable made from one.",
+            );
+            return None;
+        }
+        let wanted = match kind {
+            LimitKind::Whole => INT,
+            LimitKind::BinRat => BIN_RAT,
+            LimitKind::Exact => types::DECIMAL,
         };
-        let checked = self.expression(written, Some(if bin_rat { BIN_RAT } else { INT }));
-        match (&checked.kind, bin_rat) {
-            (ExpressionKind::Int(value), false) => Some(types::Edge { bits: value.cast_unsigned(), clamp, big: false }),
-            (ExpressionKind::Number(crate::decimal::Number::Huge(value)), false) => {
+        // A name stands for the number it was made from.
+        let outside = std::mem::replace(&mut self.plain_depth, 1);
+        let checked = self.expression(expression, Some(wanted));
+        self.plain_depth = outside;
+        match (&checked.kind, kind) {
+            (ExpressionKind::Int(value), LimitKind::Whole) => {
+                Some(types::Edge { bits: value.cast_unsigned(), clamp, big: false })
+            }
+            (ExpressionKind::Number(Number::Huge(value)), LimitKind::Whole) => {
                 Some(self.program.types.whole_edge(value, clamp))
             }
-            (ExpressionKind::BinRat(value), true) => Some(types::Edge { bits: value.to_bits(), clamp, big: false }),
+            (ExpressionKind::BinRat(value), LimitKind::BinRat) => {
+                Some(types::Edge { bits: value.to_bits(), clamp, big: false })
+            }
+            // trace: D256. A whole number is exact as it stands.
+            (ExpressionKind::Int(value), LimitKind::Exact) => {
+                Some(self.program.types.exact_edge(HugeDecimal::from_int(*value), clamp))
+            }
+            (ExpressionKind::Number(value), LimitKind::Exact) => {
+                Some(self.program.types.exact_edge(value.exact(), clamp))
+            }
             (ExpressionKind::Error, _) => None,
             _ => {
-                let wanted = if bin_rat { "a number with a point" } else { "a whole number" };
+                let wanted = match kind {
+                    LimitKind::Whole => "a whole number",
+                    LimitKind::BinRat => "a number with a point",
+                    LimitKind::Exact => "an exact number",
+                };
                 self.refuse_why(
                     expression.place,
                     format!("this number's limit has to be {wanted}, written out"),
@@ -1118,13 +1139,13 @@ impl<'a> Checker<'a> {
         let Some(limits) = self.program.types.limits(target) else { return value };
         for (edge, below) in [(limits.min, true), (limits.max, false)] {
             let Some(edge) = edge.filter(|edge| !edge.clamp) else { continue };
-            if !edge_passed(&self.program.types, &value.kind, edge, below) {
+            if !edge_passed(&self.program.types, &value.kind, (edge, limits.kind), below) {
                 continue;
             }
-            let shown = if limits.bin_rat {
-                crate::number::bin_rat_to_text(f64::from_bits(edge.bits))
-            } else {
-                self.program.types.edge_value(edge).to_decimal()
+            let shown = match limits.kind {
+                LimitKind::BinRat => crate::number::bin_rat_to_text(f64::from_bits(edge.bits)),
+                LimitKind::Whole => self.program.types.edge_value(edge).to_decimal(),
+                LimitKind::Exact => self.program.types.exact_edge_value(edge).to_text(),
             };
             let (word, side) = if below { ("min", "below") } else { ("max", "above") };
             self.refuse_why(
@@ -4272,8 +4293,20 @@ fn statement_can_fail(statement: &syntax::Statement) -> bool {
 }
 
 /// Whether a value written out is past a hard edge of a ranged number, Lohk seeing it while loading (D128).
-fn edge_passed(types: &types::TypeTable, value: &ExpressionKind, edge: types::Edge, below: bool) -> bool {
+fn edge_passed(
+    types: &types::TypeTable,
+    value: &ExpressionKind,
+    (edge, kind): (types::Edge, LimitKind),
+    below: bool,
+) -> bool {
     let order = match value {
+        // trace: D256
+        ExpressionKind::Int(number) if kind == LimitKind::Exact => {
+            HugeDecimal::from_int(*number).compare(&types.exact_edge_value(edge))
+        }
+        ExpressionKind::Number(number) if kind == LimitKind::Exact => {
+            number.exact().compare(&types.exact_edge_value(edge))
+        }
         ExpressionKind::Int(number) if !edge.big => number.cmp(&edge.bits.cast_signed()),
         ExpressionKind::Int(number) => crate::big::Big::from_i64(*number).compare(&types.edge_value(edge)),
         ExpressionKind::BinRat(number) => match number.partial_cmp(&f64::from_bits(edge.bits)) {

@@ -1547,6 +1547,8 @@ impl Generator {
             }
             // trace: D107, D115, D243. A whole number whose limits are past 64 bits.
             20 if self.lohk() && self.random.chance(1, 3) => self.ranged_huge(),
+            // trace: D254, D256
+            20 if self.lohk() && self.random.chance(1, 2) => self.changing_exact(),
             _ => {
                 let kind = if self.lohk() {
                     *self.random.pick(&[Kind::Int, Kind::BinRat]).unwrap_or(&Kind::Int)
@@ -1579,6 +1581,36 @@ impl Generator {
         let factor = self.random.pick(&["2", "-1000", "9223372036854775807", "0"]).copied().unwrap_or("2");
         self.line(&format!("mut {name}{edges} <- \"{start}\" as Int ?? 0"));
         self.line(&format!("{name} <- _ * {factor}"));
+        self.line(&format!("show_msg(\"{name}: {{{name}}}\")"));
+    }
+
+    /// An exact number with limits or none, changed over and over with `_`, and shown (D254, D256): it's checked or pulled back
+    /// as it lands, and grows in front of its point where nothing holds it.
+    fn changing_exact(&mut self) {
+        const EDGES: [&str; 5] = [
+            "",
+            "[min.clamp: 0]",
+            "[min: -1000000, max.clamp: 9.99]",
+            "[max.clamp: 100000000000000000000000000000000000000]",
+            "[min.clamp: -0.5, max: 99999999999999999999999999999999999999999.5]",
+        ];
+        const STARTS: [&str; 5] =
+            ["4.99", "0.01", "10.00", "9999999999999999999999999999999999", "123456789012345678901234567890.5"];
+        const CHANGES: [&str; 7] =
+            ["_ * 1.05", "_ + 1", "_ - 7.5", "_ * 99999999999999999999", "_ / 3", "_ * _", "-1 * _ + 0.5"];
+        let name = self.fresh();
+        let edges = self.random.pick(&EDGES).copied().unwrap_or("");
+        let start = self.random.pick(&STARTS).copied().unwrap_or("0");
+        self.line(&format!("mut {name}{edges} <- exactly {start}"));
+        let rounds = 1 + self.random.below(12);
+        let round = self.fresh();
+        self.line(&format!("for {round} from 1 to {rounds}"));
+        for _ in 0..=self.random.below(3) {
+            let change = self.random.pick(&CHANGES).copied().unwrap_or("_");
+            self.line(&format!("    {name} <- {change}"));
+        }
+        self.line(&format!("    show_msg(\"{{{round}}}\")"));
+        self.line("end");
         self.line(&format!("show_msg(\"{name}: {{{name}}}\")"));
     }
 

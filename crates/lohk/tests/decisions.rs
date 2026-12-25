@@ -206,6 +206,18 @@ fn d107_d128_ranged_numbers_are_checked_where_values_land() {
     assert_eq!(shows(bin_rats), ["12.5"]);
 }
 
+// trace: D256, D128, D103. An exact number's limits, on a name, a field, a parameter and a result, as the others'.
+#[test]
+fn d256_an_exact_number_has_limits_too() {
+    let script = "floor = exactly 1.50\nrecord Shop\n    till : Decimal[min.clamp: floor, max: 100]\nend\n\nproc pay(amount : Decimal[min: 0.01]) -> Decimal[max.clamp: 9.99]\n    return amount * 2\nend\n\nmut shop <- Shop{till: exactly 0.10}\nlow = shop'till\nshop'till <- _ + 98.5\na = pay(exactly 3.00)\nb = pay(exactly 30.00)\nshow_msg(\"{low} {shop'till} {a} {b}\")\n";
+    assert_eq!(shows(script), ["1.50 100.00 6.00 9.99"]);
+    let hard = "mut gold[min: 0] <- exactly 4.99\ngold <- _ - 5\n";
+    assert!(refusal(hard).contains("this value is below its type's `min: 0`"), "{}", refusal(hard));
+    assert!(refusal(hard).contains("`-0.01` lands"), "{}", refusal(hard));
+    assert!(refusal("gold[min: 5] = exactly 4.99\nshow_msg(\"{gold}\")\n").contains("below its type's `min: 5`"));
+    assert!(refusal("gold[min: 7, max: 6.5] = exactly 7\nshow_msg(\"{gold}\")\n").contains("above its highest"));
+}
+
 // trace: D107, D108, D109, D114
 #[test]
 fn d108_d109_d114_maths() {

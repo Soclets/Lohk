@@ -27,7 +27,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex, mpsc};
 
-use crate::check::types::Type;
+use crate::check::types::{LimitKind, Type};
 use crate::compile::bytecode::{DebugName, DebugPlace, DebugSite};
 use crate::host::Value;
 use crate::json::{Json, object, read_message, write_message};
@@ -1390,7 +1390,12 @@ fn set_value(
     // A ranged number's own `min:` and `max:` aren't in its written type, so they're checked as a value landing in
     // the name is (D107, D115).
     let landed = match limits_of(&compiled.types, name.type_id) {
-        Some(limits) if !limits.bin_rat => crate::vm::numbers::land_whole(slot, &limits, &compiled.types, view.heap),
+        Some(limits) if limits.kind == LimitKind::Whole => {
+            crate::vm::numbers::land_whole(slot, &limits, &compiled.types, view.heap)
+        }
+        Some(limits) if limits.kind == LimitKind::Exact => {
+            crate::vm::numbers::land_exact(slot, &limits, &compiled.types, view.heap)
+        }
         Some(limits) => crate::vm::machine::land(slot, &limits, 0).map_err(|(stop, _)| stop),
         None => Ok(slot),
     };

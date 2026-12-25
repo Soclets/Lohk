@@ -955,6 +955,16 @@ pub enum Number {
 }
 
 impl Number {
+    /// Its exact value.
+    #[must_use]
+    pub fn exact(&self) -> HugeDecimal {
+        match self {
+            Number::Huge(value) => HugeDecimal::from_big(value.clone()),
+            Number::Decimal(value) => value.exact(),
+            Number::HugeDecimal(value) => value.clone(),
+        }
+    }
+
     /// What it costs of the memory cap beyond the value itself.
     #[must_use]
     pub fn size(&self) -> usize {

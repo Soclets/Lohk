@@ -812,6 +812,50 @@ pub fn land_whole(
     Ok(slot)
 }
 
+/// trace: D107, D128, D256. An exact number landing where its type has limits, giving its slot, or a new number's when it's
+/// pulled back to an edge.
+///
+/// # Errors
+///
+/// A hard edge passed, or the memory cap.
+pub fn land_exact(
+    slot: u64,
+    limits: &crate::check::types::Limits,
+    types: &crate::check::types::TypeTable,
+    heap: &mut Heap,
+) -> Result<u64, Stop> {
+    for (edge, is_min) in [(limits.min, true), (limits.max, false)] {
+        let Some(edge) = edge else { continue };
+        let number = heap.number(slot).map_err(Stop::from)?;
+        let huge = matches!(number, NumberRef::HugeDecimal(_));
+        let edge_value = types.exact_edge_value(edge);
+        let order = exact(number).compare(&edge_value);
+        let outside = if is_min { order == Ordering::Less } else { order == Ordering::Greater };
+        if !outside {
+            continue;
+        }
+        let edge_text = edge_value.to_text();
+        if edge.clamp {
+            let landed = if huge {
+                Number::HugeDecimal(edge_value)
+            } else {
+                let when = || format!("`{edge_text}`, a limit, becomes an exact number");
+                Number::Decimal(Decimal::rounded(&edge_value).map_err(|error| decimal_stop(error, when()))?)
+            };
+            let made = heap.new_number(landed).map_err(Stop::from)?;
+            heap.release(slot, &[]);
+            return Ok(made);
+        }
+        let (word, side) = if is_min { ("min", "below") } else { ("max", "above") };
+        return Err(failed(
+            &format!("this value is {side} its type's `{word}: {edge_text}`"),
+            format!("`{}` lands where the type says `{word}: {edge_text}`", number_text(number)),
+            "a ranged number's `min:` and `max:` are hard limits; `min.clamp:` and `max.clamp:` pull a value back instead.",
+        ));
+    }
+    Ok(slot)
+}
+
 /// Text read as a whole number too long for 64 bits (Unio D95, D143), or nothing when it isn't one.
 ///
 /// # Errors
