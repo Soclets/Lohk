@@ -1,0 +1,8 @@
+uses {goblin{goblin_dies}, boss{boss_dies}, scores{total}}
+
+goblin_dies()
+boss_dies()
+show_msg("{total}")
+mine = total
+goblin_dies()
+show_msg("{mine} {total}")

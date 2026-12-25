@@ -1,0 +1,5 @@
+uses {items{max_stack}}
+
+proc shout -> Text
+    return "Grr {max_stack}"
+end

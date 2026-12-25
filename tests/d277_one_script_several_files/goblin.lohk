@@ -1,0 +1,5 @@
+uses {scores{add_points}}
+
+proc goblin_dies
+    add_points()
+end

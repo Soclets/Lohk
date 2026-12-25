@@ -1,0 +1,6 @@
+mut total <- 0
+priv step = 10
+
+proc add_points
+    total <- _ + step
+end

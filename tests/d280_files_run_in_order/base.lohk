@@ -1,0 +1,2 @@
+ready = true
+show_msg("base")

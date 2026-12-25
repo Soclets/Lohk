@@ -1,0 +1,5 @@
+max_stack = 64
+
+proc make(name : Text) -> Text
+    return "{name} x{max_stack}"
+end

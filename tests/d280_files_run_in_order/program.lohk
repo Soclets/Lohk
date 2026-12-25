@@ -1,0 +1,3 @@
+uses {left{left_done}, right{right_done}}
+
+show_msg("main {left_done} {right_done}")

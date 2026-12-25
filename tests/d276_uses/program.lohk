@@ -1,0 +1,11 @@
+uses {
+    enemies{Enemy, make_goblin, make as make_enemy},
+    items{make as make_item, max_stack}
+}
+
+mut goblin <- make_goblin()
+goblin |> hurt(5)
+orc = Enemy{name: "Orc", hp: 50}
+ghost = make_enemy("Boo")
+sword = make_item("Sword")
+show_msg("{goblin'hp} {orc'hp} {ghost'name} {sword} {max_stack}")

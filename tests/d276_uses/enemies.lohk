@@ -1,0 +1,16 @@
+record Enemy
+    name : Text
+    hp : Int
+
+    proc hurt(mut enemy : Enemy, amount : Int)
+        enemy'hp <- _ - amount
+    end
+end
+
+proc make_goblin -> Enemy
+    return Enemy{name: "Gob", hp: 30}
+end
+
+proc make(name : Text) -> Enemy
+    return Enemy{name: name, hp: 1}
+end

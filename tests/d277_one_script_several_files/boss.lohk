@@ -1,0 +1,6 @@
+uses {scores{add_points}}
+
+proc boss_dies
+    add_points()
+    add_points()
+end

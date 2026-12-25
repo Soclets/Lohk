@@ -1,0 +1,9 @@
+uses {
+    mobs{
+        goblin{goblin_name},
+        orc{shout}
+    }
+}
+
+heard = shout()
+show_msg("{goblin_name} {heard}")

@@ -10,6 +10,7 @@ Each test is a folder named after its main decision, as in `d027_records/`:
 | File | What it holds |
 |---|---|
 | `program.lohk` | the script |
+| other `.lohk` files, and folders of them | optional: what the script uses (D276), each named by its file |
 | `about.txt` | one line: what it checks, with its decisions |
 | `expected.out` | exactly what the test host's doors print |
 | `expected.status` | the `lohk` command's exit status: 0 when the script ran to its end |
@@ -41,6 +42,8 @@ Its doors are a convention for tests, not part of Lohk, and follow D24's spellin
 | `wait(seconds: n)` | pauses the script (D49); the test host resumes it at once |
 
 The test host gives every script a step budget of 1,000,000 and a memory cap of 64 MB (D14).
+
+The files a script `uses` are read from the test's own folder, through the door the host opens for that (D276, D281).
 
 After loading a script, which runs its top level (D4), the test host makes each call in `calls.txt` in order, written
 as a Lohk call with plain values, as `on_hit(10)` or `heal(1, by: 5)`.

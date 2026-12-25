@@ -1,0 +1,4 @@
+uses {base{ready}}
+
+right_done = 2
+show_msg("right {ready}")
