@@ -19,7 +19,7 @@ end
 ## Comparisons and logic
 
 `eq`, `not_eq`, `<`, `>`, `at_least` and `at_most` compare, and `and`, `or` and `not` combine (D22, D158, Unio D17,
-D34, D190). Comparisons on `Float`s are exact (Unio D184).
+D34, D190). Comparisons on `BinRat`s are exact (Unio D184).
 
 **A comparison is a value: it turns into `true` or `false`** (D253). So it can be given a name, or go anywhere else a
 value can:
@@ -52,7 +52,7 @@ end
 ```
 
 `while` runs its body as long as its condition holds, and `break` leaves the loop (D22, Unio D19, D32). `eq` and
-`not_eq` between two `Float`s are refused in a `while` condition (Unio D184).
+`not_eq` between two `BinRat`s are refused in a `while` condition (Unio D184).
 
 ## `for_each`
 

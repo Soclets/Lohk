@@ -3,7 +3,7 @@
 ## For Wax Ngin1 Claude's next prompt (from 2026-12-23), held by Tankun: "It should be a prompt, I think. Just not now, let's design more"
 
 All 53 tests pass here too, and D243 is in the standard now. Tankun has settled your four questions, there's one more
-thing we found, and two things from before change. D254 to D265 are pushed, with tests where there's something to test:
+thing we found, and two things from before change. D254 to D266 are pushed, with tests where there's something to test:
 
 0. **Types go by their names again: D262.** `hp : Int`, `loot : List<Text>[len.max: 3]`, `proc is_alive(enemy : Enemy) ->
    Bool`, and `answer as Int`. The backticks go (D245, D247). Everything else from D235 to D253 stays, names without types
@@ -11,6 +11,8 @@ thing we found, and two things from before change. D254 to D265 are pushed, with
    The spelling from before D245 is in git. An old backticked type is refused, with its name as the fix.
    **And a value's part is written with `'`: D263.** `goblin'hp`, `names'len`, `name'len.bytes`. `.` only narrows. 38 test
    lines changed. The extension shouldn't add a second `'` by itself.
+   **And `Float` is renamed `BinRat`: D266,** in types, after `as` and in every message, which now explain it with fractions.
+   14 test lines changed. `Float` where a type goes is refused, with `BinRat` as the fix.
 
 1. **`HugeDecimal` and your choice 8: D254.** Past 34 digits, an exact number grows in front of the point and rounds only
    behind it. `HugeDecimal` goes. Measure it first against D251's 5%, with today's build as the "before". If it doesn't
@@ -19,7 +21,7 @@ thing we found, and two things from before change. D254 to D265 are pushed, with
 3. **Units and limits: D257 and D256.** `as` keeps a value's unit, and a unit or limit after it is refused. Exact numbers
    take limits like any other.
 4. **`1_000_000`: D255.** Wanted, in groups of three. Today's message takes `_000_000` for a unit.
-5. **Not on your list: D258.** Reading `"4.5"` as a `Float` is refused today, and its message contradicts itself. Text can now be
+5. **Not on your list: D258.** Reading `"4.5"` as a `BinRat` is refused today, and its message contradicts itself. Text can now be
    read as any kind of number.
 
 Your other choices are fine as they are, and so are your draft wordings. The wordings for a `Decimal`'s 34 digits will need

@@ -1,5 +1,5 @@
 left = 5 secs
-smooth = left as Float
+smooth = left as BinRat
 show_msg("{smooth}")
 whole = 2.5 secs as.floor Int
 show_msg("{whole}")

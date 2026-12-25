@@ -17,7 +17,7 @@ proc on_hit(points : Int)
     score <- score + points
 end
 
-proc average(a : Float, b : Float) -> Float
+proc average(a : BinRat, b : BinRat) -> BinRat
     return (a + b) / 2.0
 end
 ```
@@ -53,7 +53,7 @@ name = first({"Ann", "Bo"})       // ?Item is text
 ```
 
 - **`?` marks the type parameter wherever it's used,** so it's never mistaken for a real type, as `~` marks an inexact
-  `Float` and `*` a handler that can jump.
+  `BinRat` and `*` a handler that can jump.
 - **A call never writes the type:** it's worked out from the arguments, or from where the result goes, and refused
   where nothing says it.
 
@@ -73,9 +73,9 @@ proc largest<?Item: Number>(a : ?Item, b : ?Item) -> ?Item
 end
 ```
 
-- **`Number`,** the first built-in requirement: `Int`, `Float`, `Decimal` and `HugeDecimal`, with `+`,
+- **`Number`,** the first built-in requirement: `Int`, `BinRat`, `Decimal` and `HugeDecimal`, with `+`,
   `-`, `*`, `/`, `<`, `>`, `at_least`, `at_most`, `abs`, `min` and `max`. One call's `?Item` is one type, so `Int`
-  and `Float` still don't mix (D16). Values with units aren't among them (D166).
+  and `BinRat` still don't mix (D16). Values with units aren't among them (D166).
 - **A script can write its own requirements,** listing methods a type must have, so a generic can call them (D166).
 
 - **A script's requirement is declared with `requirement`,** listing the method headers a type must have, with `?Self`
@@ -94,7 +94,7 @@ end
   accident.
 
 - **A procedure can be generic over a unit,** with a unit to be filled in, `?U`, after the number, rates
-  included: `proc speed<?U: any.unit>(moved : Float[unit: ?U], took : Float[unit: secs]) -> Float[unit: ?U per secs]`
+  included: `proc speed<?U: any.unit>(moved : BinRat[unit: ?U], took : BinRat[unit: secs]) -> BinRat[unit: ?U per secs]`
   (D218, D219). `any.unit` takes any unit, and a group's name, as `<?U: time>`, takes only that group's units (D219).
 
 - **A unit to be filled in is a span;** its point is `?U.point`, as `0.0 ?Dist.point` (D220, D121).

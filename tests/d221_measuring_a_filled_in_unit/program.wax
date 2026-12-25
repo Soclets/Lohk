@@ -1,8 +1,8 @@
-proc show_wait<?U: time>(left : Float[unit: ?U])
+proc show_wait<?U: time>(left : BinRat[unit: ?U])
     show_msg("{left to secs} seconds left")
 end
 
-proc plain<?U: any.unit>(amount : Float[unit: ?U]) -> Float
+proc plain<?U: any.unit>(amount : BinRat[unit: ?U]) -> BinRat
     return amount to ?U
 end
 

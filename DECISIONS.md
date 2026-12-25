@@ -8248,3 +8248,51 @@ proc fade(time_left : Float[unit: secs, min: 0])
 
 **Tankun's words.** Tankun: "By summoning, I meant `::` paths" Tankun: "It looks weird, tbh" Asked "Keep it like that?", the
 owner chose: "Y"
+
+## D266. `Float` is renamed `BinRat`, for binary rational
+
+2026-12-25.
+
+**Chosen.** Wax's number written with a point is called **`BinRat`**, short for binary rational: a fraction whose bottom number
+is a power of two. Nothing else about it changes: it's IEEE 754's binary64, and Rust's `f64`.
+
+```
+record Bullet
+    speed : BinRat[unit: px per secs]
+end
+
+// 1/2 is a binary rational
+half = 0.5
+
+// 1/10 isn't, so it's the nearest one
+speed = ~0.1
+
+volume = answer as BinRat ?? 1.0
+```
+
+- **Every `Float` becomes `BinRat`:** in types, after `as`, in messages and in the `Number` requirement (D166). Decisions
+  before this one keep the name `Float`, as written at the time.
+- **`Decimal` stays.** It counts in tens, and `BinRat` in twos.
+- **The messages explain it with fractions,** as D241's one for `4.99` does now: "a fraction built from twos. `0.5` is 1/2 and
+  `0.75` is 3/4, so they fit, but `4.99` is 499/100."
+- **The name is always true,** since a Wax number with a point is never infinite and never "not a number" (Unio D177).
+
+**Weighed.**
+- `Float`, chosen in Unio D157 as accurate. By IEEE 754 a `Decimal` is a floating-point number too, so the word names the
+  family and not this one. It's not one shared word either: Rust has `f64`, Go `float64`, C, Java and C# `double`, and Lua and
+  JavaScript only `number`. What it had left is being easy to look up.
+- `Real`. In maths that's every number on the line, π included. `Double` only means something beside a smaller one.
+- `Binary`, the word that pairs with `Decimal`, and `Bin`. Both sound like raw data, or a number written in ones and zeros.
+- `Dyadic`, for dyadic rational, the same number's other name. By itself it only means "of two".
+- `BinFloat`, Tankun's first idea for Unio. Accurate, but it says how the number is stored, where `BinRat` says what it is.
+- `Approx`. It isn't true of `2.0`.
+- The costs: nobody knows the word, it doesn't help anywhere else, and `Rat` in Raku and Haskell is a fraction that never
+  rounds.
+
+**Why this won.** It says what the number is, it explains `~0.1` in one sentence, and it's one letter longer than `Float`.
+
+**Tankun's words.** Tankun: "Any other names for `Float`?" Tankun: "Isn't Decimal a float too?" Tankun: "`struct` is also what
+almost everyone calls a `record`, though. First, let's see, is IEEE's definition of "float" accurate?" Tankun: "What does math
+call it?" Tankun: "Wait, so is Binary Rational the same thing? Even if it doesn't exist" Tankun: "BinRat?" Tankun: "It's like
+one more char than Float" Asked "So the name holds up for how people really write these numbers. Take `BinRat`?", the owner
+chose: "Take it"

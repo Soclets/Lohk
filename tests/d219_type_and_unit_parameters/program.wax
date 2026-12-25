@@ -1,4 +1,4 @@
-proc cooldown<?U: time>(left : Float[unit: ?U], dt : Float[unit: ?U]) -> Float[unit: ?U]
+proc cooldown<?U: time>(left : BinRat[unit: ?U], dt : BinRat[unit: ?U]) -> BinRat[unit: ?U]
     return left - dt
 end
 

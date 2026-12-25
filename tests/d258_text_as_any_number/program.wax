@@ -1,7 +1,7 @@
-volume = "0.75" as Float ?? 1.0
-close = "0.1" as Float ?? 1.0
-whole = "5" as Float ?? 1.0
-word = "fast" as Float ?? 1.0
+volume = "0.75" as BinRat ?? 1.0
+close = "0.1" as BinRat ?? 1.0
+whole = "5" as BinRat ?? 1.0
+word = "fast" as BinRat ?? 1.0
 show_msg("{volume} {close} {whole} {word}")
 tries = "5" as Int ?? 0
 price = "4.99" as Decimal ?? exactly 0.0

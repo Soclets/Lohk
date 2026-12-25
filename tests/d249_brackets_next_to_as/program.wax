@@ -1,8 +1,8 @@
 lives = 3
 speed = 1.5
-moved = speed * (lives as Float)
+moved = speed * (lives as BinRat)
 whole = (1.25 + 1.5) as.floor Int
-if lives as Float > speed
+if lives as BinRat > speed
     show_msg("{moved} {whole}")
 end
 read = "5" as Int ?? 7

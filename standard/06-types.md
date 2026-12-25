@@ -3,7 +3,8 @@
 **Changing, once measured:** past 34 digits a `Decimal` rounds only behind the point, never in front, and `HugeDecimal` goes,
 if no benchmark gets more than 5% slower (D254, D251). Until then this chapter holds.
 
-Wax's types are Unio's, with Unio's rules for them (D16), except that Unio's `Int` is called `Int` in Wax (D187). Unio's standard, chapter 7, has them in full; read its
+Wax's types are Unio's, with Unio's rules for them (D16), except that Unio's `Whole` is called `Int` in Wax (D187) and its
+`Float` `BinRat` (D266). Unio's standard, chapter 7, has them in full; read its
 examples in Wax's syntax (README).
 
 ## Writing a type
@@ -15,7 +16,7 @@ what comes out, and on a record's or a case's fields.
 record Enemy
     name : Text
     hp : Int[min: 0]
-    speed : Float[unit: px per secs]
+    speed : BinRat[unit: px per secs]
     loot : List<Text>[len.max: 3]
     target : Maybe<Enemy>
 end
@@ -32,7 +33,7 @@ max_hp = 30
 - **A type with more than one blank to fill in labels each one,** as `Dict<key: Text, value: Int>`; one with a single
   blank, as `List<Text>`, doesn't (D31).
 - **A type's limits follow it in `[ ]`,** as `Int[min: 0]` (D107).
-- **A number's unit is a label in the same `[ ]`,** as `Float[unit: px per secs]`, before any limit, as `Float[unit: secs, min: 0]`
+- **A number's unit is a label in the same `[ ]`,** as `BinRat[unit: px per secs]`, before any limit, as `BinRat[unit: secs, min: 0]`
   (D111, D265).
 
 ## The types
@@ -42,7 +43,7 @@ max_hp = 30
 | `Int` | an integer of any size, negatives included, limited only by the script's memory cap: 64 bits while it fits, and as many as it needs when it doesn't, which a script can't tell apart (D187, D243, D14) | `i64`, and one too big for that is a failed check |
 | `Decimal` | an IEEE 754 decimal128 number: 34 decimal digits, exact for numbers written with that many, rounding past them (D116) | the building session's choice |
 | `HugeDecimal` | a decimal number of any size, exact (D116) | the building session's choice |
-| `Float` | an IEEE 754 binary64 number, with `~` on inexact literals and Unio's rules for showing, rounding and comparing (Unio D155, D157, D175 to D184) | `f64` |
+| `BinRat` | a binary rational: a fraction whose bottom number is a power of two, stored as an IEEE 754 binary64 number, with `~` on inexact literals and Unio's rules for showing, rounding and comparing (Unio D155, D157, D175 to D184) | `f64` |
 | `Bool` | `true` or `false` | `bool` |
 | `Text` | text | `String` |
 | `List<T>` | a list of `T`s, with an optional most it may hold, `len.max` (Unio D167) | `Vec` |
@@ -52,10 +53,13 @@ max_hp = 30
   `exactly 1_250_000.50`. It's only spelling, as in a name, so `1_000_000` is `1000000` (D255). Any other grouping is
   refused, with the right one as the fix. Wax shows numbers without it, and text such as `"1_000"` isn't a number.
 - **A number never starts with a leading zero,** as `007`; `0` itself and `0.5` are fine (D93).
-- **A number with a point is a `Float`, and one without is an `Int`** (Unio D180), so a worked-out type is never in
-  doubt for a literal: `speed = 2.0` makes a `Float`. One that can't be stored exactly is refused, and is written
+- **`BinRat` is short for binary rational** (D266). It counts in twos: `0.5` is 1/2 and `0.75` is 3/4, so they fit exactly,
+  and `0.1` is 1/10, so only the nearest one does, `~0.1`. It's what other languages call a float or a double. `Decimal`
+  counts in tens. Both are floating-point numbers by IEEE 754, so the word float tells neither from the other.
+- **A number with a point is a `BinRat`, and one without is an `Int`** (Unio D180), so a worked-out type is never in
+  doubt for a literal: `speed = 2.0` makes a `BinRat`. One that can't be stored exactly is refused, and is written
   `~4.99` where close is enough, or `exactly 4.99` where it must be exact, which makes a `Decimal` (D240).
-- **`Int` and `Float` don't mix quietly:** `(lives as Float) * speed` (Unio D162, D247), with a unit or without, so
+- **`Int` and `BinRat` don't mix quietly:** `(lives as BinRat) * speed` (Unio D162, D247), with a unit or without, so
   `wait(2 secs)` is refused where `wait` takes `0.0 secs`, with `wait(2.0 secs)` as the fix (D227).
 - **A `Decimal` counts in tens,** so `0.1` is exactly 0.1. It holds 34 digits; past them it rounds, nearest with ties
   to even, and `/` rounds the same way. It never shows `~`, since what it shows is always exactly what it holds (D124).
@@ -64,7 +68,7 @@ max_hp = 30
   `*`, and its `/` gives the exact answer or stops, as `/` on an `Int` does (D116, Unio D70, D155).
 - **Where it always fits, a number becomes the bigger type by itself:** an `Int` into a `Decimal` or `HugeDecimal`,
   and a `Decimal` into a `HugeDecimal`. Every other way is written with `as` and
-  can fail (D247), and a `Float` mixes quietly with none of them (D116).
+  can fail (D247), and a `BinRat` mixes quietly with none of them (D116).
 - **`exactly` in front of a written number makes it a `Decimal`,** exactly as written: `mut gold <- exactly 4.99`. It
   goes only in front of a number written out; one already in a name is turned into a `Decimal` with `as Decimal` (D240, D247).
 - **A number written with a point is a `Decimal` or `HugeDecimal` where one is wanted,** exactly as written, the other
@@ -85,12 +89,12 @@ max_hp = 30
 - **Text is written in double quotes, and joined only by filling it in with braces,** as in `"{first} {last}"` (D16,
   D75, D77, Unio D21, D201). Wax has no operator for joining text: `&` is refused, and so is `+` on text, each with
   the braces form as the fix.
-- **Maths:** `+`, `-`, `*`, `/`, `div.floor`, `div.trunc`, `rem` and `sqrt` (D22, Unio D27, D70, D71, D185). Floats
+- **Maths:** `+`, `-`, `*`, `/`, `div.floor`, `div.trunc`, `rem` and `sqrt` (D22, Unio D27, D70, D71, D185). BinRats
   are checked after every operation (D18).
 - **`**` raises to a power,** binding tighter than `*`, so `2 * x ** 2` is `2 * (x ** 2)` (D108). It follows maths
   order: a chain groups from the right, `2 ** 3 ** 2` being `2 ** (3 ** 2)`, and it comes before a negating `-`, so
   `-2 ** 2` is `-(2 ** 2)`, and `(-2) ** 2` is 4 (D132). `Int ** Int` gives an `Int` of whatever size
-  it needs (D243), and a negative power of an `Int` is refused; `Float ** Float` gives a `Float`, correctly
+  it needs (D243), and a negative power of an `Int` is refused; `BinRat ** BinRat` gives a `BinRat`, correctly
   rounded (D50). The two don't mix.
 - **Lists:** `{ }` literals (D228), `pos:` and `offset:`, the methods `add` and `remove` (D233), `'len`, `len.max` with its failure `full`, and
   `{all: value}` (D22, Unio D75 to D80, D167 to D169).
@@ -137,7 +141,7 @@ total = 2 secs + 500 ms                  // 2500 ms
 - **`to` measures a value in a unit,** giving the plain number it reads as there: `total to secs` is `2.5` and
   `total to ms` is `2500` for `total` of `2500 ms` (D148, replacing D122's `in`, which stays the loop's).
   Maths before `to` needs brackets, as `(a + b) to ms`; `a + b to ms` is refused, with the brackets as the fix (D149). The value is unchanged; only a unit of its own group can measure
-  it, and the result is a `Float` where it can't be an integer (D122).
+  it, and the result is a `BinRat` where it can't be an integer (D122).
 - **A unit is an amount, a span, unless it's marked a point,** with the narrowing `.point`, as `px.point` for a place
   on screen or `secs.point` for a moment. A point plus a span is a point, a point minus a point is a span, and two
   points added are refused (D121).
@@ -168,7 +172,7 @@ end
 price = 3 dollars + 50 cents             // 350 cents
 ```
 
-An inexact ratio is written with `~`, as a `Float` is.
+An inexact ratio is written with `~`, as a `BinRat` is.
 
 ## Ranged numbers
 
@@ -201,8 +205,8 @@ For edges only known while the script runs, `clamp` does the same to one value (
 record Enemy
     name : Text
     hp : Int
-    x : Float
-    y : Float
+    x : BinRat
+    y : BinRat
 end
 
 mut goblin <- Enemy{name: "Goblin", hp: 30, x: 0.0, y: 0.0}
@@ -289,7 +293,7 @@ end
 
 - **`|> remove(key: k)`** takes a key out, failing with `missing` if it isn't there; **`|> has(key: k)`** gives a
   `Bool`; **`'len`** is the number of keys (D34, D233).
-- **Keys can be `Int`, `Text` or `Bool`;** a `Float` key is refused (D34).
+- **Keys can be `Int`, `Text` or `Bool`;** a `BinRat` key is refused (D34).
 
 **Not decided:** lists and records as keys; other methods.
 
@@ -364,7 +368,7 @@ show_msg("Correct! You got it in {tries} tries")
 - **Braces hold a name, which may be followed by its fields and facts,** as `{goblin'name}` and `{names'len}`, never
   a calculation or a call; a name, field or fact that doesn't exist is refused at load time (D12, D28, Unio D29).
 - **Every value shows as it's written in Wax,** a list, record, `Dict` or `one_of` included, with text inside in its
-  quotes and a `Float` with its `~` when it isn't exact: `"{bag}"` with `{"Gem", "Key"}` shows `{"Gem", "Key"}`, and
+  quotes and a `BinRat` with its `~` when it isn't exact: `"{bag}"` with `{"Gem", "Key"}` shows `{"Gem", "Key"}`, and
   `as Text` gives the same (D100, D247, Unio D155).
 - **`{newln}` and `{tab}` give a line break and a tab,** built-in names filled in like any other, as
   `"Game over{newln}Score: {score}"`; no name can be `newln` or `tab` (D71, D118). They exist only in braces, so the
@@ -373,7 +377,7 @@ show_msg("Correct! You got it in {tries} tries")
 - **A brace to show as it is is written `\{`,** as in `"Type \{help}"`, which shows `Type {help}` (D63, D75, Unio
   D30).
 
-A `Float` or an exact number in braces can take `places:` after a comma, showing exactly that many digits after the point, rounded to the
+A `BinRat` or an exact number in braces can take `places:` after a comma, showing exactly that many digits after the point, rounded to the
 nearest with a tie going away from zero, and with no `~`, as Unio's chapter 7 has it (D94, Unio D175, D176, D178):
 
 ```
@@ -387,20 +391,20 @@ show_msg("Speed: {speed, places: 2}")       // Speed: 0.30
 
 ```
 guess = answer as Int ?? 0
-speed = lives as Float
+speed = lives as BinRat
 cost = answer as Decimal ?? exactly 0.0
 ```
 
 - **`as` has no place in maths' order, so maths next to it needs brackets** (D249, Unio D72), as `to` does (D149):
-  `speed * (lives as Float)` and `(a + b) as.floor Int`. Without them it's refused, with both ways to write it.
+  `speed * (lives as BinRat)` and `(a + b) as.floor Int`. Without them it's refused, with both ways to write it.
   Comparisons come after `as`, a `-` in front goes before it, and `??` belongs to what's right before it (Unio D81), so
   none of those need any.
-- **`as` changes the type of number and leaves its unit alone** (D257, D227): with `left` as `5 secs`, `left as Float`
+- **`as` changes the type of number and leaves its unit alone** (D257, D227): with `left` as `5 secs`, `left as BinRat`
   is `5.0 secs`. A unit is taken off with `to`, as `left to secs`, and put on by multiplying, as `count * 1 secs`. A unit
   or a limit after `as` is refused; a limit goes on the name (D239).
 - **Text can be read as any kind of number** (D258). Read as a whole number it fails with `not_an_int` when it isn't one
-  (D187), and as a number with a point or an exact one with `not_a_number`, one too big for a `Float` included. A number
-  a `Float` can't hold exactly, as `"0.1"`, gives the nearest one, shown as `~0.1`.
+  (D187), and as a number with a point or an exact one with `not_a_number`, one too big for a `BinRat` included. A number
+  a `BinRat` can't hold exactly, as `"0.1"`, gives the nearest one, shown as `~0.1`.
 - **Text read as `Bool` gives `true` for `"true"` and `false` for `"false"`,** and fails with `not_a_bool` on any
   other text (D101).
 - **Any value can be turned into text,** shown as it's written (D100).
@@ -418,7 +422,7 @@ cost = answer as Decimal ?? exactly 0.0
   | the angle built-ins | no | no |
 
 - **Between the number types,** `as` converts every way that isn't automatic (D126): into a `Decimal` from a `HugeDecimal`, rounding to 34 digits; and into a
-  `Float` from a decimal, to the nearest `Float`.
+  `BinRat` from a decimal, to the nearest `BinRat`.
 - **A number written with a point says how it's turned into a whole number,** after a dot (D248, Unio D178), and a bare
   `2.75 as Int` is refused, with a message listing them:
 

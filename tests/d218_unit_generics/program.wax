@@ -1,4 +1,4 @@
-proc biggest<?U: any.unit>(a : Float[unit: ?U], b : Float[unit: ?U]) -> Float[unit: ?U]
+proc biggest<?U: any.unit>(a : BinRat[unit: ?U], b : BinRat[unit: ?U]) -> BinRat[unit: ?U]
     if a > b
         return a
     else
@@ -6,7 +6,7 @@ proc biggest<?U: any.unit>(a : Float[unit: ?U], b : Float[unit: ?U]) -> Float[un
     end
 end
 
-proc speed<?U: any.unit>(moved : Float[unit: ?U], took : Float[unit: secs]) -> Float[unit: ?U per secs]
+proc speed<?U: any.unit>(moved : BinRat[unit: ?U], took : BinRat[unit: secs]) -> BinRat[unit: ?U per secs]
     return moved / took
 end
 
