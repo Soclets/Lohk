@@ -983,7 +983,7 @@ impl Big {
             // Both are shifted until the divisor's top bit is set, which the quotient doesn't change by.
             let shift = over.leading_zeros();
             let divisor = over << shift;
-            let reciprocal = (u128::MAX / u128::from(divisor) - (1 << 64)) as u64;
+            let reciprocal = crate::wide::reciprocal_of(divisor);
             let (pairs, _) = digits.as_chunks_mut::<2>();
             let mut rest = 0u64;
             // What the shift moves out of a limb goes with what's left over from the ones above it.

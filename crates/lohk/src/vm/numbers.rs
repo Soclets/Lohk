@@ -83,6 +83,15 @@ pub fn operation(code: u8, registers: &[u64], left: Register, right: Register, h
     }
 }
 
+/// How many times a power's number is squared and multiplied, at most.
+fn power_rounds(times: u64) -> u64 {
+    u64::from(u64::BITS - times.leading_zeros()) + 1
+}
+
+/// What each round of `quick_power` costs. It only gives answers that fit 1,024 bits, in 32 pieces, so this covers any of them,
+/// and how many digits one has needn't be worked out, which takes as long as the power.
+const QUICK_POWER_WORK: u64 = 8192;
+
 /// What working out a power takes: a few dozen digits past the 34, or to its units when it grows (D254), so many digits as
 /// many times as the power has bits. Refused before it starts when what it gives couldn't fit.
 fn power_work(digits: u64, power: i64, heap: &Heap) -> Result<u64, Stop> {
@@ -91,7 +100,7 @@ fn power_work(digits: u64, power: i64, heap: &Heap) -> Result<u64, Stop> {
         let cap = heap.room_left();
         return Err(Stop::OutOfMemory { needed: cap.saturating_add(1), in_use: 0, cap });
     }
-    let rounds = u64::from(64 - power.unsigned_abs().min(u64::from(u32::MAX)).leading_zeros()) + 1;
+    let rounds = power_rounds(power.unsigned_abs().min(u64::from(u32::MAX)));
     Ok(4096u64.saturating_add(pieces.saturating_pow(2).saturating_mul(4)).saturating_mul(rounds))
 }
 
@@ -244,13 +253,13 @@ fn quick_power(base: u64, power: u64, heap: &mut Heap) -> Result<Option<u64>, St
     };
     let times = power.unsigned_abs();
     if let Some(limbs) = base.power_growing(times) {
-        afford(heap, power_work(base.power_digits(power), power, heap)?)?;
+        afford(heap, QUICK_POWER_WORK * power_rounds(times))?;
         heap.work = heap.work.saturating_add(limbs.as_slice().len() as u64 * 2);
         let negative = base.negative && times % 2 == 1;
         return heap.new_grown(negative, limbs.as_slice()).map(Some).map_err(Stop::from);
     }
     let Some(answer) = base.power_quickly(times) else { return Ok(None) };
-    afford(heap, power_work(base.power_digits(power), power, heap)?)?;
+    afford(heap, QUICK_POWER_WORK * power_rounds(times))?;
     heap.new_number(Number::Decimal(answer)).map(Some).map_err(Stop::from)
 }
 

@@ -48,9 +48,27 @@ const TEN_RECIPROCALS: [(u64, u32, u64); 20] = {
     table
 };
 
+/// ⌊(2^128 − 1) ÷ divisor⌋ − 2^64, for a divisor with its top bit set, by multiplying alone but for one small division, where
+/// dividing a `u128` is a slow call (Möller and Granlund's algorithm 2).
+#[must_use]
+pub(crate) fn reciprocal_of(divisor: u64) -> u64 {
+    let top = (divisor >> 24) + 1;
+    let half = (divisor >> 1) + (divisor & 1);
+    // Each line has twice as many right bits as the one before.
+    let first = u64::from(((1u32 << 19) - 3 * (1 << 8)) / (divisor >> 55) as u32);
+    let second = (first << 11) - ((first * first * top) >> 40) - 1;
+    let third = (second << 13) + ((second * ((1 << 60) - second * top)) >> 47);
+    let error = ((third >> 1) & (divisor & 1).wrapping_neg()).wrapping_sub(third.wrapping_mul(half));
+    let fourth = (third << 31).wrapping_add(((u128::from(third) * u128::from(error)) >> 65) as u64);
+    let over = ((u128::from(fourth) * u128::from(divisor) + u128::from(divisor)) >> 64) as u64;
+    fourth.wrapping_sub(over).wrapping_sub(divisor)
+}
+
 /// `(high × 2^64 + low) ÷ divisor` and what's left, for a divisor with its top bit set, `reciprocal` from it, and
 /// `high` below it (Möller and Granlund's algorithm 4).
-#[inline]
+// Always inlined: called from several places it otherwise isn't, and a power's rounding takes twice as long.
+#[allow(clippy::inline_always)]
+#[inline(always)]
 pub(crate) fn divide_two_by_one(high: u64, low: u64, divisor: u64, reciprocal: u64) -> (u64, u64) {
     let estimate = (u128::from(reciprocal) * u128::from(high))
         .wrapping_add((u128::from(high) << 64) | u128::from(low))
@@ -283,7 +301,11 @@ impl Wide {
         let mut remainder = if shift == 0 { 0 } else { limbs[3] >> (64 - shift) };
         let mut quotient = [0u64; 4];
         for index in (0..4).rev() {
-            let (digit, rest) = divide_two_by_one(remainder, shifted(index), divisor, reciprocal);
+            let limb = shifted(index);
+            if remainder == 0 && limb == 0 {
+                continue;
+            }
+            let (digit, rest) = divide_two_by_one(remainder, limb, divisor, reciprocal);
             quotient[index] = digit;
             remainder = rest;
         }
@@ -308,9 +330,12 @@ impl Wide {
         let mut quotient = [0u64; 4];
         if divisor >> 64 == 0 {
             let divisor = normal as u64;
-            let reciprocal = (u128::MAX / u128::from(divisor) - (1 << 64)) as u64;
+            let reciprocal = reciprocal_of(divisor);
             let mut remainder = number[4];
             for index in (0..4).rev() {
+                if remainder == 0 && number[index] == 0 {
+                    continue;
+                }
                 let (digit, rest) = divide_two_by_one(remainder, number[index], divisor, reciprocal);
                 quotient[index] = digit;
                 remainder = rest;
@@ -318,7 +343,7 @@ impl Wide {
             return (Wide(quotient), u128::from(remainder >> shift));
         }
         let (top, low) = ((normal >> 64) as u64, normal as u64);
-        let reciprocal = (u128::MAX / u128::from(top) - (1 << 64)) as u64;
+        let reciprocal = reciprocal_of(top);
         for place in (0..3).rev() {
             let (high, middle) = (number[place + 2], number[place + 1]);
             // The guess, at most two too big, from the top two limbs over the divisor's top limb.
@@ -444,6 +469,23 @@ mod tests {
     use super::*;
 
     /// Dividing by a `u128` gives what `Big`'s long division gives, for one- and two-limb divisors.
+    #[test]
+    fn a_reciprocal_is_the_one_division_gives() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let edges =
+            (0..64).flat_map(|bit| [1u64 << bit, (1 << bit) - 1, !(1 << bit)]).chain((0..512).map(|nine| nine << 55));
+        let random = (0..2_000_000).map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        });
+        for value in edges.chain(random) {
+            let divisor = value | 1 << 63;
+            assert_eq!(reciprocal_of(divisor), (u128::MAX / u128::from(divisor) - (1 << 64)) as u64, "{divisor}");
+        }
+    }
+
     #[test]
     fn dividing_by_a_u128_agrees_with_big_division() {
         use crate::big::Big;
