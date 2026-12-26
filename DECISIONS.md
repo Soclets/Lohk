@@ -8716,6 +8716,9 @@ settled by D277., the order and files that use each other by D280, and folders b
 abt `uses`" Tankun: "It doesn't feel like the same thing, though." Tankun: "How abt `:::` only when it clashes" Asked "Take the
 list, with `as` for clashes?", the owner chose: "Y"
 
+(Corrected on 2026-12-26: `:::` being hard to tell from `::` was the design session's view, not Tankun's, who sees them apart
+easily. Tankun took `as` because it's the better idea.)
+
 ## D277. A script and everything it uses are one script, written in several files
 
 2026-12-25.
